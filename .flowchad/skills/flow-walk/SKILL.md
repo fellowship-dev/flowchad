@@ -163,7 +163,7 @@ For each step in the flow:
 
 0. **Gate writes** — if the step has `effect: write`, `send` or `pay` and the surface is `read-only-live`, do not perform it. Record the step as `skipped` with reason `stopped before a write step (surface is read-only-live)`, mark the flow's `stopped_at`, and end this flow. The remaining steps belong on a test instance or local copy.
 
-1. **Perform the action:**
+1. **Perform the action** — when the step names a `state`, first set `stepResult.state = { expected: step.state, seen: null }`, so that a step that breaks still says what it was to show:
    - `navigate` → `page.goto(url)`
    - `click` → `page.click(selector)`
    - `fill` → `page.fill(selector, value)`
@@ -185,11 +185,8 @@ For each step in the flow:
    import { landIn, stillIn, shotName } from './scripts/state.mjs'; // relative to this skill's folder
 
    const marker = config.state_marker; // undefined: data-flow-state
-   if (step.state) {
-     stepResult.state = { expected: step.state, seen: null }; // stays so if anything below throws
-     stepResult.state = await landIn(page, step.state, { marker });
-   }
-   // ... the screenshots of 3, named shotName(step.state, { width, visit }) ...
+   if (step.state) stepResult.state = await landIn(page, step.state, { marker });
+   // ... the screenshots of 3 ...
    if (step.state) stepResult.state = await stillIn(page, stepResult.state, { marker });
    ```
 
@@ -207,7 +204,8 @@ For each step in the flow:
    const perWidth = {};
    for (const width of viewports) {
      await page.setViewportSize({ width, height: heightFor(width) });
-     const shot = step.state ? shotName(step.state, { width, visit }) : `step-${nn}-${step.action}@${width}.png`;
+     // a picture of somewhere else does not get the state's name
+     const shot = step.state && stepResult.state.seen === step.state ? shotName(step.state, { width, visit }) : `step-${nn}-${step.action}@${width}.png`;
      await page.screenshot({ path: `${snapshotDir}/${shot}` });
      perWidth[width] = await measureStep(page, { primary }); // words, scroll before primary, overflow
    }

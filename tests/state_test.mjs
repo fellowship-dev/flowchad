@@ -73,6 +73,24 @@ await test('a wrapper with no box of its own is shown when its parent is', async
   await page.setContent(wrapped('hidden'));
   assert.equal((await landIn(page, 'book.times', quick)).seen, null);
 });
+await test('a faded section names nothing, and one that fades in is waited for', async () => {
+  await page.setContent('<section data-flow-state="book.times">T</section><section style="opacity:0" data-flow-state="book.saving">S</section>');
+  assert.equal((await landIn(page, 'book.times', quick)).seen, 'book.times');
+  await page.evaluate(() => { document.querySelectorAll('section')[0].remove(); setTimeout(() => { document.querySelector('section').style.opacity = 1; }, 300); });
+  assert.equal((await landIn(page, 'book.saving', { timeout: 5000 })).seen, 'book.saving');
+});
+await test('the same state named twice, or with spaces around it, is one state', async () => {
+  await page.setContent(html(' book.times ', '<main data-flow-state="book.times">T</main>'));
+  assert.equal((await landIn(page, 'book.times', quick)).seen, 'book.times');
+});
+await test('a marker gone for a moment is waited for after the pictures', async () => {
+  await page.setContent(html('book.times'));
+  const state = await landIn(page, 'book.times', quick);
+  await page.evaluate(() => { const d = document.documentElement.dataset; delete d.flowState; setTimeout(() => { d.flowState = 'book.times'; }, 300); });
+  assert.equal((await stillIn(page, state)).seen, 'book.times');
+  await page.setContent('<p>T</p>');
+  assert.equal((await stillIn(page, state, quick)).seen, null);
+});
 await test('it waits for the state before to leave', async () => {
   await page.setContent('<p data-flow-state="book.saving">S</p><p data-flow-state="book.times">T</p><script>setTimeout(() => document.querySelector("p").remove(), 400)</script>');
   assert.equal((await landIn(page, 'book.times', { timeout: 5000 })).seen, 'book.times');
@@ -104,6 +122,17 @@ await test('a read that only ever breaks says why, and a closed page says so at 
   await assert.rejects(landIn(broken(true), 'book.times', { timeout: 5000 }), /no answer/);
   assert.ok(Date.now() - start < 1000);
 });
+await test('a page that never answers does not hold the walk', async () => {
+  const silent = { isClosed: () => false, locator: () => ({ evaluateAll: () => new Promise(() => {}) }) };
+  const start = Date.now();
+  await assert.rejects(landIn(silent, 'book.times', quick), /did not answer in 300 ms/);
+  assert.ok(Date.now() - start < 2000);
+});
+await test('a page that answered and then fell silent keeps its last answer', async () => {
+  let reads = 0;
+  const falls = { isClosed: () => false, locator: () => ({ evaluateAll: () => (reads++ ? new Promise(() => {}) : Promise.resolve(['book.saving'])) }) };
+  assert.equal((await landIn(falls, 'book.times', quick)).seen, 'book.saving');
+});
 await test('the marker can have another name', async () => {
   await page.setContent('<html data-flow-state="book.saving"><body><main data-screen="book.times"></main></body></html>');
   const marker = 'data-screen';
@@ -114,6 +143,7 @@ await test('the marker can have another name', async () => {
 await test('an id or a marker that cannot be one is refused', async () => {
   await assert.rejects(landIn(page, 'times', quick), /not a state id: "times"/);
   await assert.rejects(landIn(page, 'book.times', { ...quick, marker: 'x"]' }), /not a marker attribute/);
+  await assert.rejects(stillIn(page, { expected: 'book.times', seen: 'book.times' }, { marker: 'x"]' }), /not a marker attribute/);
   assert.throws(() => shotName('../times', { width: 375 }), /not a state id/);
 });
 await test('a picture is named by state, width, theme and visit', async () => {

@@ -112,7 +112,8 @@ the path; it does not declare the value moment, and the gate still says so.
 
 The page says which state it is in, on `<html>` or on any one element
 that is shown (a closed dialog names nothing):
-`<html data-flow-state="book.times">`. A step of the flow's YAML says where it
+`<html data-flow-state="book.times">`. One state at a time: when a dialog that
+is a state of its own opens, take the attribute off the page behind it. A step of the flow's YAML says where it
 must land:
 
 ```yaml
