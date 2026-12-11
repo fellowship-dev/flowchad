@@ -62,7 +62,7 @@ export function parseStateChart(src) {
   for (const raw of src.split(/\r?\n/)) {
     const line = raw.replace(/%%.*$/, '').trim();
     if (inNote) { if (/^end note$/.test(line)) inNote = false; continue; }
-    if (!line || /^(stateDiagram(-v2)?|classDef|style|direction|scale|hide)\b/.test(line)) continue;
+    if (!line || /^(stateDiagram(-v2)?|classDef|style|direction|scale|hide)\b(?!\s*(-->|:))/.test(line)) continue;
     if (/^note\b/.test(line)) { inNote = !line.includes(':'); continue; }
     let m = line.match(/^class\s+([A-Za-z0-9_,\s]+?)\s+([A-Za-z0-9_-]+)$/);
     if (m) { for (const id of m[1].split(/[,\s]+/).filter(Boolean)) classed.push([id, m[2]]); continue; }
@@ -220,12 +220,15 @@ function stateEdges({ nodes, edges }) {
     .flatMap(([a, b, label]) => through(b, label, new Set()).map(([to, l]) => [a, to, l]));
 }
 
-// Copies the chart with the value moment marked, and with a state the person
-// cannot move on from marked as a wait. A loop is a way back the person did not
-// ask for, so Cancel and Back are not loops. Only a transitions table says who
-// causes a move: without one, waits and loops are unknown (null), not zero.
+// Copies the chart without its choices, with the value moment marked, and with a
+// state the person cannot move on from marked as a wait. A loop is a way back the
+// person did not ask for, so Cancel and Back are not loops, but a way back that
+// both take is one. Only a transitions table says who causes a move: without one,
+// waits and loops are unknown (null), not zero, and so are the loops of a chart
+// with a way back whose cause no row gives.
 export function scoreChart(chart, valueIds) {
-  const nodes = new Map([...chart.nodes].map(([k, n]) => [k, { ...n }]));
+  const nodes = new Map([...chart.nodes].filter(([, n]) => n.shape !== 'decision').map(([k, n]) => [k, { ...n }]));
+  const edges = stateEdges(chart);
   for (const n of nodes.values()) if (valueIds.includes(n.sid)) n.value = true;
   if (chart.moves) {
     for (const n of nodes.values()) {
@@ -234,16 +237,23 @@ export function scoreChart(chart, valueIds) {
       if (out.length && !chart.moves.partial.from.has(n.sid) && out.every((m) => m.person === false)) n.shape = 'wait';
     }
   }
-  const m = measureMap({ nodes, edges: chart.edges });
+  const m = measureMap({ nodes, edges });
   const p = m.measures;
   const unreachable = m.unreachable.filter((l) => l !== END);
   const at = new Map(m.path.map((label, i) => [label, i]));
-  const loops = chart.moves && m.value_reachable ? stateEdges(chart).filter(([a, b]) => {
-    if (a === b) return false; // the same screen still, not one that came back
-    const [from, to] = [nodes.get(a), nodes.get(b)];
-    if (!(at.get(to.label) <= at.get(from.label)) || from.value) return false;
-    return !chart.moves.list.some((x) => x.from === from.sid && x.to === to.sid && x.person);
-  }).length : null;
+  let loops = null;
+  if (chart.moves && m.value_reachable) {
+    loops = 0;
+    const seen = new Set(); // two arrows between the same states are one way back
+    for (const [a, b] of edges) {
+      const [from, to] = [nodes.get(a), nodes.get(b)];
+      const back = a !== b && !from.value && at.get(to.label) <= at.get(from.label); // a === b is the same screen still
+      if (!back || seen.has(`${a} ${b}`)) continue;
+      seen.add(`${a} ${b}`);
+      const causes = chart.moves.list.filter((x) => x.from === from.sid && x.to === to.sid).map((x) => x.person);
+      if (causes.includes(false)) { if (loops !== null) loops++; } else if (!causes.includes(true)) loops = null;
+    }
+  }
   return {
     ...m,
     path: m.path.filter((l) => l !== START),
@@ -297,7 +307,10 @@ export function chartProblems(chart, known) {
       const from = drawn.has(m.from) ? m.from : START; // arriving from another flow is an entry
       if (m.from === START) entries = -1; else if (from === START) entries = Math.min(entries, firstEntry);
       inTable.add(key(from, m.to));
+      const nowhere = m.from !== START && !known.has(m.from);
+      if (nowhere) add('unknown state', `${m.from} leads to ${m.to}, and no flow file has ${m.from}`);
       if (!drawn.has(m.to) && !known.has(m.to)) add('unknown state', `${m.from} goes to ${m.to}, which no flow file has`);
+      else if (nowhere) continue;
       else if (from === START && !drawn.has(m.to)) add('not drawn', `${key(m.from, m.to)} is in the transitions table, and neither end is drawn`);
       else if (!inChart.has(key(from, m.to)) && (drawn.has(m.to) || !vagueExit.has(from))) add('not drawn', `${key(m.from, m.to)} is in the transitions table but not drawn`);
     }

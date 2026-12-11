@@ -99,10 +99,11 @@ It reports, for each chart, the states on the shortest path to the value
 moment, the waits among them, dead ends, loops and states nothing leads to
 ([measures.md](measures.md)), and then every disagreement: a state drawn but
 missing from its table or the reverse, the same for transitions, an exit to a
-state no file has, a transition that does not say who causes it, a state or
+state no file has, or a row from one, a transition that does not say who causes it, a state or
 decision defined twice, and a decision that lacks options, a recommendation or
 a basis. A chart that is neither Before nor After is called `now`. A cell in words ("any", "back")
-is not compared.
+is not compared; a way back with such a cell makes the loops unknown. Ways in
+are compared once the table has a row for one.
 
 A missing value moment can be tried out with `--value <state id>`. It counts
 the path; it does not declare the value moment, and the gate still says so.

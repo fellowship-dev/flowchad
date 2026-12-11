@@ -210,6 +210,42 @@ test('a way back through a choice is a loop only when the person did not ask', (
   assert.equal(loops('you'), 0); assert.equal(loops('server'), 1);
 });
 
+test('a way back that the person and the server both take is a loop, counted once', () => {
+  const loops = (chart, rows) => score(tiny(`[*] --> a\na --> b : pay\n${chart}`, ['`x.a`|`x.b`|you: pay', ...rows]))[0].charts[0].measures.loops;
+  const both = ['`x.b`|`x.a`|you: Cancel', '`x.b`|`x.a` / `x.end`|server: refused / paid'];
+  assert.equal(loops('b --> a : Cancel\nb --> a : refused\nb --> z', both), 1);
+  assert.equal(loops('state c <<choice>>\nb --> a : Cancel\nb --> c\nc --> a : refused\nc --> z : paid', both), 1);
+});
+
+test('a way back whose cause no row gives makes the loops unknown', () => {
+  const loops = (row) => score(tiny('[*] --> a\na --> b\nb --> a : Back\nb --> z', ['`x.a`|`x.b`|you: go', row, '`x.b`|`x.end`|you: go']))[0].charts[0].measures.loops;
+  assert.equal(loops('`x.b`|back|you: Back'), null); assert.equal(loops('`x.b`|`x.a`|you: Back'), 0);
+});
+
+test('a choice is no step on the path, no way on by itself, and not named', () => {
+  const one = (chart) => score(tiny(`state c <<choice>>\n${chart}`))[0].charts[0];
+  const short = one('[*] --> a\na --> b\na --> c\nb --> z\nc --> z : yes\nc --> a : no');
+  assert.deepEqual(short.path, ['x.a', 'x.end']); assert.equal(short.measures.states_to_value, 2);
+  assert.deepEqual(one('[*] --> c\nc --> a\nc --> b\na --> z\nb --> z').path, ['x.a', 'x.end']);
+  assert.deepEqual(one('[*] --> a\na --> z\na --> b\nb --> c\nc --> b : again').dead_ends, ['x.b']);
+});
+
+test('a row from a state no file has is reported once', () => {
+  const [f] = score(tiny('[*] --> a\na --> z', ['`x.a`|`x.end`|you: go', '`x.typo`|`x.a`|you: go']));
+  assert.deepEqual(texts(f), ['x.typo leads to x.a, and no flow file has x.typo']);
+});
+
+test('a state may be called by a Mermaid word', () => {
+  const { edges } = parseStateChart('stateDiagram-v2\n hide empty description\n direction LR\n [*] --> hide\n hide --> scale : go\n scale: x.big');
+  assert.deepEqual(edges, [[START, 'hide', ''], ['hide', 'scale', 'go']]);
+});
+
+test('two drawings of one state, and a row between states of other files', () => {
+  const [f] = score(tiny('state "x.a" as d\n[*] --> a\na --> d\nd --> z', ['`x.a`|`x.a` / `x.end`|you: p / q', '`account.sign_in`|`account.home`|you: go']), ACCOUNT + '\n## States\n\n| ID | Shows |\n| --- | --- |\n| `account.home` | x |\n| `account.sign_in` | x |\n');
+  assert.ok(has(f, 'x.a is two states in the chart'));
+  assert.ok(has(f, 'account.sign_in → account.home is in the transitions table, and neither end is drawn'));
+});
+
 test('entries after a choice with many ways on need no row either', () => {
   const [f] = score(tiny('state c <<choice>>\na --> c\nb --> c\nd --> c\nc --> z\nc --> e\nc --> g\ne --> z\ng --> z\n[*] --> a\n[*] --> b\n[*] --> d',
     [...['a', 'b', 'd'].map((s) => `\`x.${s}\`|\`x.end\` / \`x.e\` / \`x.g\`|you: p / q / r`), '`x.e`|`x.end`|you: go', '`x.g`|`x.end`|you: go']));
