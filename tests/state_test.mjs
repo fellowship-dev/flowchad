@@ -78,18 +78,23 @@ await test('it waits for the state before to leave', async () => {
   assert.equal((await landIn(page, 'book.times', { timeout: 5000 })).seen, 'book.times');
 });
 await test('a page that navigates while it is read is read again', async () => {
-  const pages = { '/reload': html('book.saving', '<script>setTimeout(() => location.reload(), 15)</script>') };
-  const server = http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(pages[q.url] || ''); });
+  // breaks the first `breaks` reads the way a navigation does, then names the state
+  const leaving = (breaks, names) => ({ isClosed: () => false, locator: () => ({ evaluateAll: async () => { if (breaks-- > 0) throw new Error('Execution context was destroyed'); return names; } }) });
+  const there = { expected: 'book.times', seen: 'book.times' };
+  assert.deepEqual(await landIn(leaving(3, ['book.times']), 'book.times', { timeout: 2000 }), there);
+  assert.deepEqual(await stillIn(leaving(3, ['book.saving']), there, { timeout: 2000 }), { expected: 'book.times', seen: 'book.saving' });
+});
+await test('a page that reloads itself a few times is waited for', async () => {
+  let asked = 0;
+  const server = http.createServer((q, s) => {
+    s.setHeader('content-type', 'text/html');
+    s.end(++asked > 8 ? html('book.times') : html('book.saving', '<script>setTimeout(() => location.reload(), 15)</script>'));
+  });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const at = `http://127.0.0.1:${server.address().port}`;
-  const page = await browser.newPage(); // its own, so no late reload reaches the next test
+  const page = await browser.newPage();
   try {
-    for (let i = 0; i < 30; i++) {
-      await page.goto(`${at}/reload`, { waitUntil: 'commit' }).catch(() => {});
-      const state = await landIn(page, 'book.saving', { timeout: 5000 });
-      assert.equal(state.seen, 'book.saving');
-      for (let j = 0; j < 5; j++) assert.ok(['book.saving', null].includes((await stillIn(page, state)).seen));
-    }
+    await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: 'commit' }).catch(() => {});
+    assert.equal((await landIn(page, 'book.times')).seen, 'book.times');
   } finally { await page.close(); server.close(); server.closeAllConnections(); }
 });
 await test('a read that only ever breaks says why, and a closed page says so at once', async () => {
