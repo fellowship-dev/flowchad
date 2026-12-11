@@ -151,6 +151,9 @@ function decisions(text) {
   return out;
 }
 
+// The chart that is meant to be built: After, or the only one.
+export const proposal = (charts) => charts.find((c) => c.role === 'after') || charts[0];
+
 export function parseFlowFile(text, id) {
   const lines = text.split(/\r?\n/);
   const charts = []; const titles = [];
@@ -179,7 +182,7 @@ export function parseFlowFile(text, id) {
     throw new MapError(`${id}: ${charts.length} charts need titles that tell them apart (Before, After)`);
   }
   // a table with no role belongs to the only chart, or to the proposal
-  const main = charts.find((c) => c.role === 'after') || charts[0];
+  const main = proposal(charts);
   const pick = (map, role) => map.get(role) || (role === main.role ? map.get(null) : undefined)
     || (charts.length === 1 ? [...map.values()][0] : undefined) || null;
 
@@ -203,6 +206,19 @@ export function parseFlowFile(text, id) {
     }),
     decisions: decisions(text),
   };
+}
+
+// Every flow in these files and folders; a file with no state chart is skipped.
+export function readFlowFiles(paths) {
+  const files = new Set();
+  for (const p of paths) {
+    if (!fs.existsSync(p)) throw new MapError(`not found: ${p}`);
+    if (fs.statSync(p).isDirectory()) for (const n of fs.readdirSync(p).sort()) { if (n.endsWith('.md')) files.add(path.join(p, n)); }
+    else files.add(p);
+  }
+  const flows = [...files].map((f) => parseFlowFile(fs.readFileSync(f, 'utf8'), path.basename(f, '.md'))).filter(Boolean);
+  if (!flows.length) throw new MapError('no file has a stateDiagram-v2 chart');
+  return flows;
 }
 
 // ---------- scoring ----------
@@ -404,18 +420,7 @@ function main(argv) {
     else paths.push(argv[i]);
   }
   if (!paths.length) throw new MapError('usage: flowfile.mjs <file.md | folder>... [--value <state id>] [--flow <id>] [--out <folder>] [--json] [--check]');
-  const files = new Set();
-  for (const p of paths) {
-    if (!fs.existsSync(p)) throw new MapError(`not found: ${p}`);
-    if (fs.statSync(p).isDirectory()) for (const n of fs.readdirSync(p).sort()) { if (n.endsWith('.md')) files.add(path.join(p, n)); }
-    else files.add(p);
-  }
-  const flows = [];
-  for (const f of files) {
-    const flow = parseFlowFile(fs.readFileSync(f, 'utf8'), path.basename(f, '.md'));
-    if (flow) flows.push(flow);
-  }
-  if (!flows.length) throw new MapError('no file has a stateDiagram-v2 chart');
+  const flows = readFlowFiles(paths);
   const scored = scoreFlows(flows, { value }).filter((f) => !only || f.id === only);
   if (!scored.length) throw new MapError(`no flow is called ${only}`);
   if (outDir) {

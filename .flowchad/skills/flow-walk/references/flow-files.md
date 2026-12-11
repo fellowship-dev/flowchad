@@ -126,6 +126,34 @@ the pictures by state (`book.times-375-light.png`), so two walks or two builds
 can be set side by side. Set the attribute when the state is on screen, not
 when the request for it starts.
 
+## What is built
+
+```
+node scripts/coverage.mjs docs/flows --source src                        # which states does the code name?
+node scripts/coverage.mjs docs/flows --source src --walk <snapshot>      # and which of them was a walk in?
+```
+
+`--source` is the product's code, without its tests. `--walk` is a snapshot of
+this build, or a folder of them. `--check` exits 1 when a line below is a gap.
+It reads each flow's proposal and gives every state one answer:
+
+| Answer | Means | Gap |
+|---|---|---|
+| walked | A step with this `state` passed, and the page named it | |
+| in the code | The code holds the id; no walk was given | |
+| not walked | The code holds the id; no walk given was in it | yes |
+| not named in the code | The table does not say Not built, and the code does not hold the id. The screen may exist and not say its state | yes |
+| marked not built, in the code | The table is out of date | yes |
+| not built | The last column of its row in the states table starts with "Not built" | |
+| not on a page | The same column starts with "Not on a page": an email, or text for an agent | |
+
+It also names the states the code sets in `data-flow-state` that no flow file
+has (`--marker` when the attribute has another name).
+
+Write ids whole and in quotes: `"join.splash"` is found, `` `join.${step}` ``
+is not. An id in the code is only a name; a walk is what shows the state can
+be reached.
+
 ## Judging one
 
 1. Run `node scripts/flowfile.mjs <flow_files> --flow <id> --out
