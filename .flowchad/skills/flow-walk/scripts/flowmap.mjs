@@ -8,6 +8,8 @@
 //   ([Entry or exit])   terminal      [Screen]  screen      {Question?}  decision
 //   ((Wait for email))  wait          A:::value or "class A value" marks the value moment
 // Edges: -->, ---, -.->, ==>, with |labels| or -- labels -->; "A & B --> C".
+//
+// A state chart (stateDiagram-v2) is a flow file's: use flowfile.mjs.
 // Exit: 0 written, 2 bad input. Node built-ins only.
 
 import fs from 'node:fs';
@@ -57,7 +59,10 @@ export function extractMermaid(text) {
   return fence ? fence[1] : text;
 }
 
+export const isStateChart = (src) => /^\s*stateDiagram(-v2)?\b/m.test(src);
+
 export function parseMap(src) {
+  if (isStateChart(src)) throw new MapError('this is a state chart: use flowfile.mjs (references/flow-files.md)');
   const nodes = new Map(); const edges = [];
   const valueClass = [];
   for (let raw of src.split(/\r?\n/)) {
@@ -87,14 +92,14 @@ export function measureMap({ nodes, edges }) {
   // breadth-first from the entry: reachability and the shortest path to value
   const prev = new Map([[entry, null]]); const queue = [entry];
   while (queue.length) { const n = queue.shift(); for (const m of out.get(n)) if (!prev.has(m)) { prev.set(m, n); queue.push(m); } }
-  const values = list.filter((n) => n.value).map((n) => n.id);
-  const target = values.find((v) => prev.has(v));
+  const values = list.filter((n) => n.value);
+  const target = [...prev.keys()].find((id) => nodes.get(id).value); // the nearest: prev is in search order
   const pathIds = [];
   if (target) for (let n = target; n !== null; n = prev.get(n)) pathIds.unshift(n);
   const onPath = new Set(pathIds); const pos = new Map(pathIds.map((id, i) => [id, i]));
   const count = (shape) => pathIds.filter((id) => nodes.get(id).shape === shape).length;
   const reachable = [...prev.keys()];
-  const deadEnds = reachable.filter((id) => out.get(id).length === 0 && !nodes.get(id).value && nodes.get(id).shape !== 'terminal');
+  const deadEnds = reachable.filter((id) => out.get(id).every((to) => to === id) && !nodes.get(id).value && nodes.get(id).shape !== 'terminal');
   const loops = edges.filter(([a, b]) => onPath.has(a) && onPath.has(b) && pos.get(b) <= pos.get(a)).length;
   return {
     entry, value: target || null, value_reachable: !!target, value_declared: values.length > 0,
@@ -108,16 +113,19 @@ export function measureMap({ nodes, edges }) {
       unreachable: nodes.size - reachable.length,
     },
     dead_ends: deadEnds.map((id) => nodes.get(id).label),
+    unreachable: list.filter((n) => !prev.has(n.id)).map((n) => n.label),
   };
 }
 
-export function mapResults(text, id) {
-  const valueLine = text.match(/^\s*(?:-\s*)?\*\*Value moment:\*\*\s*(.+)$/m) || text.match(/^value_moment:\s*(.+)$/m);
-  const nameLine = text.match(/^#\s+(.+)$/m);
-  const m = measureMap(parseMap(extractMermaid(text)));
+export function valueMoment(text) {
+  const line = text.match(/^\s*(?:-\s*)?\*\*Value moment:\*\*[ \t]*(\S.*(?:\n(?!\s*(?:-|#|\n)).+)*)/m) || text.match(/^value_moment:[ \t]*(\S.*)$/m);
+  return line ? line[1].replace(/\s+/g, ' ').trim() : null;
+}
+
+// The gate's input for a measured map or chart.
+export function mapResult(m, { id, name, value_moment }) {
   return {
-    flow: id, name: nameLine ? nameLine[1].trim() : id, kind: 'map',
-    value_moment: valueLine ? valueLine[1].trim() : null,
+    flow: id, name, kind: 'map', value_moment,
     timestamp: new Date().toISOString(),
     value_reachable: m.value_reachable,
     goal_reached: m.value_reachable,
@@ -125,6 +133,11 @@ export function mapResults(text, id) {
     map: { entry: m.entry, value: m.value, path: m.path, dead_ends: m.dead_ends },
     rule_results: [],
   };
+}
+
+export function mapResults(text, id) {
+  const name = text.match(/^#\s+(.+)$/m);
+  return mapResult(measureMap(parseMap(extractMermaid(text))), { id, name: name ? name[1].trim() : id, value_moment: valueMoment(text) });
 }
 
 function main(argv) {

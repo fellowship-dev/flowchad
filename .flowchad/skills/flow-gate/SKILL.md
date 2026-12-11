@@ -154,7 +154,9 @@ findings without them, and read the record before you commit it.
 
 A flow map gets the same gate: `node flow-walk/scripts/flowmap.mjs
 .flowchad/flows/<id>.map.md --out <file>` makes a map result; add the walker's
-`rule_results` for the rules that apply to `map`, then run the gate on it.
+`rule_results` for the rules that apply to `map`, then run the gate on it. A
+flow file's charts come from `flowfile.mjs` the same way
+(`flow-walk/references/flow-files.md`).
 
 ### 4. Report
 
