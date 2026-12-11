@@ -96,7 +96,7 @@ gets the same numbers and one more. What the file does not say is `null`, not 0.
 | `states_to_value` | computed | States on the shortest path from the start to the value state, both included. |
 | `waits` | computed | States on that path where only the product moves on, by the transitions table. `null` without one. |
 | `screens_to_value` | computed | The other states on the path. `null` without a transitions table. |
-| `loops` | computed | Ways back on that path that the person did not ask for; Back and Cancel are not loops. `null` without a transitions table. |
+| `loops` | computed | Ways back on that path that the person did not ask for; Back and Cancel are not loops. `null` without a transitions table, or when no row says who causes a way back. |
 | `decisions_to_value` | | Always `null`: a state chart does not say which screens ask a question. Judge DEC-01 and DEC-03 by reading the states table. |
 
 ## Comparing walks
