@@ -231,9 +231,9 @@ function main(argv) {
     if (known) { opts[known[1]] = argv[++i]; if (opts[known[1]] === undefined) throw new SideError(`${argv[i - 1]} needs a value`); } else if (argv[i].startsWith('--')) throw new SideError(`unknown option ${argv[i]}`); else folders.push(argv[i]);
   }
   if (folders.length < 2 || !opts.out) throw new SideError('usage: compare.mjs <side folder> <side folder>... --out <folder> [--flow-file <file.md>] [--title <words>]');
+  const sides = folders.map(readSide);
   const twice = folders.find((f, i) => folders.some((o, j) => j < i && path.resolve(o) === path.resolve(f)));
   if (twice) throw new SideError(`${twice} is given twice; it can only be the same as itself`);
-  const sides = folders.map(readSide);
   const file = opts['flow-file'];
   if (file && !fs.existsSync(file)) throw new SideError(`${file}: not found`);
   const flow = file ? namesFrom(fs.readFileSync(file, 'utf8'), path.basename(file, '.md')) : { title: '', names: new Map() };
