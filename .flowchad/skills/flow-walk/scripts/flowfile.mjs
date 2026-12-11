@@ -46,7 +46,8 @@ export function parseStateChart(src) {
   };
   const describe = (n, label) => {
     const [first, ...rest] = label.split(/<br\s*\/?>|\\n/i).map((x) => x.trim());
-    const m = first.match(/^([a-z][a-z0-9]*\.[a-z][a-z0-9_]*)\b\s*(.*)$/);
+    // the whole word or nothing: "signup.code-wrong" is not signup.code
+    const m = first.match(/^([a-z][a-z0-9]*\.[a-z][a-z0-9_]*)(?=$|[\s(]|[:;,.]+(?:\s|$))\s*(.*)$/);
     n.sid = m ? m[1] : null;
     n.label = m ? m[1] : label;
     n.text = (m ? [m[2], ...rest] : rest).filter(Boolean).join(' ');

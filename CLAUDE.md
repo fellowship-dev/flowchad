@@ -1,6 +1,6 @@
 # Flowchad — Developer Guide
 
-Flowchad is a **skills package** — AI-readable slash commands for automated UX QA. No build step. The few shipped scripts have tests in `tests/` (`bash tests/pulse_test.sh`; `bash tests/upload_gate_test.sh`; `bash tests/rules_lint_test.sh`; `bash tests/changed_test.sh`; `node tests/gate_test.mjs`; `node tests/flowmap_test.mjs`; `node tests/flowfile_test.mjs`; `PLAYWRIGHT_DIR=<dir with playwright> node tests/guard_test.mjs` and `tests/measure_test.mjs`), run by `.github/workflows/tests.yml`: the script tests on macOS and Linux, the two browser tests on Linux.
+Flowchad is a **skills package** — AI-readable slash commands for automated UX QA. No build step. The few shipped scripts have tests in `tests/` (`bash tests/pulse_test.sh`; `bash tests/upload_gate_test.sh`; `bash tests/rules_lint_test.sh`; `bash tests/changed_test.sh`; `node tests/gate_test.mjs`; `node tests/flowmap_test.mjs`; `node tests/flowfile_test.mjs`; `node tests/compare_test.mjs`; `PLAYWRIGHT_DIR=<dir with playwright> node tests/guard_test.mjs`, `tests/measure_test.mjs` and `tests/compare_page_test.mjs`), run by `.github/workflows/tests.yml`: the script tests on macOS and Linux, the three browser tests on Linux.
 
 ## Install / Distribute
 
@@ -35,7 +35,7 @@ QUALITY_SCORE.md              # Per-skill quality grades and open issues
 | `/flow-add <description>` | Creates a new flow YAML from natural language |
 | `/flow-update <name> <change>` | Updates an existing flow to reflect product changes |
 | `/flow-suggest <name>` | Prioritized improvement plan ranked by effort vs impact |
-| `/flow-diff <name>` | Compares walk snapshots across time to detect regressions |
+| `/flow-diff <name>` | Compares walk snapshots across time, or two builds side by side state by state (`--builds`) |
 | `/flow-diagram <name>` | Generates Mermaid flowchart from a flow definition |
 | `/flow-reproduce <issue-ref>` | Reproduces a customer-reported bug in-browser, attaches evidence to the GitHub issue |
 | `/flow-pulse [init\|run]` | Content-matched HTTP check of each flow's key step after a deploy |

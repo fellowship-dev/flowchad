@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<style>
+:root { --page: #f3f4f1; --card: #fff; --ink: #1c211d; --soft: #5c665e; --line: #d5dad3; --mark: #b4530a; --mark-soft: #fbe9d7; --on: #1c211d; --on-ink: #fff; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #141815; --card: #1e2420; --ink: #e9ede8; --soft: #a0aba2; --line: #353e37; --mark: #f2a35c; --mark-soft: #3b2917; --on: #e9ede8; --on-ink: #141815; color-scheme: dark; } }
+:root[data-theme="dark"] { --page: #141815; --card: #1e2420; --ink: #e9ede8; --soft: #a0aba2; --line: #353e37; --mark: #f2a35c; --mark-soft: #3b2917; --on: #e9ede8; --on-ink: #141815; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+main, header { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+header { padding-top: 24px; }
+h1 { margin: 0 0 4px; font-size: 26px; line-height: 1.15; text-wrap: balance; }
+#sum { margin: 0 0 16px; color: var(--soft); }
+.bar { position: sticky; top: 0; z-index: 2; background: var(--page); border-bottom: 1px solid var(--line); }
+.bar > div { max-width: 1120px; margin: 0 auto; padding: 10px 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bar label { min-width: 0; font-size: 12px; color: var(--soft); }
+select { display: block; width: 100%; height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; text-overflow: ellipsis; }
+.tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+button[aria-pressed="true"] { background: var(--on); border-color: var(--on); color: var(--on-ink); }
+:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+section { margin: 28px 0 40px; scroll-margin-top: 130px; }
+h2::first-letter { text-transform: uppercase; }
+h2 { margin: 0; font-size: 19px; line-height: 1.25; overflow-wrap: anywhere; }
+.what { margin: 2px 0 12px; color: var(--soft); font-size: 14px; }
+.what code { font-size: 13px; }
+.tag { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 99px; background: var(--line); color: var(--ink); font-size: 13px; }
+.tag.changed { background: var(--mark-soft); color: var(--mark); }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.pair.phone { max-width: 780px; }
+@media (max-width: 640px) { .pair.wide { grid-template-columns: minmax(0, 1fr); } }
+figure { margin: 0; min-width: 0; }
+figcaption { margin-bottom: 4px; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+.shot { position: relative; display: block; width: 100%; min-height: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
+.shot img { display: block; width: 100%; height: auto; }
+.place { position: absolute; border: 2px solid var(--mark); border-radius: 4px; pointer-events: none; }
+.none { display: grid; place-items: center; min-height: 140px; padding: 16px; border: 1px dashed var(--soft); border-radius: 8px; color: var(--soft); text-align: center; font-size: 15px; overflow-wrap: anywhere; }
+.note { margin: 6px 0 0; font-size: 14px; }
+summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--page); color: var(--ink); }
+dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+dialog .top { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+dialog .top p { flex: 1; min-width: 0; margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+dialog .view { overflow: auto; }
+dialog .flip { display: grid; place-items: center; width: 100%; min-height: 100%; padding: 8px; border: 0; background: none; }
+dialog .flip img { display: block; height: auto; }
+</style>
+</head>
+<body>
+<header><h1></h1><p id="sum" aria-live="polite"></p></header>
+<div class="bar"><div>
+  <label>Left<select id="left"></select></label>
+  <label>Right<select id="right"></select></label>
+  <div class="tools" id="tools"></div>
+</div></div>
+<main></main>
+<dialog aria-label="One state, large"><div class="top"><p></p><button type="button" id="other">Show the other</button><button type="button" id="close">Close</button></div><div class="view"><button type="button" class="flip" aria-label="Show the other side"><img alt=""></button></div></dialog>
+<script>
+const DATA = /*DATA*/null;
+const $ = (q) => document.querySelector(q);
+const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text) x.textContent = text; return x; };
+const WORDS = { changed: "Changed", same: "Same", appeared: "New on the right", gone: "Gone on the right", drawn: "Compare by eye", missing: "No picture" };
+const asked = new URLSearchParams(location.hash.slice(1));
+const within = (name, or, most) => { const n = Number(asked.get(name) ?? or); return Number.isInteger(n) && n >= 0 && n < most ? n : or; };
+const now = { left: within("left", 0, DATA.sides.length), right: within("right", 1, DATA.sides.length), size: DATA.sizes.includes(asked.get("size")) ? asked.get("size") : DATA.sizes[0], marks: false };
+if (now.left === now.right) now.right = now.left ? 0 : 1;
+
+document.querySelector("h1").textContent = DATA.title;
+for (const which of ["left", "right"]) {
+  $("#" + which).append(...DATA.sides.map((side, i) => { const o = el("option", "", side.name); o.value = i; return o; }));
+  $("#" + which).onchange = (event) => {
+    const picked = Number(event.target.value), other = which === "left" ? "right" : "left";
+    if (picked === now[other]) now[other] = now[which];
+    now[which] = picked; draw();
+  };
+}
+const press = (text, on, act) => { const b = el("button", "", text); b.type = "button"; b.setAttribute("aria-pressed", String(on)); b.onclick = act; return b; };
+const verdict = (state) => state.pairs[now.left + "-" + now.right][now.size];
+const overall = (state) => state.is[now.left + "-" + now.right];
+const src = (shot) => shot.split("/").map(encodeURIComponent).join("/");
+const big = (size) => size[0].toUpperCase() + size.slice(1);
+const sideOf = (i) => DATA.sides[i].name;
+const alt = (state, i) => state.id + " on " + sideOf(i) + ", " + now.size;
+
+function figure(state, i, places) {
+  const one = state.sides[i], shot = one.shots[now.size], note = one.notes[now.size];
+  const f = el("figure");
+  const { name, commit } = DATA.sides[i];
+  f.append(el("figcaption", "", name + (commit && !name.includes(commit.slice(0, 7)) ? " · " + commit.slice(0, 7) : "")));
+  if (!shot) { f.append(el("div", "none", note || "Nothing here for this state.")); return f; }
+  const b = el("button", "shot"); b.type = "button"; b.setAttribute("aria-label", "Enlarge " + alt(state, i));
+  const img = el("img"); img.src = src(shot); img.alt = alt(state, i); img.loading = "lazy";
+  b.append(img);
+  if (now.marks) for (const [left, top, width, height] of places || []) { const m = el("span", "place"); Object.assign(m.style, { left: left * 100 + "%", top: top * 100 + "%", width: width * 100 + "%", height: height * 100 + "%" }); b.append(m); }
+  b.onclick = () => enlarge(state, i);
+  f.append(b);
+  if (note) f.append(el("p", "note", note));
+  return f;
+}
+
+const share = (v) => v.share ? ", " + (v.share < 0.001 ? "under 0.1" : (v.share * 100).toFixed(1)) + "% of the picture" : "";
+
+function section(state) {
+  const v = verdict(state), pairs = state.pairs[now.left + "-" + now.right], s = el("section"); s.id = state.id;
+  s.append(el("h2", "", state.name || state.id));
+  const what = el("p", "what");
+  const tag = (is, text) => el("span", "tag" + (["same", "drawn", "missing"].includes(is) ? "" : " changed"), text);
+  // also a change of its own at the other size: a speck here can be a new screen there
+  const others = DATA.sizes.filter((size) => size !== now.size && !pairs[size].unused && (pairs[size].is !== v.is || v.is === "changed"));
+  what.append(tag(v.is, WORDS[v.is] + (v.resized ? ", pictures of different sizes" : "") + share(v) + (others.length ? " on " + now.size : "")),
+    ...others.map((size) => { const { is } = pairs[size]; return tag(is, WORDS[is] + share(pairs[size]) + " on " + size); }), el("code", "", state.id));
+  s.append(what);
+  if (DATA.sides.every((side, i) => ![now.left, now.right].includes(i) || !Object.keys({ ...state.sides[i].shots, ...state.sides[i].notes }).length)) return s;
+  const pair = el("div", "pair " + (now.size === "desktop" ? "wide" : "phone"));
+  pair.append(figure(state, now.left, v.places), figure(state, now.right, v.places));
+  s.append(pair);
+  return s;
+}
+
+let large = null;
+// The whole picture when that is readable, else as wide as the screen or a phone,
+// to scroll.
+function fit() {
+  const img = $("dialog img"), view = $("dialog .view"), w = view.clientWidth - 16, h = view.clientHeight - 16;
+  if (!img.naturalWidth || w <= 0) return;
+  img.style.width = Math.max(img.naturalWidth * Math.min(w / img.naturalWidth, h / img.naturalHeight), Math.min(w, img.naturalWidth, 390)) + "px";
+}
+$("dialog img").onload = fit; addEventListener("resize", fit);
+function enlarge(state, i) {
+  large = { state, i };
+  const other = i === now.left ? now.right : now.left, flips = !!state.sides[other].shots[now.size];
+  $("dialog img").src = src(state.sides[i].shots[now.size]); $("dialog img").alt = alt(state, i);
+  $("dialog p").textContent = sideOf(i) + " · " + state.id;
+  $("#other").hidden = !flips; $("dialog .flip").disabled = !flips;
+  if (!$("dialog").open) { $("dialog").showModal(); $("dialog .view").scrollTop = 0; }
+  fit();
+}
+const flip = () => enlarge(large.state, large.i === now.left ? now.right : now.left);
+$("#other").onclick = flip; $("dialog .flip").onclick = flip; $("#close").onclick = () => $("dialog").close();
+$("dialog").onkeydown = (event) => { if (/^Arrow(Left|Right)$/.test(event.key) && !$("#other").hidden) flip(); };
+
+function draw() {
+  $("#left").value = now.left; $("#right").value = now.right;
+  const drawn = DATA.sides[now.left].drawing || DATA.sides[now.right].drawing;
+  const held = [...$("#tools").children].indexOf(document.activeElement);
+  $("#tools").replaceChildren(...(DATA.sizes.length > 1 ? DATA.sizes.map((size) => press(big(size), size === now.size, () => { now.size = size; draw(); })) : []), ...(drawn ? [] : [press("Mark what changed", now.marks, () => { now.marks = !now.marks; draw(); })]));
+  if (held >= 0) $("#tools").children[held]?.focus();
+  const still = DATA.states.filter((state) => overall(state) === "same");
+  const unseen = DATA.states.filter((state) => overall(state) === "missing");
+  const gappy = DATA.states.filter((state) => overall(state) === "missing" || Object.values(state.pairs[now.left + "-" + now.right]).some((v) => v.is === "missing" && !v.unused));
+  const moved = DATA.states.filter((state) => !still.includes(state) && !unseen.includes(state));
+  const gaps = gappy.length ? ", " + gappy.length + (gappy.length === 1 ? " has a picture missing" : " have pictures missing") + " on both sides" : "";
+  $("#sum").textContent = drawn ? DATA.states.length + " states, in the order of the flow" + gaps + ". Tap a picture to enlarge it, again to flip." : moved.length + " of " + DATA.states.length + " states changed" + gaps + ". Tap a picture to enlarge it, again to flip.";
+  const rest = el("details");
+  if (!moved.length && !unseen.length) rest.open = true;
+  rest.append(el("summary", "", still.length + (still.length === 1 ? " state is the same" : " states are the same")), ...still.map(section));
+  $("main").replaceChildren(...(drawn ? DATA.states.map(section) : [...moved.map(section), ...unseen.map(section), ...(still.length ? [rest] : [])]));
+  try { history.replaceState(null, "", "#" + new URLSearchParams({ left: now.left, right: now.right, size: now.size })); } catch {}
+}
+draw();
+</script>
+</body>
+</html>

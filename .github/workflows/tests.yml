@@ -36,6 +36,7 @@ jobs:
       - run: node tests/gate_test.mjs
       - run: node tests/flowmap_test.mjs
       - run: node tests/flowfile_test.mjs
+      - run: node tests/compare_test.mjs
 
   browser:
     runs-on: ubuntu-latest
@@ -56,3 +57,4 @@ jobs:
           npx playwright install --with-deps chromium
       - run: node tests/guard_test.mjs
       - run: node tests/measure_test.mjs
+      - run: node tests/compare_page_test.mjs

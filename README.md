@@ -38,7 +38,7 @@ Works with Claude Code, Cursor, GitHub Copilot, Windsurf, Gemini, OpenHands, and
 | `/flow-walk sign-up` | Walks the flow step-by-step, captures screenshots + timing + video |
 | `/flow-report sign-up` | Reports whether each flow reaches its goal, and ranks findings as launch blockers / should fix / later with the exact words people see |
 | `/flow-suggest sign-up` | Prioritized improvements ranked by effort vs impact |
-| `/flow-diff sign-up` | Compares runs to catch regressions |
+| `/flow-diff sign-up` | Compares runs to catch regressions; `--builds main my-feature` puts two branches side by side, state by state, changed states first |
 | `/flow-diagram sign-up` | Mermaid flowchart from your YAML definition |
 | `/flow-add <description>` | Creates a new flow from natural language, scanning your codebase for selectors |
 | `/flow-update <name> <change>` | Updates an existing flow to reflect product changes |
