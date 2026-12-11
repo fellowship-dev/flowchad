@@ -14,6 +14,10 @@
 # Widths captured at every step, in the same session (no reload between widths)
 # viewports: [1440, 375]
 
+# Flow files: state charts with their tables and decisions, one Markdown file
+# per flow (flow-walk/references/flow-files.md). /flow-walk <name> --map reads them.
+# flow_files: docs/flows
+
 # Default timing thresholds (seconds)
 # timing:
 #   slow: 3       # flag transitions slower than this

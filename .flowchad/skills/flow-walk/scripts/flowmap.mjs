@@ -8,6 +8,10 @@
 //   ([Entry or exit])   terminal      [Screen]  screen      {Question?}  decision
 //   ((Wait for email))  wait          A:::value or "class A value" marks the value moment
 // Edges: -->, ---, -.->, ==>, with |labels| or -- labels -->; "A & B --> C".
+//
+// A stateDiagram-v2 is read too (references/flow-files.md): every state is a
+// screen, [*] is the entry and the exit, <<choice>> is a decision. For a whole
+// flow file, with its tables and decisions, use flowfile.mjs.
 // Exit: 0 written, 2 bad input. Node built-ins only.
 
 import fs from 'node:fs';
@@ -57,7 +61,60 @@ export function extractMermaid(text) {
   return fence ? fence[1] : text;
 }
 
+export const START = '[start]';
+export const END = '[end]';
+
+// stateDiagram-v2. A state's label starts with its id, "<flow>.<state>", since
+// Mermaid ids cannot hold a dot; `sid` is that id, or null when it has none.
+// Edges are [from, to, label].
+export function parseStateChart(src) {
+  const nodes = new Map(); const edges = []; const classed = [];
+  const node = (id, shape = 'screen', label = id) => {
+    if (!nodes.has(id)) nodes.set(id, { id, sid: null, shape, label, text: '', value: false, order: nodes.size });
+    return nodes.get(id);
+  };
+  const describe = (n, label) => {
+    const [first, ...rest] = label.split(/<br\s*\/?>|\\n/i).map((x) => x.trim());
+    const m = first.match(/^([a-z0-9]+\.[a-z0-9_]+)\b\s*(.*)$/);
+    n.sid = m ? m[1] : null;
+    n.label = m ? m[1] : label;
+    n.text = (m ? [m[2], ...rest] : rest).filter(Boolean).join(' ');
+  };
+  const end = (tok, side) => {
+    if (tok === '[*]') return node(side === 'from' ? START : END, 'terminal').id;
+    const m = tok.match(/^([A-Za-z0-9_]+)(?::::([A-Za-z0-9_-]+))?$/);
+    if (!m) throw new MapError(`cannot read state "${tok}"`);
+    if (m[2]) classed.push([m[1], m[2]]);
+    return node(m[1]).id;
+  };
+  let inNote = false;
+  for (const raw of src.split(/\r?\n/)) {
+    const line = raw.replace(/%%.*$/, '').trim();
+    if (inNote) { if (/^end note$/.test(line)) inNote = false; continue; }
+    if (!line || /^(stateDiagram(-v2)?|classDef|style|direction|scale|hide)\b/.test(line)) continue;
+    if (/^note\b/.test(line)) { inNote = !line.includes(':'); continue; }
+    let m = line.match(/^class\s+([A-Za-z0-9_,\s]+?)\s+([A-Za-z0-9_-]+)$/);
+    if (m) { for (const id of m[1].split(/[,\s]+/).filter(Boolean)) classed.push([id, m[2]]); continue; }
+    if (/\{$/.test(line) || line === '--') throw new MapError(`nested and parallel states are not read: "${line}"`);
+    m = line.match(/^state\s+"(.*)"\s+as\s+([A-Za-z0-9_]+)$/);
+    if (m) { describe(node(m[2]), m[1]); continue; }
+    m = line.match(/^state\s+([A-Za-z0-9_]+)(?:\s+<<(\w+)>>)?$/);
+    if (m) { const n = node(m[1]); if (m[2] === 'choice') n.shape = 'decision'; continue; }
+    m = line.match(/^(\S+)\s*-->\s*([^\s:]+(?::::[A-Za-z0-9_-]+)?)\s*(?::\s*(.*))?$/);
+    if (m) { edges.push([end(m[1], 'from'), end(m[2], 'to'), m[3] || '']); continue; }
+    m = line.match(/^([A-Za-z0-9_]+)\s*:\s*(.+)$/);
+    if (m) { describe(node(m[1]), m[2]); continue; }
+    throw new MapError(`cannot read line "${line}"`);
+  }
+  for (const [id, cls] of classed) if (cls === 'value' && nodes.has(id)) nodes.get(id).value = true;
+  if (!nodes.size) throw new MapError('the chart has no states');
+  return { nodes, edges };
+}
+
+export const isStateChart = (src) => /^\s*stateDiagram(-v2)?\b/m.test(src);
+
 export function parseMap(src) {
+  if (isStateChart(src)) return parseStateChart(src);
   const nodes = new Map(); const edges = [];
   const valueClass = [];
   for (let raw of src.split(/\r?\n/)) {

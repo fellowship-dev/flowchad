@@ -18,7 +18,7 @@ Execute a flow definition step-by-step using Playwright CDP, capturing screensho
 /flow-walk sign-up --map                 # judge the saved flow map, nothing built yet
 ```
 
-The argument is the flow name (matches `flows/{name}.yml`, or `flows/{name}.map.md` with `--map`).
+The argument is the flow name (matches `flows/{name}.yml`; with `--map`, `flows/{name}.map.md` or `{flow_files}/{name}.md`, the folder named in `config.yml`).
 
 ## Prerequisites
 
@@ -35,7 +35,7 @@ The flow's filename (without `.yml`) is its **id**. Reports and diffs match walk
 
 ### Map mode (`--map`)
 
-When the flow is only a map (`.flowchad/flows/{name}.map.md`) or the brief asks to judge the design before building, do not open a browser. Follow `references/flow-maps.md`: run `scripts/flowmap.mjs` on the map, judge the rules that apply to `map`, write `rule_results` into its result, and run `/flow-gate`. Skip the rest of this skill.
+When the flow is only a map (`.flowchad/flows/{name}.map.md`) or the brief asks to judge the design before building, do not open a browser. Follow `references/flow-maps.md`: run `scripts/flowmap.mjs` on the map, judge the rules that apply to `map`, write `rule_results` into its result, and run `/flow-gate`. When the flow is a state chart with tables (`flow_files` in `config.yml`), follow `references/flow-files.md` and run `scripts/flowfile.mjs` instead. Skip the rest of this skill.
 
 ### Docs and agent walks (`kind: docs` or `agent`)
 

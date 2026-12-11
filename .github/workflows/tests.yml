@@ -35,6 +35,7 @@ jobs:
       - run: bash tests/upload_gate_test.sh
       - run: node tests/gate_test.mjs
       - run: node tests/flowmap_test.mjs
+      - run: node tests/flowfile_test.mjs
 
   browser:
     runs-on: ubuntu-latest

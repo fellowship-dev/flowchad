@@ -248,6 +248,13 @@ value moment (`.flowchad/flows/<id>.map.md`) before anything is built, and
 ([flow maps](.flowchad/skills/flow-walk/references/flow-maps.md)). Shorten it
 from the value moment backwards, then build.
 
+A flow whose screens change because a server answers is better drawn as
+states: one Markdown file with a before and an after state chart, tables of
+states and transitions, and the decisions still open
+([flow files](.flowchad/skills/flow-walk/references/flow-files.md)). FlowChad
+counts the states to value, the waits and the dead ends in both charts, and
+reports where a chart and its tables disagree.
+
 ### How this differs from a checklist
 
 A generic checklist asks "is it usable?" and gets "mostly". These rules are

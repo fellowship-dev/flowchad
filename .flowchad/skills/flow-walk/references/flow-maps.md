@@ -7,6 +7,10 @@ can the product decide it, defer it until after value, merge it into the next
 screen, or move it aside? Redraw and measure again. Build only the map that
 wins.
 
+A flow that is better told as states (the screen changes because a server
+answers, not only because someone taps) is a state chart with tables:
+[flow-files.md](flow-files.md).
+
 ## Where maps live
 
 `.flowchad/flows/<id>.map.md`, next to the flow's YAML when it exists, with
