@@ -115,7 +115,7 @@ await test('picking and swapping sides changes every verdict with them', async (
   assert.deepEqual([await page.locator('#left').inputValue(), await page.locator('#right').inputValue()], ['1', '0']);
   assert.deepEqual(await tags('f.old'), ['New on the right']);
   await page.locator('#right').selectOption('2');
-  assert.deepEqual(await tags('f.kept'), ['Compare by eye']);
+  assert.deepEqual(await tags('f.kept'), ['Compare by eye on phone', 'No picture on sketch']);
   assert.match(await sum(), /^5 states, in the order of the flow/);
   assert.deepEqual(await shown(), ['f.kept', 'f.told', 'f.old', 'f.why', 'f.drawn']); assert.equal(await page.locator('details').count(), 0);
   assert.deepEqual(await page.locator('[id="f.kept"] img').evaluateAll((all) => all.map((i) => i.getAttribute('src').slice(0, 8))), ['shots/2-', 'shots/3-']);

@@ -183,7 +183,7 @@ export function namesFrom(text, id) {
   const flow = parseFlowFile(text, id);
   if (!flow) throw new SideError(`${id}: no state chart in the flow file`);
   const chart = flow.charts.find((c) => c.role === 'after') || flow.charts[0];
-  const nodes = [...chart.nodes.values()].filter((n) => n.shape !== 'decision');
+  const nodes = [...chart.nodes.values()].filter((n) => !['terminal', 'decision'].includes(n.shape));
   const bad = nodes.filter((n) => !n.sid);
   if (bad.length) throw new SideError(`${id}: no <flow>.<state> id in ${bad.map((n) => `"${n.label}"`).join(', ')}; both parts are lower case letters and digits, the second also _`);
   return { title: flow.name, names: new Map(nodes.map((n) => [n.sid, n.text])) };
