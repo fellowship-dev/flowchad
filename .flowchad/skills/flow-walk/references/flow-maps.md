@@ -63,7 +63,8 @@ branches; a screen with no way out is a dead end.
    unreachable nodes.
 2. Judge every rule whose `Applies to` includes `map` (see `../rules/`):
    PATH-01 to PATH-06, DEC-01 to DEC-03, NAV-04 and ERR-01. Record each in the
-   result's `rule_results` as pass, fail or n/a with what was seen.
+   result's `rule_results` as pass, fail or n/a with what was seen:
+   `{ "id": "DEC-02", "result": "fail", "observed": "the email is asked for twice" }`.
 3. Run the gate (`/flow-gate`) on that result. A map passes when the value
    moment is declared and reachable, it has no dead ends, and no blocker
    rule fails. Compare the numbers with the previous map or the current

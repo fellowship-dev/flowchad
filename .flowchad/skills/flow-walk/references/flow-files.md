@@ -75,7 +75,7 @@ Decided: A, the owner, 2026-12-01.
 | Part | Rule |
 |---|---|
 | Value moment | One sentence, then the state that shows it, in backticks. Name one for each chart. Without it the gate fails `PATH-01`. |
-| State id | `<flow>.<state>`, first in the state's label: Mermaid ids cannot hold a dot. Never renamed once built, never reused. |
+| State id | `<flow>.<state>`, first in the state's label: Mermaid ids cannot hold a dot. `<flow>` is one short word of lower case letters and digits, which need not be the file's name (`book` in `book-appointment.md`); `<state>` may also hold `_`. Never renamed once built, never reused. |
 | Charts | One, or two titled Before and After (the column titles, or the headings above them). `stateDiagram-v2`. A `<<choice>>` is looked through: what leads to it leads to what follows it. Nested, parallel and forked states are refused, not guessed. |
 | The end | `a --> [*]` says the flow is meant to stop there. A state with no way on and no `[*]` is a dead end, also when its only arrow comes back to itself. |
 | Leaving for another flow | `a --> [*] : Sign in, account.sign_in`, with the state it goes to last, after a comma. |
@@ -132,7 +132,7 @@ when the request for it starts.
    `<id>-after/results.json` there.
 2. Judge every rule whose `Applies to` includes `map`, as in
    [flow-maps.md](flow-maps.md), reading the states table for what each screen
-   shows. Record them in the result's `rule_results`.
+   shows. Record them in the result's `rule_results`, in the form given there.
 3. Run `gate.mjs <id>-after/results.json --previous <id>-before/results.json`
    (`/flow-gate`). Compare `states_to_value` and `dead_ends`: waits and loops
    are unknown in a chart that has no transitions table.

@@ -126,6 +126,17 @@ test('a step that names its state counts only where the page agreed', () => {
   assert.ok(optional.notes.some((n) => n.includes('step 2') && n.includes('book.times')));
 });
 
+test('a fail that does not say what was seen is noted', () => {
+  const says = (extra) => {
+    const w = walk(); w.rule_results = w.rule_results.map((x) => (x.id === 'DEC-02' ? { id: 'DEC-02', result: 'fail', ...extra } : x));
+    const r = evaluate(w, rules); assert.equal(r.status, 'FAIL');
+    return r.notes.some((n) => n.includes('DEC-02') && n.includes('observed'));
+  };
+  assert.equal(says({ evidence: 'the wrong field' }), true);
+  assert.equal(says({ observed: ' ' }), true);
+  assert.equal(says({ observed: 'password asked again' }), false);
+});
+
 test('an unjudged blocker makes the gate incomplete', () => {
   const w = walk(); w.rule_results = w.rule_results.filter((x) => x.id !== 'WORD-05');
   const r = evaluate(w, rules);
