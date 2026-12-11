@@ -1,0 +1,57 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    # The shipped scripts must work on both (CLAUDE.md, key rule 3).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bash .flowchad/skills/flow-walk/scripts/lint_rules.sh
+      - run: bash tests/rules_lint_test.sh
+      - run: bash tests/changed_test.sh
+      - run: bash tests/pulse_test.sh
+      - run: bash tests/upload_gate_test.sh
+      - run: node tests/gate_test.mjs
+      - run: node tests/flowmap_test.mjs
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Playwright stays out of the repo: flowchad ships no dependencies.
+      - run: |
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
+      - run: node tests/guard_test.mjs
+      - run: node tests/measure_test.mjs
