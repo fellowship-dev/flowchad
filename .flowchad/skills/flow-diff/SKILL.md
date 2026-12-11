@@ -1,18 +1,19 @@
 ---
 name: flow-diff
-description: Compare walk snapshots to detect regressions and improvements — visual diff, timing changes, broken/fixed steps. Usage /flow-diff <flow-name>
+description: Compare walk snapshots to detect regressions and improvements — visual diff, timing changes, broken/fixed steps — or two builds of a flow side by side, state by state. Usage /flow-diff <flow-name> [--builds <before> <after>]
 user_invocable: true
 ---
 
 # Flow Diff
 
-Compare the latest walk snapshot against previous runs to detect regressions and improvements.
+Compare the latest walk snapshot against previous runs to detect regressions and improvements, or set two builds of a flow side by side.
 
 ## Usage
 
 ```
 /flow-diff sign-up              # latest vs previous
 /flow-diff sign-up --history 5  # trend over last 5 runs
+/flow-diff sign-up --builds main my-feature  # two branches, one page
 ```
 
 ## Process
@@ -119,3 +120,31 @@ Print a diff report:
 ```
 
 Suggest `/flow-report sign-up` for detailed analysis of current state.
+
+## Two builds side by side (`--builds`)
+
+For reviewing a feature branch: one page with every state of the flow, the
+first build on the left and the second on the right, changed states first.
+
+1. Read the flow's states from its flow file
+   (`flow-walk/references/flow-files.md`); without one, use the steps of the
+   saved flow and name each `<flow>.<state>`.
+2. Photograph every state on each build, at a phone and a desktop size, into
+   one folder per build, as `references/sides.md` describes. Follow
+   `flow-walk/references/live-safety.md`; a throwaway copy of each build is the
+   default. Where the project's CI can start the product, do it there.
+3. When the proposal has a clickable drawing, photograph it as a third side
+   with `"kind": "drawing"`.
+4. Build the page. `<this skill>` is the folder this file is in:
+
+   ```bash
+   node <this skill>/scripts/compare.mjs shots/before shots/after [shots/drawing] \
+     --flow-file docs/flows/sign-up.md --out .flowchad/compare/sign-up
+   ```
+
+5. Open the page and look at every changed state before reporting. Say which
+   changes the branch meant and which it did not, and name each state without
+   a picture and why.
+
+The pictures can show signed-in data: keep the output out of git
+(`.flowchad/compare/`) unless the data is made up.

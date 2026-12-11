@@ -36,6 +36,7 @@ jobs:
       - run: node tests/gate_test.mjs
       - run: node tests/flowmap_test.mjs
       - run: node tests/flowfile_test.mjs
+      - run: node tests/compare_test.mjs
 
   browser:
     runs-on: ubuntu-latest
