@@ -358,6 +358,7 @@ export function evaluate(results, rules, opts = {}) {
     if (r.result === 'fail') {
       e.sources.add('walker');
       e.status = 'fail';
+      if (!String(r.observed ?? '').trim()) notes.push(`${r.id} was marked fail without saying what was seen (\`observed\`)`);
       e.evidence.push({ step: r.step, width: r.width, observed: r.observed || '' });
     } else if (r.result === 'pass') {
       e.sources.add('walker');

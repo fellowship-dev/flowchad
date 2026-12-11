@@ -115,7 +115,7 @@ the path; it does not declare the value moment, and the gate still says so.
    `<id>-after/results.json` there.
 2. Judge every rule whose `Applies to` includes `map`, as in
    [flow-maps.md](flow-maps.md), reading the states table for what each screen
-   shows. Record them in the result's `rule_results`.
+   shows. Record them in the result's `rule_results`, in the form given there.
 3. Run `gate.mjs <id>-after/results.json --previous <id>-before/results.json`
    (`/flow-gate`). Compare `states_to_value` and `dead_ends`: waits and loops
    are unknown in a chart that has no transitions table.
