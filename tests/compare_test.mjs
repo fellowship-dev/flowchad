@@ -108,7 +108,7 @@ test('a change or a gap at one size is never the same overall', () => {
   assert.deepEqual(sizes, ['phone', 'desktop', 'tablet']); // one only a note has, too
   assert.deepEqual(Object.fromEntries(states.map((s) => [s.id, s.is['0-1']])), { 'f.desktop': 'changed', 'f.same': 'missing', 'f.gap': 'missing', 'f.noted': 'changed' });
   const is = (...kinds) => overall(kinds.map((k) => ({ is: k })));
-  assert.deepEqual([is('same', 'same'), is('same', 'changed'), is('missing', 'gone'), is('same', 'appeared'), is('same', 'missing'), is('drawn', 'same'), is('missing', 'drawn')], ['same', 'changed', 'changed', 'changed', 'missing', 'drawn', 'missing']);
+  assert.deepEqual([is('same', 'same'), is('same', 'changed'), is('missing', 'gone'), is('same', 'appeared'), is('same', 'missing'), is('drawn', 'same'), is('missing', 'drawn'), is()], ['same', 'changed', 'changed', 'changed', 'missing', 'drawn', 'drawn', 'missing']);
 });
 test('what became of each state, both ways round', () => {
   const a = side('main', { 'f.same': phone(png(9, 9, grey)), 'f.changed': phone(png(9, 9, grey)), 'f.gone': phone(png(9, 9, grey)), 'f.taller': phone(png(9, 9, grey)), 'f.box': { notes: { phone: 'A browser box.' } }, 'f.nothing': {} });
@@ -117,14 +117,29 @@ test('what became of each state, both ways round', () => {
   assert.deepEqual(verdicts(a, b, '1-0'), { 'f.same': 'same', 'f.changed': 'changed', 'f.gone': 'appeared', 'f.taller': 'changed', 'f.box': 'gone', 'f.nothing': 'missing', 'f.new': 'gone' });
 });
 test('a note that differs is a change, also under the same picture', () => {
-  const a = side('main', { 'f.a': phone(png(9, 9, grey), 'Said after Come in.'), 'f.b': { notes: { phone: 'No screen.' } }, 'f.c': { notes: { phone: 'No screen.' } } });
-  const b = side('feature', { 'f.a': phone(png(9, 9, grey)), 'f.b': { notes: { phone: 'A browser box.' } }, 'f.c': { notes: { phone: 'No screen.' } } });
-  assert.deepEqual(verdicts(a, b), { 'f.a': 'changed', 'f.b': 'changed', 'f.c': 'same' });
+  const a = side('main', { 'f.a': phone(png(9, 9, grey), 'Said after Come in.'), 'f.b': { notes: { phone: 'No screen.' } }, 'f.c': { notes: { phone: 'No screen.' } }, 'f.d': { notes: { phone: 'No screen.' } } });
+  const b = side('feature', { 'f.d': {}, 'f.a': phone(png(9, 9, grey)), 'f.b': { notes: { phone: 'A browser box.' } }, 'f.c': { notes: { phone: 'No screen.' } } });
+  assert.deepEqual(verdicts(a, b), { 'f.a': 'changed', 'f.b': 'changed', 'f.c': 'missing', 'f.d': 'changed' });
+});
+test('a speck on a large picture is a change in the verdict too', () => {
+  const a = side('main', { 'f.a': phone(png(100, 100, grey)) }); const b = side('feature', { 'f.a': phone(png(100, 100, withBox(5, 5, 1, 1, 1))) });
+  assert.deepEqual(verdicts(a, b), { 'f.a': 'changed' });
+});
+test('a third side keeps its own states and sizes, and does not make gaps for the other two', () => {
+  const build = (colour) => readSide(side('build', { 'f.a': phone(png(9, 9, colour)) }));
+  const drawing = readSide(side('drawing', { 'f.a': { shots: { sketch: png(9, 9, grey) } }, 'f.drawn': { shots: { sketch: png(9, 9, grey) } } }, { kind: 'drawing' }));
+  const { sizes, states } = compareSides([build(grey), build(grey), drawing]);
+  assert.deepEqual(sizes, ['phone', 'sketch']);
+  assert.deepEqual(states.map((s) => [s.id, s.is['0-1'], s.is['0-2'], s.is['2-1']]), [['f.a', 'same', 'drawn', 'drawn'], ['f.drawn', 'missing', 'drawn', 'drawn']]);
+  assert.deepEqual(states[0].pairs['0-1'].sketch, { is: 'missing', unused: true });
 });
 test('a drawing is never compared by pixels', () => {
   const a = side('main', { 'f.a': phone(png(9, 9, grey)), 'f.b': { notes: { phone: 'No screen.' } } });
   const b = side('The drawing', { 'f.a': phone(png(9, 9, grey)), 'f.b': phone(png(9, 9, grey)) }, { kind: 'drawing' });
   assert.deepEqual(verdicts(a, b), { 'f.a': 'drawn', 'f.b': 'drawn' });
+  assert.deepEqual(verdicts(a, b, '1-0'), { 'f.a': 'drawn', 'f.b': 'drawn' });
+  const told = side('The drawing', { 'f.b': { notes: { phone: 'Not drawn.' } } }, { kind: 'drawing' });
+  assert.equal(verdicts(a, told)['f.b'], 'missing');
 });
 test('a side that names a picture outside its folder, or a state twice, is refused', () => {
   const folder = side('main', { 'f.a': phone(png(9, 9, grey)) });
@@ -141,6 +156,7 @@ test('a side.json that is not in the format is refused with a sentence', () => {
   const state = (s) => ({ name: 'main', states: [{ id: 'f.a', ...s }] });
   says(null, /needs a name and states/); says({ name: 5, states: [] }, /needs a name/); says({ name: 'main' }, /needs a name and states/);
   says({ ...state({}), kind: 'Drawing' }, /kind is build or drawing/);
+  says({ ...state({}), commit: 5 }, /commit is a word/);
   says({ name: 'main', states: [null] }, /a state has no id/); says({ name: 'main', states: [{ id: 5 }] }, /a state has no id/);
   says(state({ shot: { phone: 'f.a-phone.png' } }), /f\.a has shot/);
   for (const shots of [{ phone: null }, { phone: 5 }, { '': 'f.a-phone.png' }, ['f.a-phone.png'], null]) says(state({ shots }), /one file name or sentence per size/);
@@ -181,6 +197,13 @@ test('names and order come from the chart of the proposal', () => {
   const one = readSide(side('main', { 'f.a': phone(png(9, 9, grey)), 'f.x': phone(png(9, 9, grey)) }));
   // f.b is in the chart and nobody listed it: first, and missing
   assert.deepEqual(compareSides([one, one], { names }).states.map((s) => [s.id, s.is['0-1']]), [['f.b', 'missing'], ['f.a', 'same'], ['f.x', 'same']]);
+});
+test('a chart with a state id that cannot be read is refused, not shortened', () => {
+  const chart = (line) => `# Sign up\n\n\`\`\`mermaid\nstateDiagram-v2\n  state "signup.form<br/>The form" as form\n  ${line}\n  [*] --> form\n  form --> next\n\`\`\`\n`;
+  for (const line of ['state "sign-up.code<br/>The code" as next', 'state "The code" as next', '']) assert.throws(() => namesFrom(chart(line), 'sign-up'), (e) => e instanceof SideError && /^sign-up: no <flow>\.<state> id in "/.test(e.message), line);
+  assert.deepEqual([...namesFrom(chart('state "signup.code<br/>The code" as next'), 'sign-up').names.keys()], ['signup.form', 'signup.code']);
+  // a choice is no screen, so it needs no id
+  assert.deepEqual([...namesFrom(chart('state next <<choice>>\n  next --> form'), 'sign-up').names.keys()], ['signup.form']);
 });
 test('the command writes a page that holds every picture and cannot be broken out of', () => {
   const a = side('main </script><script>alert(1)</script>', { 'f.a': phone(png(9, 9, grey)) });

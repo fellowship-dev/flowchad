@@ -99,6 +99,7 @@ export function readSide(folder) {
   try { side = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new SideError(`${file}: ${e.code === 'ENOENT' ? 'not found' : e.message}`); }
   if (!plain(side) || typeof side.name !== 'string' || !side.name || !Array.isArray(side.states)) throw new SideError(`${file}: needs a name and states`);
   if (![undefined, 'build', 'drawing'].includes(side.kind)) throw new SideError(`${file}: kind is build or drawing`);
+  if (side.commit !== undefined && typeof side.commit !== 'string') throw new SideError(`${file}: commit is a word`);
   const seen = new Set();
   for (const state of side.states) {
     if (!plain(state) || typeof state.id !== 'string' || !state.id) throw new SideError(`${file}: a state has no id`);
@@ -120,15 +121,16 @@ export function readSide(folder) {
 }
 
 // What became of one state between two sides at one size.
-//   changed, same: both have a picture, or both have only a note
+//   changed, same: both have a picture. Two different notes are a change too
 //   appeared, gone: only the right, or only the left, has a picture
 //   drawn: one of the two is a drawing, so pixels say nothing
-//   missing: neither side has anything to show
+//   missing: neither side has a picture. Never the same, whatever the notes say:
+//     nobody saw it
 // A change comes with its share and places, or `resized` when the two pictures
 // differ in size and cannot be laid over each other.
 export function verdict(a, b, size, picture) {
   const [left, right] = [a, b].map((side) => { const s = side.states.get(size.id); return { shot: s?.shots[size.name], note: s?.notes[size.name] || '' }; });
-  if (!left.shot && !right.shot) return { is: !left.note && !right.note ? 'missing' : a.drawing || b.drawing ? 'drawn' : left.note === right.note ? 'same' : 'changed' };
+  if (!left.shot && !right.shot) return { is: a.drawing || b.drawing || left.note === right.note ? 'missing' : 'changed' };
   if (a.drawing || b.drawing) return { is: 'drawn' };
   if (!left.shot) return { is: 'appeared' };
   if (!right.shot) return { is: 'gone' };
@@ -138,11 +140,13 @@ export function verdict(a, b, size, picture) {
 }
 
 // What became of a state over every size, so a change or a gap at one size is
-// never called the same because another size is.
+// never called the same because another size is. A size neither side has at all
+// (`unused`) says nothing about the two.
 export function overall(verdicts) {
-  const kinds = verdicts.map((v) => v.is);
+  const kinds = verdicts.filter((v) => !v.unused).map((v) => v.is);
+  if (!kinds.length) return 'missing';
   if (kinds.some((k) => ['changed', 'appeared', 'gone'].includes(k))) return 'changed';
-  return ['missing', 'drawn'].find((k) => kinds.includes(k)) || 'same';
+  return ['drawn', 'missing'].find((k) => kinds.includes(k)) || 'same';
 }
 
 // `names` holds the states of the chart: one that no side lists is missing, not
@@ -151,6 +155,7 @@ export function compareSides(sides, { names = new Map() } = {}) {
   const ids = [...new Set([...names.keys(), ...sides.flatMap((side) => [...side.states.keys()])])];
   const sizes = [...new Set(sides.flatMap((side) => [...side.states.values()].flatMap((s) => [...Object.keys(s.shots), ...Object.keys(s.notes)])))];
   if (!sizes.length) throw new SideError('no side has a picture or a note');
+  const uses = (side, name) => [...side.states.values()].some((s) => name in s.shots || name in s.notes);
   const read = new Map();
   const picture = (side, shot) => {
     const file = path.join(side.folder, shot);
@@ -163,7 +168,7 @@ export function compareSides(sides, { names = new Map() } = {}) {
     for (const side of sides) for (const shot of Object.values(side.states.get(id)?.shots || {})) picture(side, shot);
     sides.forEach((a, i) => sides.forEach((b, j) => {
       if (i === j) return;
-      for (const name of sizes) (pairs[`${i}-${j}`] ||= {})[name] = verdict(a, b, { id, name }, picture);
+      for (const name of sizes) (pairs[`${i}-${j}`] ||= {})[name] = uses(a, name) || uses(b, name) ? verdict(a, b, { id, name }, picture) : { is: 'missing', unused: true };
     }));
     read.clear();
     const is = Object.fromEntries(Object.entries(pairs).map(([pair, found]) => [pair, overall(Object.values(found))]));
@@ -172,12 +177,16 @@ export function compareSides(sides, { names = new Map() } = {}) {
   return { sizes, states };
 }
 
-// State ids and their words, in the order of the proposal's chart.
+// State ids and their words, in the order of the proposal's chart. A state whose
+// id cannot be read is refused: left out, nobody would know it was not looked at.
 export function namesFrom(text, id) {
   const flow = parseFlowFile(text, id);
   if (!flow) throw new SideError(`${id}: no state chart in the flow file`);
   const chart = flow.charts.find((c) => c.role === 'after') || flow.charts[0];
-  return { title: flow.name, names: new Map([...chart.nodes.values()].filter((n) => n.sid).map((n) => [n.sid, n.text])) };
+  const nodes = [...chart.nodes.values()].filter((n) => n.shape !== 'decision');
+  const bad = nodes.filter((n) => !n.sid);
+  if (bad.length) throw new SideError(`${id}: no <flow>.<state> id in ${bad.map((n) => `"${n.label}"`).join(', ')}; both parts are lower case letters and digits, the second also _`);
+  return { title: flow.name, names: new Map(nodes.map((n) => [n.sid, n.text])) };
 }
 
 // ---------- the page ----------
@@ -227,7 +236,7 @@ function main(argv) {
   writePage(opts.out, sides, compared, opts.title || flow.title || 'Side by side');
   console.log(`${sides[0].name} beside ${sides[1].name}`);
   for (const state of compared.states) {
-    console.log(`  ${state.id}: ${compared.sizes.map((size) => { const v = state.pairs['0-1'][size]; return `${size} ${v.is}${v.share ? ` ${v.share < 0.001 ? 'under 0.1' : (v.share * 100).toFixed(1)}%` : ''}`; }).join(', ')}`);
+    console.log(`  ${state.id}: ${compared.sizes.filter((size) => !state.pairs['0-1'][size].unused).map((size) => { const v = state.pairs['0-1'][size]; return `${size} ${v.is}${v.share ? ` ${v.share < 0.001 ? 'under 0.1' : (v.share * 100).toFixed(1)}%` : ''}`; }).join(', ')}`);
   }
   console.log(`page: ${path.join(opts.out, 'index.html')}`);
 }

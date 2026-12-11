@@ -61,8 +61,8 @@ await test('changed states are open, a change at the other size too, and only th
   assert.match(await sum(), /^2 of 4 states changed, 1 has a picture missing on both sides\./);
   assert.deepEqual(await folded(), ['f.same']);
   assert.equal(await page.locator('summary').innerText(), '1 state is the same');
-  assert.deepEqual(await tags('f.soft'), ['Changed, 100.0% of the picture']);
-  assert.deepEqual(await tags('f.desktop'), ['Same on phone', 'Changed on desktop']);
+  assert.deepEqual(await tags('f.soft'), ['Changed, 100.0% of the picture on phone', 'Changed, 100.0% of the picture on desktop']);
+  assert.deepEqual(await tags('f.desktop'), ['Same on phone', 'Changed, 100.0% of the picture on desktop']);
   assert.deepEqual(await tags('f.same'), ['Same']);
 });
 await test('a state of the chart that nobody photographed is in sight', async () => {
@@ -96,6 +96,29 @@ await test('a drawing is compared by eye, in the order of the flow', async () =>
   assert.match(await sum(), /^4 states, in the order of the flow\./);
   assert.deepEqual(await tags('f.same'), ['Compare by eye']);
   assert.equal(await button('Mark what changed').count(), 0);
+});
+await test('picking and swapping sides changes every verdict with them', async () => {
+  const shared = { 'f.kept': { phone: white }, 'f.told': { notes: { phone: 'Not reached: timed out.' } } };
+  const one = side('main', { ...shared, 'f.old': { phone: white }, 'f.why': { notes: { phone: 'A browser box.' } } }, { commit: 'a1b2c3d4e5' });
+  const two = side('feature', { ...shared, 'f.old': { notes: { phone: 'Dropped.' } }, 'f.why': { notes: { phone: 'A browser box.' } } });
+  const drawing = side('The drawing', { 'f.drawn': { phone: white, sketch: white }, 'f.kept': { phone: soft } }, { kind: 'drawing' });
+  await open([one, two, drawing]);
+  const shown = () => page.locator('section:visible').evaluateAll((all) => all.map((s) => s.id));
+  const said = (id) => page.locator(`[id="${id}"]`).innerText();
+  assert.match(await sum(), /^1 of 5 states changed, 3 have pictures missing on both sides\./);
+  assert.deepEqual(await folded(), ['f.kept']);
+  assert.deepEqual(await tags('f.old'), ['Gone on the right']);
+  assert.match(await said('f.old'), /main · a1b2c3d[^4][\s\S]*Dropped\./);
+  // the same words on both sides are no picture of either
+  assert.deepEqual(await tags('f.told'), ['No picture']); assert.match(await said('f.told'), /Not reached: timed out\./);
+  await page.locator('#left').selectOption('1'); // the one on the right: they swap
+  assert.deepEqual([await page.locator('#left').inputValue(), await page.locator('#right').inputValue()], ['1', '0']);
+  assert.deepEqual(await tags('f.old'), ['New on the right']);
+  await page.locator('#right').selectOption('2');
+  assert.deepEqual(await tags('f.kept'), ['Compare by eye']);
+  assert.match(await sum(), /^5 states, in the order of the flow/);
+  assert.deepEqual(await shown(), ['f.kept', 'f.told', 'f.old', 'f.why', 'f.drawn']); assert.equal(await page.locator('details').count(), 0);
+  assert.deepEqual(await page.locator('[id="f.kept"] img').evaluateAll((all) => all.map((i) => i.getAttribute('src').slice(0, 8))), ['shots/2-', 'shots/3-']);
 });
 await test('enlarging a tall picture keeps it readable, scrolls, and flips to the other side', async () => {
   await open([side('main', { 'f.long': { phone: tall } }), side('feature', { 'f.long': { phone: white } })]);

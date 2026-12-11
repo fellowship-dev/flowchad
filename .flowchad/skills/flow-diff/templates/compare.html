@@ -89,7 +89,8 @@ const alt = (state, i) => state.id + " on " + sideOf(i) + ", " + now.size;
 function figure(state, i, places) {
   const one = state.sides[i], shot = one.shots[now.size], note = one.notes[now.size];
   const f = el("figure");
-  f.append(el("figcaption", "", sideOf(i)));
+  const { name, commit } = DATA.sides[i];
+  f.append(el("figcaption", "", name + (commit && !name.includes(commit.slice(0, 7)) ? " · " + commit.slice(0, 7) : "")));
   if (!shot) { f.append(el("div", "none", note || "Nothing here for this state.")); return f; }
   const b = el("button", "shot"); b.type = "button"; b.setAttribute("aria-label", "Enlarge " + alt(state, i));
   const img = el("img"); img.src = src(shot); img.alt = alt(state, i); img.loading = "lazy";
@@ -101,14 +102,17 @@ function figure(state, i, places) {
   return f;
 }
 
+const share = (v) => v.share ? ", " + (v.share < 0.001 ? "under 0.1" : (v.share * 100).toFixed(1)) + "% of the picture" : "";
+
 function section(state) {
-  const v = verdict(state), s = el("section"); s.id = state.id;
+  const v = verdict(state), pairs = state.pairs[now.left + "-" + now.right], s = el("section"); s.id = state.id;
   s.append(el("h2", "", state.name || state.id));
   const what = el("p", "what");
   const tag = (is, text) => el("span", "tag" + (["same", "drawn", "missing"].includes(is) ? "" : " changed"), text);
-  const others = DATA.sizes.filter((size) => size !== now.size && state.pairs[now.left + "-" + now.right][size].is !== v.is);
-  what.append(tag(v.is, WORDS[v.is] + (v.resized ? ", pictures of different sizes" : "") + (v.share ? ", " + (v.share < 0.001 ? "under 0.1" : (v.share * 100).toFixed(1)) + "% of the picture" : "") + (others.length ? " on " + now.size : "")),
-    ...others.map((size) => { const is = state.pairs[now.left + "-" + now.right][size].is; return tag(is, WORDS[is] + " on " + size); }), el("code", "", state.id));
+  // also a change of its own at the other size: a speck here can be a new screen there
+  const others = DATA.sizes.filter((size) => size !== now.size && !pairs[size].unused && (pairs[size].is !== v.is || v.is === "changed"));
+  what.append(tag(v.is, WORDS[v.is] + (v.resized ? ", pictures of different sizes" : "") + share(v) + (others.length ? " on " + now.size : "")),
+    ...others.map((size) => { const { is } = pairs[size]; return tag(is, WORDS[is] + share(pairs[size]) + " on " + size); }), el("code", "", state.id));
   s.append(what);
   if (DATA.sides.every((side, i) => ![now.left, now.right].includes(i) || !Object.keys({ ...state.sides[i].shots, ...state.sides[i].notes }).length)) return s;
   const pair = el("div", "pair " + (now.size === "desktop" ? "wide" : "phone"));
@@ -147,13 +151,14 @@ function draw() {
   if (held >= 0) $("#tools").children[held]?.focus();
   const still = DATA.states.filter((state) => overall(state) === "same");
   const unseen = DATA.states.filter((state) => overall(state) === "missing");
+  const gappy = DATA.states.filter((state) => overall(state) === "missing" || Object.values(state.pairs[now.left + "-" + now.right]).some((v) => v.is === "missing" && !v.unused));
   const moved = DATA.states.filter((state) => !still.includes(state) && !unseen.includes(state));
-  const gaps = unseen.length ? ", " + unseen.length + (unseen.length === 1 ? " has a picture missing" : " have pictures missing") + " on both sides" : "";
+  const gaps = gappy.length ? ", " + gappy.length + (gappy.length === 1 ? " has a picture missing" : " have pictures missing") + " on both sides" : "";
   $("#sum").textContent = drawn ? DATA.states.length + " states, in the order of the flow" + gaps + ". Tap a picture to enlarge it, again to flip." : moved.length + " of " + DATA.states.length + " states changed" + gaps + ". Tap a picture to enlarge it, again to flip.";
   const rest = el("details");
   if (!moved.length && !unseen.length) rest.open = true;
   rest.append(el("summary", "", still.length + (still.length === 1 ? " state is the same" : " states are the same")), ...still.map(section));
-  $("main").replaceChildren(...moved.map(section), ...unseen.map(section), ...(still.length ? [rest] : []));
+  $("main").replaceChildren(...(drawn ? DATA.states.map(section) : [...moved.map(section), ...unseen.map(section), ...(still.length ? [rest] : [])]));
   try { history.replaceState(null, "", "#" + new URLSearchParams({ left: now.left, right: now.right, size: now.size })); } catch {}
 }
 draw();

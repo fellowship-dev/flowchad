@@ -20,6 +20,7 @@ A side is one folder: the pictures of one build, or of a drawing, and a
 ```
 
 - `name` is what the reader sees above the pictures. A branch name is fine.
+  `commit` stands beside it.
 - `kind` is `build` or `drawing`. Pixels of a drawing are never compared with
   a build's: the page shows the two in the order of the flow and leaves the
   judgement to the reader.
@@ -28,10 +29,11 @@ A side is one folder: the pictures of one build, or of a drawing, and a
 - `shots` holds one PNG per size, in the folder itself. Use the same size
   names, viewports and scale on every side.
 - `notes` holds one sentence per size. Without a picture it stands in its
-  place, so a state a build does not have says why. Never leave a state out:
+  place, so a state a build does not have says why. A state with
+  no picture on either side is shown as having none, never as the same. Never leave a state out:
   an absent state and one nobody looked at would read the same. With
   `--flow-file`, a state of the chart that no side lists is shown as having no
-  picture.
+  picture, and a chart with a state id it cannot read is refused.
 
 ## Taking pictures that can be compared
 
