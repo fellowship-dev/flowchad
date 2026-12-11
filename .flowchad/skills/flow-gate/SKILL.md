@@ -28,8 +28,8 @@ before it), the rules in `flow-walk/rules/` plus the project's
 |---|---|
 | **PASS** | The goal and the value moment were reached (with evidence, below), no blocker rule failed, every blocker that applies was judged, and the walk ran on the target host after the last deploy. |
 | **PASS-WITH-OVERRIDES** | As PASS, except that one or more blocker rules failed and the flow file overrides them. Every override is listed first under known rough edges. |
-| **FAIL** | The goal or the value moment was not reached, a blocker failed (by the walker's judgement or by a threshold on the measures), the walk ran on another host than the target, or it is older than the last deploy. |
-| **INCOMPLETE** | Nothing failed, but something the gate needs is missing: evidence of the value moment, a judgement on a blocker, the target, the deploy time when deploys are tracked, or the rest of a walk that stopped before a write step on a read-only-live surface. |
+| **FAIL** | The goal or the value moment was not reached, a blocker failed (by the walker's judgement or by a threshold on the measures), a step that names its `state` was in another one, the walk ran on another host than the target, or it is older than the last deploy. |
+| **INCOMPLETE** | Nothing failed, but something the gate needs is missing: evidence of the value moment, a judgement on a blocker, the state a step names when the page does not say it, the target, the deploy time when deploys are tracked, or the rest of a walk that stopped before a write step on a read-only-live surface. |
 
 The gate checks that a walk record is complete, judged against every blocker
 rule and fresh for the stated target; it cannot prove the walk took place.
