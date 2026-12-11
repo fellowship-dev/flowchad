@@ -27,7 +27,7 @@ ls -d .flowchad/snapshots/*-{flow-name} | sort
 
 Snapshots are matched by flow id (the filename). If the flow lists `previously:` ids, include their snapshots too.
 
-Need at least 2 snapshots to diff. If only 1 exists, tell the user to walk again after making changes.
+Need at least 2 snapshots to diff (two builds side by side need none: see `--builds` below). If only 1 exists, tell the user to walk again after making changes.
 
 ### 2. Load Results
 

@@ -29,20 +29,25 @@ A side is one folder: the pictures of one build, or of a drawing, and a
   names, viewports and scale on every side.
 - `notes` holds one sentence per size. Without a picture it stands in its
   place, so a state a build does not have says why. Never leave a state out:
-  an absent state and one nobody looked at would read the same.
+  an absent state and one nobody looked at would read the same. With
+  `--flow-file`, a state of the chart that no side lists is shown as having no
+  picture.
 
 ## Taking pictures that can be compared
 
-A difference should come from the product. Before photographing two builds:
+Any difference in colour counts as a change, however small, so a difference
+should come from the product. Before photographing two builds:
 
 1. Give each its own fresh server with the same made-up data, at the same
    address and port, one after the other. An address on screen would differ
    otherwise.
 2. Hold still what moves: fix the clock and the date format, turn off
    animations and transitions, hide the text cursor.
-3. Drive both with the same script, taken from one branch, and find elements
+3. Photograph the same part of the screen on both: the window, or the whole page.
+   Pictures of different sizes count as changed, without marking where.
+4. Drive both with the same script, taken from one branch, and find elements
    by ids both builds have.
-4. Reach waiting states by holding the server's answer, and refusals by
+5. Reach waiting states by holding the server's answer, and refusals by
    making them real: spend the invitation, take the name.
-5. Check the setup by comparing a build with itself. Every state must come
+6. Check the setup by comparing a build with itself. Every state must come
    out the same; whatever does not is noise to remove first.

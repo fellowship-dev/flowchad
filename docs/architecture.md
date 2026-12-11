@@ -78,7 +78,7 @@ Evidence stays local by default (`evidence.backend: none`). When publishing is a
 Skills share data via `results.json` written by `/flow-walk`. Downstream skills that read this file:
 
 - `/flow-report` — reads findings to classify and file issues
-- `/flow-diff` — reads snapshots to compare across runs
+- `/flow-diff` — reads snapshots to compare across runs (`--builds` reads folders of pictures instead, `flow-diff/references/sides.md`)
 - `/flow-suggest` — reads findings to prioritize improvements
 
 Since 0.4.0 `results.json` also carries `goal`, `goal_reached`, `stopped_at`, `surface`, `counts`, `dead_ends`, `environment_checks`, `residual_risk`, and per step `observed_at`, `words`, per-width `screenshots`, `console_errors`, `failed_requests`, `blocked_writes` and `truth_checks`. Downstream skills treat these as optional so older snapshots still load.

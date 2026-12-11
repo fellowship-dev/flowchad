@@ -7,7 +7,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { SideError, comparePictures, compareSides, namesFrom, readPng, readSide } from '../.flowchad/skills/flow-diff/scripts/compare.mjs';
+import { SideError, comparePictures, compareSides, namesFrom, overall, readPng, readSide } from '../.flowchad/skills/flow-diff/scripts/compare.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = path.join(ROOT, '.flowchad/skills/flow-diff/scripts/compare.mjs');
@@ -18,10 +18,10 @@ const test = (name, fn) => {
 };
 
 // Writes a PNG, every row with the given filter, so the reader undoes each one.
-function png(width, height, colourAt, { filter = 0, alpha = false, depth = 8 } = {}) {
+function png(width, height, colourAt, { filter = 0, alpha = false, depth = 8, interlaced = 0, solid = 255 } = {}) {
   const channels = alpha ? 4 : 3; const stride = width * channels;
   const plain = Buffer.alloc(stride * height);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) plain.set([...colourAt(x, y), 255].slice(0, channels), y * stride + x * channels);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) plain.set([...colourAt(x, y), solid].slice(0, channels), y * stride + x * channels);
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++) {
     raw[y * (stride + 1)] = filter;
@@ -33,7 +33,7 @@ function png(width, height, colourAt, { filter = 0, alpha = false, depth = 8 } =
     }
   }
   const chunk = (kind, data) => { const b = Buffer.alloc(data.length + 12); b.writeUInt32BE(data.length, 0); b.write(kind, 4, 'latin1'); data.copy(b, 8); return b; };
-  const head = Buffer.alloc(13); head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([depth, alpha ? 6 : 2, 0, 0, 0], 8);
+  const head = Buffer.alloc(13); head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([depth, alpha ? 6 : 2, 0, 0, interlaced], 8);
   const data = zlib.deflateSync(raw); const half = data.length >> 1;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', data.subarray(0, half)), chunk('IDAT', data.subarray(half)), chunk('IEND', Buffer.alloc(0))]);
 }
@@ -66,6 +66,10 @@ test('a file that is no PNG, a cut one and an unsupported one say so', () => {
   const whole = png(40, 40, shade);
   assert.throws(() => readPng(whole.subarray(0, whole.length - 60), 'b.png'), /b\.png is cut short/);
   assert.throws(() => readPng(png(4, 4, grey, { depth: 16 }), 'c.png'), /only 8-bit/);
+  assert.throws(() => readPng(png(4, 4, grey, { interlaced: 1 }), 'd.png'), /only 8-bit/);
+  assert.throws(() => readPng(png(4, 4, grey, { filter: 5 }), 'e.png'), /e\.png is cut short or damaged/);
+  const short = png(4, 4, grey); short.writeUInt32BE(5, 20); // says five rows, holds four
+  assert.throws(() => readPng(short, 'f.png'), /f\.png is cut short/);
 });
 test('the share of changed pixels, and one place per changed part of the screen', () => {
   const base = readPng(png(100, 200, grey));
@@ -74,10 +78,37 @@ test('the share of changed pixels, and one place per changed part of the screen'
   assert.equal(found.share, 700 / 20000);
   assert.deepEqual(found.places, [[0.1, 0.1, 0.3, 0.05], [0.5, 0.75, 0.2, 0.1]]);
 });
-test('edge smoothing alone is no change; a pixel past it is', () => {
+test('places join up to 24 rows apart, and not past that', () => {
+  const at = (gap) => comparePictures(readPng(png(10, 80, grey)), readPng(png(10, 80, (x, y) => (y === 5 || y === 5 + gap ? [0, 0, 0] : grey())))).places.length;
+  assert.equal(at(24), 1); assert.equal(at(25), 2);
+});
+test('the smallest change in any one channel is a change', () => {
   const base = readPng(png(50, 50, grey));
-  assert.equal(comparePictures(base, readPng(png(50, 50, withBox(0, 0, 50, 50, 16)))).share, 0);
-  assert.equal(comparePictures(base, readPng(png(50, 50, withBox(3, 3, 1, 1, 17)))).share, 1 / 2500);
+  for (const colour of [[129, 128, 128], [128, 129, 128], [128, 128, 127]]) {
+    assert.equal(comparePictures(base, readPng(png(50, 50, () => colour))).share, 1, String(colour));
+    assert.equal(comparePictures(base, readPng(png(50, 50, (x, y) => (x === 3 && y === 3 ? colour : grey())))).share, 1 / 2500, String(colour));
+  }
+  assert.equal(comparePictures(base, readPng(png(50, 50, grey))).share, 0);
+});
+test('see-through pixels are read as laid on white', () => {
+  const black = () => [0, 0, 0];
+  assert.deepEqual([...readPng(png(1, 1, black, { alpha: true, solid: 0 })).rgb], [255, 255, 255]);
+  assert.deepEqual([...readPng(png(1, 1, black, { alpha: true, solid: 102 })).rgb], [153, 153, 153]);
+});
+test('pictures of different width or height are changed, and say why', () => {
+  const base = { 'f.wide': phone(png(9, 9, grey)), 'f.tall': phone(png(9, 9, grey)) };
+  const states = compareSides([readSide(side('a', base)), readSide(side('b', { 'f.wide': phone(png(12, 9, grey)), 'f.tall': phone(png(9, 12, grey)) }))]).states;
+  for (const s of states) assert.deepEqual(s.pairs['0-1'].phone, { is: 'changed', resized: true }, s.id);
+});
+test('a change or a gap at one size is never the same overall', () => {
+  const both = (p, d) => ({ shots: { phone: png(9, 9, p), desktop: png(12, 9, d) } });
+  const a = side('a', { 'f.desktop': both(grey, grey), 'f.same': both(grey, grey), 'f.gap': phone(png(9, 9, grey)), 'f.noted': { notes: { tablet: 'No screen.' } } });
+  const b = side('b', { 'f.desktop': both(grey, withBox(0, 0, 2, 2)), 'f.same': both(grey, grey), 'f.gap': phone(png(9, 9, grey)), 'f.noted': { notes: { tablet: 'A box.' } } });
+  const { sizes, states } = compareSides([readSide(a), readSide(b)]);
+  assert.deepEqual(sizes, ['phone', 'desktop', 'tablet']); // one only a note has, too
+  assert.deepEqual(Object.fromEntries(states.map((s) => [s.id, s.is['0-1']])), { 'f.desktop': 'changed', 'f.same': 'missing', 'f.gap': 'missing', 'f.noted': 'changed' });
+  const is = (...kinds) => overall(kinds.map((k) => ({ is: k })));
+  assert.deepEqual([is('same', 'same'), is('same', 'changed'), is('missing', 'gone'), is('same', 'appeared'), is('same', 'missing'), is('drawn', 'same'), is('missing', 'drawn')], ['same', 'changed', 'changed', 'changed', 'missing', 'drawn', 'missing']);
 });
 test('what became of each state, both ways round', () => {
   const a = side('main', { 'f.same': phone(png(9, 9, grey)), 'f.changed': phone(png(9, 9, grey)), 'f.gone': phone(png(9, 9, grey)), 'f.taller': phone(png(9, 9, grey)), 'f.box': { notes: { phone: 'A browser box.' } }, 'f.nothing': {} });
@@ -104,6 +135,28 @@ test('a side that names a picture outside its folder, or a state twice, is refus
   assert.throws(() => readSide(folder), /f\.a is there twice/);
 });
 
+test('a side.json that is not in the format is refused with a sentence', () => {
+  const folder = side('main', { 'f.a': phone(png(9, 9, grey)) });
+  const says = (json, what) => { fs.writeFileSync(path.join(folder, 'side.json'), JSON.stringify(json)); assert.throws(() => readSide(folder), (e) => e instanceof SideError && what.test(e.message), JSON.stringify(json)); };
+  const state = (s) => ({ name: 'main', states: [{ id: 'f.a', ...s }] });
+  says(null, /needs a name and states/); says({ name: 5, states: [] }, /needs a name/); says({ name: 'main' }, /needs a name and states/);
+  says({ ...state({}), kind: 'Drawing' }, /kind is build or drawing/);
+  says({ name: 'main', states: [null] }, /a state has no id/); says({ name: 'main', states: [{ id: 5 }] }, /a state has no id/);
+  says(state({ shot: { phone: 'f.a-phone.png' } }), /f\.a has shot/);
+  for (const shots of [{ phone: null }, { phone: 5 }, { '': 'f.a-phone.png' }, ['f.a-phone.png'], null]) says(state({ shots }), /one file name or sentence per size/);
+  says(state({ notes: { phone: {} } }), /one file name or sentence per size/);
+  says(state({ shots: { phone: 'nowhere.png' } }), /not in the folder/);
+  fs.mkdirSync(path.join(folder, 'inner.png')); says(state({ shots: { phone: 'inner.png' } }), /not in the folder/);
+  fs.writeFileSync(path.join(tmp, 'outside.png'), png(9, 9, grey)); fs.symlinkSync(path.join(tmp, 'outside.png'), path.join(folder, 'link.png'));
+  says(state({ shots: { phone: 'link.png' } }), /not in the folder/);
+  const empty = readSide(side('main', { 'f.a': {} }));
+  assert.throws(() => compareSides([empty, empty]), /no side has a picture or a note/);
+});
+test('a file that is no picture is refused also when nothing is compared with it', () => {
+  const a = readSide(side('main', { 'f.a': phone(Buffer.from('some words, long enough to be taken for a header')) }));
+  assert.throws(() => compareSides([a, readSide(side('feature', { 'f.b': phone(png(9, 9, grey)) }))]), /is not a PNG/);
+});
+
 const FLOW = `# Join
 <table><tr><th>Before</th><th>After</th></tr></table>
 
@@ -125,8 +178,9 @@ test('names and order come from the chart of the proposal', () => {
   const { title, names } = namesFrom(FLOW, 'join');
   assert.equal(title, 'Join');
   assert.deepEqual([...names], [['f.b', 'Second, by name'], ['f.a', 'First, in the chart']]);
-  const one = readSide(side('main', { 'f.a': {}, 'f.x': {}, 'f.b': {} }));
-  assert.deepEqual(compareSides([one, one], { names }).states.map((s) => s.id), ['f.b', 'f.a', 'f.x']);
+  const one = readSide(side('main', { 'f.a': phone(png(9, 9, grey)), 'f.x': phone(png(9, 9, grey)) }));
+  // f.b is in the chart and nobody listed it: first, and missing
+  assert.deepEqual(compareSides([one, one], { names }).states.map((s) => [s.id, s.is['0-1']]), [['f.b', 'missing'], ['f.a', 'same'], ['f.x', 'same']]);
 });
 test('the command writes a page that holds every picture and cannot be broken out of', () => {
   const a = side('main </script><script>alert(1)</script>', { 'f.a': phone(png(9, 9, grey)) });
@@ -138,9 +192,15 @@ test('the command writes a page that holds every picture and cannot be broken ou
   assert.match(ran.stdout, /f\.a: phone changed 11\.1%/);
   const page = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
   assert.match(page, /<title>Join<\/title>/);
+  assert.match(ran.stdout, /f\.b: phone missing/);
   assert.ok(!page.includes('alert(1)</script>'));
   const data = JSON.parse(fs.readFileSync(path.join(out, 'compare.json'), 'utf8'));
   for (const s of data.states) for (const one of s.sides) for (const shot of Object.values(one.shots)) { assert.ok(fs.existsSync(path.join(out, shot))); assert.ok(page.includes(shot)); }
+  // both sides use the same file name; each keeps its own picture
+  const [left, right] = data.states.find((s) => s.id === 'f.a').sides.map((one) => fs.readFileSync(path.join(out, one.shots.phone)));
+  assert.ok(left.equals(fs.readFileSync(path.join(a, 'f.a-phone.png'))) && right.equals(fs.readFileSync(path.join(b, 'f.a-phone.png'))));
+  assert.equal(spawnSync('node', [SCRIPT, a, b, '--title', 'A & <b>', '--out', out], { encoding: 'utf8' }).status, 0);
+  assert.match(fs.readFileSync(path.join(out, 'index.html'), 'utf8'), /<title>A &amp; &lt;b><\/title>/);
 });
 test('bad input exits 2 with one sentence', () => {
   const ran = spawnSync('node', [SCRIPT, path.join(tmp, 'nowhere'), path.join(tmp, 'nowhere'), '--out', tmp], { encoding: 'utf8' });

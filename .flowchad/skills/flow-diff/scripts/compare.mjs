@@ -23,7 +23,8 @@ export class SideError extends Error {}
 
 // ---------- pictures ----------
 
-// 8-bit RGB or RGBA, not interlaced: what browsers write. Returns RGB.
+// 8-bit RGB or RGBA, not interlaced: what browsers write. Returns RGB, with
+// anything see-through laid on white.
 export function readPng(bytes, name = 'picture') {
   if (bytes.length < 33 || bytes.readUInt32BE(0) !== 0x89504e47) throw new SideError(`${name} is not a PNG`);
   const width = bytes.readUInt32BE(16); const height = bytes.readUInt32BE(20);
@@ -43,6 +44,7 @@ export function readPng(bytes, name = 'picture') {
   let above = Buffer.alloc(stride);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
+    if (filter > 4) throw new SideError(`${name} is cut short or damaged`);
     const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     for (let i = 0; i < stride; i++) {
       const a = i >= channels ? row[i - channels] : 0; const b = above[i]; const c = i >= channels ? above[i - channels] : 0;
@@ -53,19 +55,19 @@ export function readPng(bytes, name = 'picture') {
       else if (filter === 4) { const p = a + b - c; const pa = Math.abs(p - a); const pb = Math.abs(p - b); const pc = Math.abs(p - c); add = pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
       row[i] = (row[i] + add) & 255;
     }
-    for (let x = 0; x < width; x++) for (let k = 0; k < 3; k++) rgb[(y * width + x) * 3 + k] = row[x * channels + k];
+    for (let x = 0; x < width; x++) {
+      const solid = channels === 4 ? row[x * 4 + 3] : 255;
+      for (let k = 0; k < 3; k++) { const v = row[x * channels + k]; rgb[(y * width + x) * 3 + k] = solid === 255 ? v : Math.round((v * solid + 255 * (255 - solid)) / 255); }
+    }
     above = row;
   }
   return { width, height, rgb };
 }
 
-// A channel may move this much before a pixel counts as changed, so that edge
-// smoothing alone does not.
-const NOISE = 16;
 // Changed rows closer than this are one place on the screen.
 const GAP = 24;
 
-// The share of pixels that changed and the places they are in, as fractions of
+// The share of pixels that differ at all and the places they are in, as fractions of
 // the picture: [left, top, width, height]. null when the sizes differ.
 export function comparePictures(a, b) {
   if (a.width !== b.width || a.height !== b.height) return null;
@@ -74,7 +76,7 @@ export function comparePictures(a, b) {
   for (let y = 0; y < height; y++) {
     let left = width; let right = -1;
     for (let x = 0, i = y * width * 3; x < width; x++, i += 3) {
-      if (Math.abs(a.rgb[i] - b.rgb[i]) > NOISE || Math.abs(a.rgb[i + 1] - b.rgb[i + 1]) > NOISE || Math.abs(a.rgb[i + 2] - b.rgb[i + 2]) > NOISE) {
+      if (a.rgb[i] !== b.rgb[i] || a.rgb[i + 1] !== b.rgb[i + 1] || a.rgb[i + 2] !== b.rgb[i + 2]) {
         changed++; if (x < left) left = x; right = x;
       }
     }
@@ -88,18 +90,30 @@ export function comparePictures(a, b) {
 
 // ---------- sides ----------
 
+const plain = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const KEYS = ['id', 'shots', 'notes'];
+
 export function readSide(folder) {
   const file = path.join(folder, 'side.json');
   let side;
   try { side = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new SideError(`${file}: ${e.code === 'ENOENT' ? 'not found' : e.message}`); }
-  if (!side.name || !Array.isArray(side.states)) throw new SideError(`${file}: needs a name and states`);
+  if (!plain(side) || typeof side.name !== 'string' || !side.name || !Array.isArray(side.states)) throw new SideError(`${file}: needs a name and states`);
+  if (![undefined, 'build', 'drawing'].includes(side.kind)) throw new SideError(`${file}: kind is build or drawing`);
   const seen = new Set();
   for (const state of side.states) {
-    if (!state.id || seen.has(state.id)) throw new SideError(`${file}: ${state.id ? `${state.id} is there twice` : 'a state has no id'}`);
+    if (!plain(state) || typeof state.id !== 'string' || !state.id) throw new SideError(`${file}: a state has no id`);
+    if (seen.has(state.id)) throw new SideError(`${file}: ${state.id} is there twice`);
     seen.add(state.id);
+    const extra = Object.keys(state).find((key) => !KEYS.includes(key));
+    if (extra) throw new SideError(`${file}: ${state.id} has ${extra}; a state holds ${KEYS.join(', ')}`);
+    for (const part of [state.shots, state.notes]) {
+      if (part === undefined) continue;
+      if (!plain(part) || Object.entries(part).some(([size, v]) => !size || typeof v !== 'string')) throw new SideError(`${file}: ${state.id} needs one file name or sentence per size`);
+    }
     for (const shot of Object.values(state.shots || {})) {
       const at = path.resolve(folder, shot);
-      if (path.dirname(at) !== path.resolve(folder) || !fs.existsSync(at)) throw new SideError(`${file}: ${state.id} names ${shot}, which is not in the folder`);
+      // a link is followed first, so it cannot lead out of the folder
+      if (!fs.existsSync(at) || !fs.statSync(at).isFile() || path.dirname(fs.realpathSync(at)) !== fs.realpathSync(folder)) throw new SideError(`${file}: ${state.id} names ${shot}, which is not in the folder`);
     }
   }
   return { name: side.name, commit: side.commit || '', drawing: side.kind === 'drawing', folder, states: new Map(side.states.map((s) => [s.id, { shots: s.shots || {}, notes: s.notes || {} }])) };
@@ -110,6 +124,8 @@ export function readSide(folder) {
 //   appeared, gone: only the right, or only the left, has a picture
 //   drawn: one of the two is a drawing, so pixels say nothing
 //   missing: neither side has anything to show
+// A change comes with its share and places, or `resized` when the two pictures
+// differ in size and cannot be laid over each other.
 export function verdict(a, b, size, picture) {
   const [left, right] = [a, b].map((side) => { const s = side.states.get(size.id); return { shot: s?.shots[size.name], note: s?.notes[size.name] || '' }; });
   if (!left.shot && !right.shot) return { is: !left.note && !right.note ? 'missing' : a.drawing || b.drawing ? 'drawn' : left.note === right.note ? 'same' : 'changed' };
@@ -117,15 +133,24 @@ export function verdict(a, b, size, picture) {
   if (!left.shot) return { is: 'appeared' };
   if (!right.shot) return { is: 'gone' };
   const found = comparePictures(picture(a, left.shot), picture(b, right.shot));
-  if (!found) return { is: 'changed' };
+  if (!found) return { is: 'changed', resized: true };
   return found.share ? { is: 'changed', ...found } : { is: left.note === right.note ? 'same' : 'changed' };
 }
 
+// What became of a state over every size, so a change or a gap at one size is
+// never called the same because another size is.
+export function overall(verdicts) {
+  const kinds = verdicts.map((v) => v.is);
+  if (kinds.some((k) => ['changed', 'appeared', 'gone'].includes(k))) return 'changed';
+  return ['missing', 'drawn'].find((k) => kinds.includes(k)) || 'same';
+}
+
+// `names` holds the states of the chart: one that no side lists is missing, not
+// left out.
 export function compareSides(sides, { names = new Map() } = {}) {
-  const ids = [...new Set(sides.flatMap((side) => [...side.states.keys()]))];
-  const order = [...names.keys()];
-  if (order.length) ids.sort((a, b) => (order.indexOf(a) + 1 || 1e9) - (order.indexOf(b) + 1 || 1e9));
+  const ids = [...new Set([...names.keys(), ...sides.flatMap((side) => [...side.states.keys()])])];
   const sizes = [...new Set(sides.flatMap((side) => [...side.states.values()].flatMap((s) => [...Object.keys(s.shots), ...Object.keys(s.notes)])))];
+  if (!sizes.length) throw new SideError('no side has a picture or a note');
   const read = new Map();
   const picture = (side, shot) => {
     const file = path.join(side.folder, shot);
@@ -134,12 +159,15 @@ export function compareSides(sides, { names = new Map() } = {}) {
   };
   const states = ids.map((id) => {
     const pairs = {};
+    // also the ones no pair compares, so that every file on the page is a picture
+    for (const side of sides) for (const shot of Object.values(side.states.get(id)?.shots || {})) picture(side, shot);
     sides.forEach((a, i) => sides.forEach((b, j) => {
       if (i === j) return;
       for (const name of sizes) (pairs[`${i}-${j}`] ||= {})[name] = verdict(a, b, { id, name }, picture);
     }));
     read.clear();
-    return { id, name: names.get(id) || '', pairs, sides: sides.map((side) => side.states.get(id) || { shots: {}, notes: {} }) };
+    const is = Object.fromEntries(Object.entries(pairs).map(([pair, found]) => [pair, overall(Object.values(found))]));
+    return { id, name: names.get(id) || '', is, pairs, sides: sides.map((side) => side.states.get(id) || { shots: {}, notes: {} }) };
   });
   return { sizes, states };
 }
@@ -199,7 +227,7 @@ function main(argv) {
   writePage(opts.out, sides, compared, opts.title || flow.title || 'Side by side');
   console.log(`${sides[0].name} beside ${sides[1].name}`);
   for (const state of compared.states) {
-    console.log(`  ${state.id}: ${compared.sizes.map((size) => { const v = state.pairs['0-1'][size]; return `${size} ${v.is}${v.share ? ` ${(v.share * 100).toFixed(1)}%` : ''}`; }).join(', ')}`);
+    console.log(`  ${state.id}: ${compared.sizes.map((size) => { const v = state.pairs['0-1'][size]; return `${size} ${v.is}${v.share ? ` ${v.share < 0.001 ? 'under 0.1' : (v.share * 100).toFixed(1)}%` : ''}`; }).join(', ')}`);
   }
   console.log(`page: ${path.join(opts.out, 'index.html')}`);
 }
