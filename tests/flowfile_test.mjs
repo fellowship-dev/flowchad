@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseStateChart, parseMap, MapError, START, END } from '../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
-import { parseFlowFile, scoreFlows, gateResults } from '../.flowchad/skills/flow-walk/scripts/flowfile.mjs';
+import { parseMap, MapError } from '../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
+import { parseStateChart, parseFlowFile, scoreFlows, gateResults, START, END } from '../.flowchad/skills/flow-walk/scripts/flowfile.mjs';
 import { evaluate, loadRules } from '../.flowchad/skills/flow-gate/scripts/gate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -125,12 +125,18 @@ test('state chart: ids, words, start and end, labels', () => {
   assert.deepEqual(edges, [[START, 'x', 'open'], ['x', 'c', ''], ['c', END, 'no: never']]);
 });
 
-test('parseMap reads a state chart too', () => {
-  assert.equal(parseMap('stateDiagram-v2\n [*] --> a\n a --> b:::value').nodes.get('b').value, true);
+test('classes, inline and alone, mark the value and leave the words alone', () => {
+  const { nodes } = parseStateChart('stateDiagram-v2\n state "a.b<br/>hi" as x\n x:::value\n [*] --> x\n x --> y:::value');
+  assert.equal(nodes.get('x').value, true); assert.equal(nodes.get('y').value, true);
+  assert.equal(nodes.get('x').sid, 'a.b');
+});
+
+test('flowmap sends a state chart here', () => {
+  assert.throws(() => parseMap('stateDiagram-v2\n [*] --> a'), /flowfile\.mjs/);
 });
 
 test('nested and parallel states, and lines it cannot read, are errors', () => {
-  for (const bad of ['state a {\n b --> c\n }', 'a --> b\n --\n c --> d', 'a ==> b']) {
+  for (const bad of ['state a {\n b --> c\n }', 'a --> b\n --\n c --> d', 'a ==> b', 'state f <<fork>>']) {
     assert.throws(() => parseStateChart(`stateDiagram-v2\n ${bad}`), MapError);
   }
 });
@@ -188,6 +194,80 @@ test('a state with two rows, a decision with two homes, one with no basis', () =
   assert.ok(has(g, 'book.times has a row in f0 and in f1')); assert.ok(has(g, 'D-1 is in f0 and in f1')); assert.ok(has(g, 'D-1 lacks a basis'));
 });
 
+// A small flow: edges, then table rows "from|to|cause".
+const tiny = (chart, rows, { value = 'x.end', head = 'Transitions' } = {}) => `# T\n\n- **Value moment:** Done (\`${value}\`).\n\n\`\`\`mermaid\nstateDiagram-v2\n${
+  [...new Set(chart.match(/\b[a-z]\b/g))].filter((s) => s !== 'c').map((s) => `state "x.${s === 'z' ? 'end' : s}" as ${s}`).join('\n')}\n${chart}\n\`\`\`\n${
+  rows ? `\n## ${head}\n\n| From | To | Caused by |\n| --- | --- | --- |\n${rows.map((r) => `| ${r.replace(/\|/g, ' | ')} |`).join('\n')}\n` : ''}`;
+const texts = (f) => f.problems.map((p) => p.text);
+
+test('a choice is looked through and is not a state', () => {
+  const [f] = score(tiny('state c <<choice>>\n[*] --> a\na --> c\nc --> b : no\nc --> z : yes\nb --> a', ['`x.a`|`x.b` / `x.end`|you: no / yes', '`x.b`|`x.a`|you: back']));
+  assert.deepEqual(texts(f), []); assert.equal(f.charts[0].measures.states_to_value, 2);
+});
+
+test('an exit label is words unless it ends in a state id', () => {
+  const [f, , g] = score(tiny('[*] --> a\na --> z\na --> [*] : after 1.5 s, opens index.html\na --> [*] : after 1.5 s, account.sign_in'), ACCOUNT, tiny('[*] --> a\na --> z\na --> [*] : Leave, gone.away'));
+  assert.deepEqual(texts(f), []);
+  assert.deepEqual(texts(g), ['x.a leaves for gone.away, which no flow file has']);
+});
+
+test('a state that only comes back to itself is a dead end, and not a loop', () => {
+  const [f] = score(tiny('[*] --> a\na --> b\nb --> b : reload\na --> a : again\na --> z', ['`x.a`|`x.a` / `x.b` / `x.end`|server: again / refused / good', '`x.b`|`x.b`|server: reload']));
+  assert.deepEqual(f.charts[0].dead_ends, ['x.b']); assert.equal(f.charts[0].measures.loops, 0);
+});
+
+test('of several value states, the nearest counts', () => {
+  const [f] = score(tiny('[*] --> a\na --> b\nb --> d\na --> z').replace('(`x.end`)', '(`x.d`, `x.end`)'));
+  assert.deepEqual(f.charts[0].path, ['x.a', 'x.end']);
+});
+
+test('waits: paired causes, a person in any part, words in a cell, no cause', () => {
+  const waits = (row, more = '') => score(tiny(`[*] --> a\na --> z${more}`, [row]))[0];
+  assert.equal(waits('`x.a`|`x.end`|server: ok').charts[0].measures.waits, 1);
+  assert.equal(waits('`x.a`|`x.end`|server: ok; you: press Go').charts[0].measures.waits, 0);
+  assert.equal(waits('`x.a`|`x.end` / `x.b`|server: ok / you: skip', '\na --> b\nb --> z').charts[0].measures.waits, 0);
+  assert.equal(waits('`x.a`|`x.end` / back|server: ok').charts[0].measures.waits, 0);
+  const none = waits('`x.a`|`x.end`|([other.md](other.md))');
+  assert.equal(none.charts[0].measures.waits, 0);
+  assert.deepEqual(texts(none), ['x.a → x.end does not say who causes it']);
+});
+
+test('entries: the first may go without a row, unless starts have rows', () => {
+  const chart = '[*] --> a\n[*] --> b\na --> z\nb --> z';
+  const rows = ['`x.a`|`x.end`|you: go', '`x.b`|`x.end`|you: go'];
+  assert.deepEqual(texts(score(tiny(chart, rows))[0]), []);
+  assert.deepEqual(texts(score(tiny(chart, [...rows, '`account.sign_in`|`x.b`|you: come']), ACCOUNT)[0]), []);
+  assert.deepEqual(texts(score(tiny(chart, [...rows, '`account.sign_in`|`x.a`|you: come']), ACCOUNT)[0]), ['[start] → x.b is drawn but not in the transitions table']);
+  assert.deepEqual(texts(score(tiny(chart, [...rows, 'start|`x.b`|you: come']))[0]), ['[start] → x.a is drawn but not in the transitions table']);
+});
+
+test('the end marker is not an unreachable state', () => {
+  const [f] = score(tiny('[*] --> a\na --> z\nb --> [*]'));
+  assert.deepEqual(f.charts[0].unreachable, ['x.b']); assert.equal(f.charts[0].measures.unreachable, 1);
+});
+
+test('a lone chart owns its tables whatever they are called', () => {
+  const [f] = score(tiny('[*] --> a\na --> z\na --> b\nb --> z', ['`x.a`|`x.end`|you: go'], { head: 'Transitions after' }));
+  assert.deepEqual(texts(f), ['x.a → x.b is drawn but not in the transitions table', 'x.b → x.end is drawn but not in the transitions table']);
+});
+
+test('ids: a state without one, a row to nowhere, a value moment nobody has', () => {
+  const [f] = score(tiny('[*] --> a\na --> z\na --> plain', ['`x.a`|`x.end` / `gone.away`|you: go / leave'], { value: 'x.nope' }));
+  assert.deepEqual(texts(f), ['the value moment names x.nope, which no flow file has', '"plain" has no <flow>.<state> id', 'x.a goes to gone.away, which no flow file has']);
+});
+
+test('decisions: what is missing, and an empty Decided leaves one open', () => {
+  const [f] = score(ACCOUNT + '\n## Decisions\n\n**D-1. One.**\n\n- A. Yes.\n\nDecided:\n\nNot yet.\n');
+  assert.equal(f.decisions[0].decided, null);
+  assert.deepEqual(texts(f), ['D-1 lacks two options, a recommendation, a basis']);
+});
+
+test('Windows line ends, escaped pipes, and roles from headings', () => {
+  assert.deepEqual(score(BOOKING.replace('you: open the link |', 'you: a \\| b |').replace(/\n/g, '\r\n'), ACCOUNT)[0].problems, []);
+  const c = '```mermaid\nstateDiagram-v2\n [*] --> a\n```\n';
+  assert.deepEqual(parseFlowFile(`# T\n\n## Before\n\n${c}\n## After\n\n${c}`, 't').charts.map((x) => x.role), ['before', 'after']);
+});
+
 test('two charts nobody can tell apart are an error', () => {
   assert.throws(() => parseFlowFile(ACCOUNT + ACCOUNT, 'x'), MapError);
 });
@@ -219,8 +299,12 @@ test('cli: a folder, results per chart, --check and bad input', () => {
   const p = run(flows, '--out', path.join(dir, 'out'), '--check');
   assert.equal(p.status, 0, p.stdout + p.stderr);
   assert.match(p.stdout, /4 states to value, 1 of them waits/);
-  assert.deepEqual(fs.readdirSync(path.join(dir, 'out')).sort(), ['account.now.results.json', 'book.after.results.json', 'book.before.results.json']);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'out')).sort(), ['account-now', 'book-after', 'book-before']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'out', 'book-after', 'results.json'), 'utf8')).flow, 'book');
   assert.equal(JSON.parse(run(flows, '--json').stdout).length, 2);
+  assert.equal(run(flows, '--flow', 'book', '--check').status, 0);
+  assert.equal(JSON.parse(run(flows, '--json', '--flow', 'book').stdout).length, 1);
+  assert.equal(run(flows, '--flow', 'nope').status, 2);
   assert.equal(run(path.join(flows, 'book.md'), '--check').status, 1); // the exit to account.sign_in
   assert.equal(run(path.join(flows, 'README.md')).status, 2);
   assert.equal(run(path.join(dir, 'nope')).status, 2);

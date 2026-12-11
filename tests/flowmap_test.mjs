@@ -65,6 +65,11 @@ test('dead ends, loops and unreachable nodes', () => {
   assert.equal(m.measures.unreachable, 1);     // Old page
 });
 
+test('a node that only returns to itself is a dead end; the nearest value counts', () => {
+  const m = measureMap(parseMap('flowchart TD\n a([Start]) --> b[Form] --> c[Far] --> f[Far value]:::value\n b --> n[Near value]:::value\n b --> e[Error] --> e'));
+  assert.deepEqual(m.dead_ends, ['Error']); assert.equal(m.value, 'n');
+});
+
 test('A & B --> C makes two edges', () => {
   const { edges } = parseMap('flowchart TD\n a[One] & b[Two] --> c[Three]:::value');
   assert.deepEqual(edges, [['a', 'c'], ['b', 'c']]);

@@ -5,7 +5,8 @@
 //                 [--target <url>] [--not-before <ISO time>] [--config <file>]
 //                 [--record <dir>] [--json] [--quiet]
 //
-// Reads the walk's results.json (or a map from flowmap.mjs), the rule files
+// Reads the walk's results.json (or a map from flowmap.mjs
+// or flowfile.mjs), the rule files
 // (flow-walk/rules, plus .flowchad/rules and gate.rules from the config), and
 // the project config (.flowchad/config.yml, or --config): gate.target is the
 // address the tester will open, and a configured deploy check makes the deploy
