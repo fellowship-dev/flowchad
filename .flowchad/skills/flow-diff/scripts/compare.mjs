@@ -28,6 +28,7 @@ export class SideError extends Error {}
 export function readPng(bytes, name = 'picture') {
   if (bytes.length < 33 || bytes.readUInt32BE(0) !== 0x89504e47) throw new SideError(`${name} is not a PNG`);
   const width = bytes.readUInt32BE(16); const height = bytes.readUInt32BE(20);
+  if (!width || !height) throw new SideError(`${name} is an empty picture`);
   const [depth, kind, , , interlaced] = bytes.subarray(24, 29);
   if (depth !== 8 || (kind !== 2 && kind !== 6) || interlaced) throw new SideError(`${name}: only 8-bit RGB or RGBA pictures without interlacing are read`);
   const parts = [];
@@ -186,6 +187,8 @@ export function namesFrom(text, id) {
   const nodes = [...chart.nodes.values()].filter((n) => !['terminal', 'decision'].includes(n.shape));
   const bad = nodes.filter((n) => !n.sid);
   if (bad.length) throw new SideError(`${id}: no <flow>.<state> id in ${bad.map((n) => `"${n.label}"`).join(', ')}; both parts are lower case letters and digits, the second also _`);
+  const twice = nodes.filter((n, i) => nodes.findIndex((o) => o.sid === n.sid) < i);
+  if (twice.length) throw new SideError(`${id}: ${[...new Set(twice.map((n) => n.sid))].join(', ')} is drawn twice in the chart; every state needs its own id`);
   return { title: flow.name, names: new Map(nodes.map((n) => [n.sid, n.text])) };
 }
 
@@ -228,6 +231,8 @@ function main(argv) {
     if (known) { opts[known[1]] = argv[++i]; if (opts[known[1]] === undefined) throw new SideError(`${argv[i - 1]} needs a value`); } else if (argv[i].startsWith('--')) throw new SideError(`unknown option ${argv[i]}`); else folders.push(argv[i]);
   }
   if (folders.length < 2 || !opts.out) throw new SideError('usage: compare.mjs <side folder> <side folder>... --out <folder> [--flow-file <file.md>] [--title <words>]');
+  const twice = folders.find((f, i) => folders.some((o, j) => j < i && path.resolve(o) === path.resolve(f)));
+  if (twice) throw new SideError(`${twice} is given twice; it can only be the same as itself`);
   const sides = folders.map(readSide);
   const file = opts['flow-file'];
   if (file && !fs.existsSync(file)) throw new SideError(`${file}: not found`);

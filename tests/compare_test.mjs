@@ -200,10 +200,21 @@ test('names and order come from the chart of the proposal', () => {
 });
 test('a chart with a state id that cannot be read is refused, not shortened', () => {
   const chart = (line) => `# Sign up\n\n\`\`\`mermaid\nstateDiagram-v2\n  state "signup.form<br/>The form" as form\n  ${line}\n  [*] --> form\n  form --> next\n\`\`\`\n`;
+  for (const label of ['signup.code-wrong', 'signup.form.error', 'signup.codeWrong', 'signup.código']) assert.throws(() => namesFrom(chart(`state "${label}<br/>The code" as next`), 'sign-up'), (e) => e instanceof SideError && e.message.includes(`"${label}`), label);
+  assert.throws(() => namesFrom(chart('state "signup.form<br/>Again" as next'), 'sign-up'), /signup\.form is drawn twice/);
+  for (const label of ['signup.code The code', 'signup.code: the code', 'signup.code (the code)']) assert.ok(namesFrom(chart(`state "${label}" as next`), 'sign-up').names.has('signup.code'), label);
   for (const line of ['state "sign-up.code<br/>The code" as next', 'state "The code" as next', '']) assert.throws(() => namesFrom(chart(line), 'sign-up'), (e) => e instanceof SideError && /^sign-up: no <flow>\.<state> id in "/.test(e.message), line);
   assert.deepEqual([...namesFrom(chart('state "signup.code<br/>The code" as next'), 'sign-up').names.keys()], ['signup.form', 'signup.code']);
   // a choice is no screen, so it needs no id
   assert.deepEqual([...namesFrom(chart('state next <<choice>>\n  next --> form'), 'sign-up').names.keys()], ['signup.form']);
+});
+test('an empty picture is refused, not the same as another', () => {
+  assert.throws(() => readPng(png(0, 0, grey), 'x.png'), /x\.png is an empty picture/);
+});
+test('one folder given as two sides is refused', () => {
+  const a = side('main', { 'f.a': phone(png(9, 9, grey)) });
+  const ran = spawnSync('node', [SCRIPT, a, `${a}/`, '--out', path.join(tmp, 'itself')], { encoding: 'utf8' });
+  assert.equal(ran.status, 2); assert.match(ran.stderr, /given twice/);
 });
 test('the command writes a page that holds every picture and cannot be broken out of', () => {
   const a = side('main </script><script>alert(1)</script>', { 'f.a': phone(png(9, 9, grey)) });

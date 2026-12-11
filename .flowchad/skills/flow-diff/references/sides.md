@@ -33,7 +33,9 @@ A side is one folder: the pictures of one build, or of a drawing, and a
   no picture on either side is shown as having none, never as the same. Never leave a state out:
   an absent state and one nobody looked at would read the same. With
   `--flow-file`, a state of the chart that no side lists is shown as having no
-  picture, and a chart with a state id it cannot read is refused.
+  picture, and a chart with a state id it cannot read, or the same id twice, is
+  refused. With a Before and an After chart, the After one is read: a state only in
+  Before is shown when a side lists it.
 
 ## Taking pictures that can be compared
 

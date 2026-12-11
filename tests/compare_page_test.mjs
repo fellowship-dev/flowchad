@@ -120,6 +120,25 @@ await test('picking and swapping sides changes every verdict with them', async (
   assert.deepEqual(await shown(), ['f.kept', 'f.told', 'f.old', 'f.why', 'f.drawn']); assert.equal(await page.locator('details').count(), 0);
   assert.deepEqual(await page.locator('[id="f.kept"] img').evaluateAll((all) => all.map((i) => i.getAttribute('src').slice(0, 8))), ['shots/2-', 'shots/3-']);
 });
+await test('with three builds, the fold and the gaps are those of the two on show', async () => {
+  const shown = { 'f.a': { phone: white }, 'f.both': { phone: white, desktop: white }, 'f.gap': { phone: white } };
+  const third = side('third', { 'f.a': { phone: soft, desktop: soft }, 'f.both': { phone: white, desktop: white }, 'f.gap': { phone: soft } });
+  await open([side('main', shown), side('feature', shown), third]);
+  assert.deepEqual(await folded(), ['f.both']);
+  assert.match(await sum(), /^0 of 3 states changed, 2 have pictures missing on both sides\./);
+  await page.locator('#right').selectOption('2');
+  assert.deepEqual(await folded(), ['f.both']);
+  // f.gap changed on the phone and has no desktop picture on either side
+  assert.match(await sum(), /^2 of 3 states changed, 1 has a picture missing on both sides\./);
+});
+await test('a note that differs is on the page, and a mark lies on what changed', async () => {
+  const low = await screen('linear-gradient(#fff 50%, #000 50%)');
+  await open([side('main', { 'f.told': { phone: white, notes: { phone: 'Asks once.' } }, 'f.low': { phone: white } }), side('feature', { 'f.told': { phone: white, notes: { phone: 'Asks twice.' } }, 'f.low': { phone: low } })]);
+  assert.deepEqual(await page.locator('[id="f.told"] .note').allTextContents(), ['Asks once.', 'Asks twice.']);
+  await button('Mark what changed').click();
+  const top = await page.locator('[id="f.low"] .place').first().evaluate((m) => parseFloat(m.style.top));
+  assert.ok(top >= 25, `marked from ${top}%`);
+});
 await test('enlarging a tall picture keeps it readable, scrolls, and flips to the other side', async () => {
   await open([side('main', { 'f.long': { phone: tall } }), side('feature', { 'f.long': { phone: white } })]);
   assert.deepEqual(await tags('f.long'), ['Changed, pictures of different sizes']);
