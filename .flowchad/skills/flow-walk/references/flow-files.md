@@ -110,7 +110,8 @@ the path; it does not declare the value moment, and the gate still says so.
 
 ## Walking one that is built
 
-The page says which state it is in, on `<html>` or on any one element:
+The page says which state it is in, on `<html>` or on any one element
+that is shown (a closed dialog names nothing):
 `<html data-flow-state="book.times">`. A step of the flow's YAML says where it
 must land:
 

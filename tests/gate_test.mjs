@@ -124,6 +124,7 @@ test('a step that names its state counts only where the page agreed', () => {
   const optional = at({ expected: 'book.times', seen: 'book.saving' }, { optional: true });
   assert.equal(optional.status, 'PASS');
   assert.ok(optional.notes.some((n) => n.includes('step 2') && n.includes('book.times')));
+  assert.equal(at({ expected: 'book.times', seen: 'book.saving' }, { optional: true, first_value: true }).status, 'FAIL');
 });
 
 test('a fail that does not say what was seen is noted', () => {

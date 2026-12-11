@@ -185,12 +185,15 @@ For each step in the flow:
    import { landIn, stillIn, shotName } from './scripts/state.mjs'; // relative to this skill's folder
 
    const marker = config.state_marker; // undefined: data-flow-state
-   if (step.state) stepResult.state = await landIn(page, step.state, { marker });
+   if (step.state) {
+     stepResult.state = { expected: step.state, seen: null }; // stays so if anything below throws
+     stepResult.state = await landIn(page, step.state, { marker });
+   }
    // ... the screenshots of 3, named shotName(step.state, { width, visit }) ...
    if (step.state) stepResult.state = await stillIn(page, stepResult.state, { marker });
    ```
 
-   `visit` counts the steps so far that named this state, this one included. When `seen` is another state, the step's status is `fail`, and its finding names both. When `seen` is `null` the page names no state at all: judge the step by `expect`, and say the state was not checked. Never write `seen` by hand from what the screen looks like. A waiting state is gone before it is photographed unless the server's answer is held back, so name one only in a walk that does that.
+   `visit` counts the steps so far that named this state, this one included. When `seen` is another state, the step's status is `fail`, and its finding names both. When `seen` is `null` the page names no state at all: judge the step by `expect`, and say the state was not checked. A step that lands in the state it started from looks the same when its action did nothing, so judge that one by `expect` too. Never write `seen` by hand from what the screen looks like. A waiting state is gone before it is photographed unless the server's answer is held back, so name one only in a walk that does that.
 
 3. **Wait for rendered content, then screenshot every width** — after the action, wait for what the person came for (the `expect` text, a non-empty list, the form), not just the load event; status codes do not count as success. Then capture each width in `viewports` (default `[1440, 375]`) without navigating, so toasts and inline errors are caught at every width:
 
@@ -238,7 +241,7 @@ For each step in the flow:
 - Record status as `error`
 - **Continue to the next step** (unless it's a navigation failure that blocks everything)
 
-If a step has `optional: true` and fails, record but don't flag as critical.
+If a step has `optional: true` and fails, record it with `"optional": true` but don't flag as critical.
 
 If a step has `bot_check: true` (or the legacy `captcha: true`), or the walk meets a bot check it did not expect, do not stop and do not try to defeat it. Follow `references/live-safety.md` §5: switch to a local copy or test instance with the provider's test keys, or, on a test or local surface only, re-run the flow headed (`headed: true`; a headless browser cannot become headed mid-walk) and ask the person to do that one step in that window, continuing in the same session (`human_assisted: true`). Record which route was taken.
 

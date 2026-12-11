@@ -6,7 +6,7 @@
 //   stepResult.state = await stillIn(page, stepResult.state);   // after the last width
 //
 // The page names its state in an attribute, `data-flow-state="book.times"`, on
-// <html> or on any one element (`state_marker` in config.yml renames it).
+// <html> or on any one element that is shown (`state_marker` in config.yml renames it).
 // Reads only: no clicks, no network. Node built-ins only; the page is a
 // Playwright page.
 
@@ -19,33 +19,43 @@ const checked = (id, marker) => {
   if (!/^data-[a-z0-9-]+$/.test(marker)) throw new Error(`not a marker attribute: ${JSON.stringify(marker)} (write data-something)`);
 };
 
-// The states the page names now. Two different ones are two answers, and the
-// caller treats them as such: a page is in one state.
-async function named(page, marker) {
-  const values = await page.locator(`[${marker}]`).evaluateAll((els, m) => els.map((el) => el.getAttribute(m).trim()), marker);
-  return [...new Set(values.filter(Boolean))];
+// The states the page shows now. Two different ones are two answers, and the
+// caller treats them as such: a page is in one state. A closed dialog or a
+// hidden section is in the page and not on the screen, so it names nothing.
+const named = (page, marker) => page.locator(`[${marker}]`).evaluateAll((els, m) => {
+  // display: contents draws no box of its own; its parent decides
+  const shown = (el) => (getComputedStyle(el).display === 'contents' && el.parentElement ? shown(el.parentElement) : el.checkVisibility({ visibilityProperty: true }));
+  return [...new Set(els.filter(shown).map((el) => el.getAttribute(m).trim()).filter(Boolean))];
+}, marker);
+
+// Reads until the answer is `enough` or the time is up. A page that navigates
+// while it is read breaks the read, not the walk: the next page is read.
+async function read(page, marker, timeout, enough) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    let names; let broken = null;
+    try { names = await named(page, marker); } catch (e) { if (page.isClosed()) throw e; broken = e; }
+    if (!broken && enough(names)) return names;
+    if (Date.now() >= end) { if (broken) throw broken; return names; }
+    await new Promise((r) => setTimeout(r, 50));
+  }
 }
 
 // { expected, seen }: seen is the state the page names, null when it names
 // none. The two are equal only when the page says it is where the step should be.
 const result = (expected, names) => ({ expected, seen: names.length ? names.join(', ') : null });
 
-// Waits until the page names the state, then says what it names.
+// Waits until the page names the state and no other, then says what it names.
 export async function landIn(page, expected, { marker = MARKER, timeout = 10000 } = {}) {
   checked(expected, marker);
-  try {
-    await page.locator(`[${marker}="${expected}"]`).first().waitFor({ state: 'attached', timeout });
-  } catch (e) {
-    if (e.name !== 'TimeoutError') throw e;
-  }
-  return result(expected, await named(page, marker));
+  return result(expected, await read(page, marker, timeout, (names) => names.length === 1 && names[0] === expected));
 }
 
 // After the pictures: a page that has moved on was photographed somewhere
 // else, so the step's answer changes to where it is now.
-export async function stillIn(page, state, { marker = MARKER } = {}) {
+export async function stillIn(page, state, { marker = MARKER, timeout = 10000 } = {}) {
   checked(state.expected, marker);
-  return state.seen === state.expected ? result(state.expected, await named(page, marker)) : state;
+  return state.seen === state.expected ? result(state.expected, await read(page, marker, timeout, () => true)) : state;
 }
 
 // The picture's name is the state's, so two walks and two builds can be set

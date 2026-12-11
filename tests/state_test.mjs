@@ -3,8 +3,9 @@
 //   PLAYWRIGHT_DIR=/path/with/node_modules node tests/state_test.mjs
 //
 // Needs Playwright and a Chromium build, like tests/measure_test.mjs. Pages
-// are set with page.setContent: no server, no network.
+// are set with page.setContent; the one that reloads comes from a local server.
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { landIn, stillIn, shotName } from '../.flowchad/skills/flow-walk/scripts/state.mjs';
@@ -56,6 +57,47 @@ await test('a step that landed elsewhere stays so when the page arrives late', a
   const state = await landIn(page, 'book.times', quick);
   await set('book.times');
   assert.equal((await stillIn(page, state)).seen, 'book.saving');
+});
+await test('an element that is not shown names no state', async () => {
+  await page.setContent('<p>List</p><dialog data-flow-state="book.times">Times</dialog>');
+  assert.equal((await landIn(page, 'book.times', quick)).seen, null);
+  await page.evaluate(() => document.querySelector('dialog').showModal());
+  assert.equal((await landIn(page, 'book.times', quick)).seen, 'book.times');
+  await page.setContent('<section data-flow-state="book.times">T</section><section hidden data-flow-state="book.saving">S</section><p style="visibility:hidden" data-flow-state="book.details">D</p>');
+  assert.equal((await landIn(page, 'book.times', quick)).seen, 'book.times');
+});
+await test('a wrapper with no box of its own is shown when its parent is', async () => {
+  const wrapped = (attr) => `<div ${attr}><div style="display:contents" data-flow-state="book.times">T</div></div>`;
+  await page.setContent(wrapped(''));
+  assert.equal((await landIn(page, 'book.times', quick)).seen, 'book.times');
+  await page.setContent(wrapped('hidden'));
+  assert.equal((await landIn(page, 'book.times', quick)).seen, null);
+});
+await test('it waits for the state before to leave', async () => {
+  await page.setContent('<p data-flow-state="book.saving">S</p><p data-flow-state="book.times">T</p><script>setTimeout(() => document.querySelector("p").remove(), 400)</script>');
+  assert.equal((await landIn(page, 'book.times', { timeout: 5000 })).seen, 'book.times');
+});
+await test('a page that navigates while it is read is read again', async () => {
+  const pages = { '/reload': html('book.saving', '<script>setTimeout(() => location.reload(), 15)</script>') };
+  const server = http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(pages[q.url] || ''); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${server.address().port}`;
+  const page = await browser.newPage(); // its own, so no late reload reaches the next test
+  try {
+    for (let i = 0; i < 30; i++) {
+      await page.goto(`${at}/reload`, { waitUntil: 'commit' }).catch(() => {});
+      const state = await landIn(page, 'book.saving', { timeout: 5000 });
+      assert.equal(state.seen, 'book.saving');
+      for (let j = 0; j < 5; j++) assert.ok(['book.saving', null].includes((await stillIn(page, state)).seen));
+    }
+  } finally { await page.close(); server.close(); server.closeAllConnections(); }
+});
+await test('a read that only ever breaks says why, and a closed page says so at once', async () => {
+  const broken = (closed) => ({ isClosed: () => closed, locator: () => ({ evaluateAll: async () => { throw new Error('no answer'); } }) });
+  await assert.rejects(landIn(broken(false), 'book.times', quick), /no answer/);
+  const start = Date.now();
+  await assert.rejects(landIn(broken(true), 'book.times', { timeout: 5000 }), /no answer/);
+  assert.ok(Date.now() - start < 1000);
 });
 await test('the marker can have another name', async () => {
   await page.setContent('<html data-flow-state="book.saving"><body><main data-screen="book.times"></main></body></html>');
