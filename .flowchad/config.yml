@@ -17,6 +17,8 @@
 # Flow files: state charts with their tables and decisions, one Markdown file
 # per flow (flow-walk/references/flow-files.md). /flow-walk <name> --map reads them.
 # flow_files: docs/flows
+# The attribute a page names its state in, for steps with a state: field
+# state_marker: data-flow-state
 
 # Default timing thresholds (seconds)
 # timing:

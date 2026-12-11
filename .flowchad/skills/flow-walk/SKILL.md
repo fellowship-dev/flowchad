@@ -179,6 +179,19 @@ For each step in the flow:
 
    Record `observed_at` (ISO 8601 with offset) and count the step toward the flow's effort: each `fill` is a typed field, each `click` a click. Record a navigate step's `target` as host and path only, with query strings and token-like path segments removed (`redactUrl` in `scripts/guard.mjs`).
 
+2b. **Check the state** (only when the step names one) — `state: book.times` says the page must now be in that state of the flow file. Ask the page before the screenshots and again after the last width:
+
+   ```javascript
+   import { landIn, stillIn, shotName } from './scripts/state.mjs'; // relative to this skill's folder
+
+   const marker = config.state_marker; // undefined: data-flow-state
+   if (step.state) stepResult.state = await landIn(page, step.state, { marker });
+   // ... the screenshots of 3, named shotName(step.state, { width, visit }) ...
+   if (step.state) stepResult.state = await stillIn(page, stepResult.state, { marker });
+   ```
+
+   `visit` counts the steps so far that named this state, this one included. When `seen` is another state, the step's status is `fail`, and its finding names both. When `seen` is `null` the page names no state at all: judge the step by `expect`, and say the state was not checked. Never write `seen` by hand from what the screen looks like. A waiting state is gone before it is photographed unless the server's answer is held back, so name one only in a walk that does that.
+
 3. **Wait for rendered content, then screenshot every width** — after the action, wait for what the person came for (the `expect` text, a non-empty list, the form), not just the load event; status codes do not count as success. Then capture each width in `viewports` (default `[1440, 375]`) without navigating, so toasts and inline errors are caught at every width:
 
    ```javascript
@@ -191,7 +204,8 @@ For each step in the flow:
    const perWidth = {};
    for (const width of viewports) {
      await page.setViewportSize({ width, height: heightFor(width) });
-     await page.screenshot({ path: `${snapshotDir}/step-${nn}-${step.action}@${width}.png` });
+     const shot = step.state ? shotName(step.state, { width, visit }) : `step-${nn}-${step.action}@${width}.png`;
+     await page.screenshot({ path: `${snapshotDir}/${shot}` });
      perWidth[width] = await measureStep(page, { primary }); // words, scroll before primary, overflow
    }
    await page.setViewportSize({ width: viewports[0], height: heightFor(viewports[0]) });
@@ -404,6 +418,8 @@ Create a dated snapshot directory:
 ```
 
 `kind` is `screens` (default), `docs`, `agent` or `map`; docs and agent walks record flow-level `measures` (`commands_to_install`, `unanswered_questions`, `wrong_turns`) directly. `steps[].measures` and `rule_results` are new in 0.5.0; older snapshots without them load, but the gate reports their blockers as not judged.
+
+`steps[].state` is there when the flow's step names a state: `{ "expected": "book.times", "seen": "book.times" }`. The gate fails a walk whose page was in another state, whatever the step's status says, and reports INCOMPLETE when the page names none.
 
 `steps[].screenshots` maps width to file. Snapshots written before this schema have a single `screenshot` string instead; downstream skills accept both.
 

@@ -109,6 +109,23 @@ test('a walker-failed blocker fails the gate', () => {
   assert.equal(r.status, 'FAIL'); assert.ok(r.reasons.some((x) => x.includes('DEC-02')));
 });
 
+test('a step that names its state counts only where the page agreed', () => {
+  const at = (state, extra = {}) => { const w = walk(); Object.assign(w.steps[1], { state, ...extra }); return evaluate(w, rules, { target: 'https://www.example.com' }); };
+  assert.equal(at({ expected: 'book.times', seen: 'book.times' }).status, 'PASS');
+  const other = at({ expected: 'book.times', seen: 'book.saving' });
+  assert.equal(other.status, 'FAIL');
+  assert.ok(other.reasons.includes('step 2 expected book.times, and the page was in book.saving'));
+  const none = at({ expected: 'book.times', seen: null });
+  assert.equal(none.status, 'INCOMPLETE');
+  assert.ok(none.reasons.includes('step 2 expected book.times, and the page names no state'));
+  assert.equal(at({ seen: 'book.times' }).status, 'INCOMPLETE');
+  assert.equal(at(null).status, 'INCOMPLETE');
+  assert.equal(at({ expected: 'book.times', seen: null }, { status: 'skipped' }).reasons.some((x) => x.includes('book.times')), false);
+  const optional = at({ expected: 'book.times', seen: 'book.saving' }, { optional: true });
+  assert.equal(optional.status, 'PASS');
+  assert.ok(optional.notes.some((n) => n.includes('step 2') && n.includes('book.times')));
+});
+
 test('an unjudged blocker makes the gate incomplete', () => {
   const w = walk(); w.rule_results = w.rule_results.filter((x) => x.id !== 'WORD-05');
   const r = evaluate(w, rules);

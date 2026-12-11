@@ -426,6 +426,18 @@ export function evaluate(results, rules, opts = {}) {
       failed.push(`goal not reached${st ? ` (stopped at step ${st.step}${st.screen ? `, ${st.screen}` : ''}${st.words ? `: "${st.words}"` : ''})` : ''}`);
     }
   }
+  // a step that names its state counts only where the page agreed, whatever its
+  // status says; an optional step never blocks
+  for (const s of Array.isArray(results.steps) ? results.steps : []) {
+    if (!s || s.state === undefined || s.status === 'skipped') continue;
+    const { expected, seen } = s.state || {};
+    if (expected && seen === expected) continue;
+    const at = `step ${s.index}`;
+    if (!expected) gaps.push(`${at} does not say which state it expected`);
+    else if (s.optional === true) notes.push(`${at} is optional and did not land in ${expected}`);
+    else if (!seen) gaps.push(`${at} expected ${expected}, and the page names no state`);
+    else failed.push(`${at} expected ${expected}, and the page was in ${seen}`);
+  }
   for (const b of failedBlockers) failed.push(`blocker ${b.id} failed: ${b.title}`);
   for (const b of notJudged) if (!(b.id === 'PATH-01' && fm.evidence.missing.length)) gaps.push(`blocker ${b.id} not judged: ${b.title}`);
   const walkedUrl = results.config?.url || results.target?.url || '';
