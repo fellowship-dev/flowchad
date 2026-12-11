@@ -206,6 +206,20 @@ export function parseFlowFile(text, id) {
 
 // ---------- scoring ----------
 
+// The chart's arrows between states. A choice is not a state: what leads to it
+// leads to what follows it, under the label of the last arrow.
+function stateEdges({ nodes, edges }) {
+  const choice = (id) => nodes.get(id).shape === 'decision';
+  const through = (id, label, seen) => {
+    if (!choice(id)) return [[id, label]];
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return edges.filter(([a]) => a === id).flatMap(([, b, l]) => through(b, l, seen));
+  };
+  return edges.filter(([a]) => !choice(a))
+    .flatMap(([a, b, label]) => through(b, label, new Set()).map(([to, l]) => [a, to, l]));
+}
+
 // Copies the chart with the value moment marked, and with a state the person
 // cannot move on from marked as a wait. A loop is a way back the person did not
 // ask for, so Cancel and Back are not loops. Only a transitions table says who
@@ -224,7 +238,7 @@ export function scoreChart(chart, valueIds) {
   const p = m.measures;
   const unreachable = m.unreachable.filter((l) => l !== END);
   const at = new Map(m.path.map((label, i) => [label, i]));
-  const loops = chart.moves && m.value_reachable ? chart.edges.filter(([a, b]) => {
+  const loops = chart.moves && m.value_reachable ? stateEdges(chart).filter(([a, b]) => {
     if (a === b) return false; // the same screen still, not one that came back
     const [from, to] = [nodes.get(a), nodes.get(b)];
     if (!(at.get(to.label) <= at.get(from.label)) || from.value) return false;
@@ -260,17 +274,9 @@ export function chartProblems(chart, known) {
   // an exit ends with the state it goes to in another flow: "--> [*] : Leave, leave.confirm"
   const exitTo = (label) => label.split(/[\s,]+/).find((w) => known.has(w) && !drawn.has(w))
     || label.match(/(?:^|,\s*)([a-z][a-z0-9]*\.[a-z][a-z0-9_]*)$/)?.[1] || null;
-  // a choice is not a state: what leads to it leads to what follows it
-  const through = (id, label, seen = new Set()) => {
-    if (id === START || id === END || chart.nodes.get(id).shape !== 'decision') return [[id, label]];
-    if (seen.has(id)) return [];
-    seen.add(id);
-    return chart.edges.filter(([a]) => a === id).flatMap(([, b, l]) => through(b, l, seen));
-  };
-  const edges = chart.edges.filter(([a]) => chart.nodes.get(a).shape !== 'decision')
-    .flatMap(([a, b, label]) => through(b, label).map(([to, l]) => ({
-      from: a === START ? START : sid(a), to: to === END ? exitTo(l) : sid(to), exit: to === END,
-    })));
+  const edges = stateEdges(chart).map(([a, to, l]) => ({
+    from: a === START ? START : sid(a), to: to === END ? exitTo(l) : sid(to), exit: to === END,
+  }));
   for (const e of edges) if (e.exit && e.to && !known.has(e.to)) add('unknown state', `${e.from} leaves for ${e.to}, which no flow file has`);
   if (chart.states) {
     const rows = new Set(chart.states.map((s) => s.id));
@@ -284,7 +290,7 @@ export function chartProblems(chart, known) {
     const vagueExit = new Set(edges.filter((e) => e.exit && !e.to).map((e) => e.from));
     // Entries are compared when the table has any. The first one drawn may go
     // without a row, unless the table writes its own start rows.
-    let entries = chart.edges.length;
+    let entries = Infinity;
     const firstEntry = edges.findIndex((e) => e.from === START);
     for (const m of chart.moves.list) {
       if (m.person === null) add('no cause', `${key(m.from, m.to)} does not say who causes it`);
@@ -308,9 +314,12 @@ export function scoreFlows(flows, { value = [] } = {}) {
   for (const f of flows) {
     for (const c of f.charts) {
       for (const n of c.nodes.values()) if (n.sid) known.add(n.sid);
+      const here = new Set(); // a state that stays has a row before and a row after
       for (const s of c.states || []) {
         known.add(s.id);
-        if (rowIn.has(s.id)) shared.push({ flow: f.id, kind: 'two rows', text: `${s.id} has a row in ${rowIn.get(s.id)} and in ${f.id}` });
+        const again = here.has(s.id) || (rowIn.has(s.id) && rowIn.get(s.id) !== f.id);
+        here.add(s.id);
+        if (again) shared.push({ flow: f.id, kind: 'two rows', text: `${s.id} has a row in ${rowIn.get(s.id)} and in ${f.id}` });
         else rowIn.set(s.id, f.id);
       }
     }

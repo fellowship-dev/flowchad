@@ -205,6 +205,25 @@ test('a choice is looked through and is not a state', () => {
   assert.deepEqual(texts(f), []); assert.equal(f.charts[0].measures.states_to_value, 2);
 });
 
+test('a way back through a choice is a loop only when the person did not ask', () => {
+  const loops = (who) => score(tiny('state c <<choice>>\n[*] --> a\na --> b\nb --> c\nc --> a : again\nc --> z : done', ['`x.a`|`x.b`|you: go', `\`x.b\`|\`x.a\` / \`x.end\`|${who}: again / done`]))[0].charts[0].measures.loops;
+  assert.equal(loops('you'), 0); assert.equal(loops('server'), 1);
+});
+
+test('entries after a choice with many ways on need no row either', () => {
+  const [f] = score(tiny('state c <<choice>>\na --> c\nb --> c\nd --> c\nc --> z\nc --> e\nc --> g\ne --> z\ng --> z\n[*] --> a\n[*] --> b\n[*] --> d',
+    [...['a', 'b', 'd'].map((s) => `\`x.${s}\`|\`x.end\` / \`x.e\` / \`x.g\`|you: p / q / r`), '`x.e`|`x.end`|you: go', '`x.g`|`x.end`|you: go']));
+  assert.deepEqual(texts(f), []);
+});
+
+test('a state that stays has a row before and a row after, but not two in one table', () => {
+  const chart = '```mermaid\nstateDiagram-v2\n state "x.a" as a\n [*] --> a\n a --> [*]\n```\n';
+  const table = (rows) => `\n| ID | Shows |\n| --- | --- |\n${'| `x.a` | x |\n'.repeat(rows)}`;
+  const file = (rows) => `# T\n\n## Before\n\n${chart}\n## After\n\n${chart}\n## States before\n${table(1)}\n## States after\n${table(rows)}`;
+  assert.deepEqual(texts(score(file(1))[0]), []);
+  assert.deepEqual(texts(score(file(2))[0]), ['x.a has a row in f0 and in f0']);
+});
+
 test('an exit label is words unless it ends in a state id', () => {
   const [f, , g] = score(tiny('[*] --> a\na --> z\na --> [*] : after 1.5 s, opens index.html\na --> [*] : after 1.5 s, account.sign_in'), ACCOUNT, tiny('[*] --> a\na --> z\na --> [*] : Leave, gone.away'));
   assert.deepEqual(texts(f), []);
