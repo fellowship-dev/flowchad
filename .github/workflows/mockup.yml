@@ -75,6 +75,9 @@ jobs:
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
           npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
           npx playwright install --with-deps --only-shell chromium
+      - name: Two moments that look alike are told apart
+        if: matrix.which == 'real'
+        run: node examples/openseo/alike.mjs --page out/real
       - name: Explore it, and hold it against its flow files
         # A drawing the real page disagrees with fails here. The planted build
         # must disagree: the next job reads its report.
