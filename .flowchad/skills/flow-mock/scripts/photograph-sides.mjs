@@ -32,7 +32,7 @@ export async function openClosed(browser, url, viewport, { dark = false } = {}) 
 export async function settled(host) { await host.waitForFunction(() => document.body.dataset.busy === 'no', null, { timeout: 20000 }); await host.page().waitForTimeout(400); }
 export async function pick(host, id) {
   if (await host.locator('#now').isVisible()) await host.locator('#now').click();
-  await host.locator(`[data-state="${id}"]`).click(); await settled(host);
+  await host.locator(`[data-state="${id}"]`).click(); await host.page().mouse.move(0, 0); await settled(host);
 }
 export const side = (host, key) => host.locator(`[data-side=${key}]`);
 export const app = (host, key) => host.frameLocator(`[data-side=${key}] iframe`);

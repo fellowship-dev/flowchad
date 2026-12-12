@@ -93,13 +93,6 @@ jobs:
       - name: The two faults show today and are gone in the proposal, and the rest is the same
         if: always()
         run: node examples/openseo/proposal.mjs --sides out/found/sides.json --page out/page
-      - name: Temporary, the page of one build still works
-        if: always()
-        run: |
-          cp -r built/real one
-          node -e 'const f=require("fs");const r=JSON.parse(f.readFileSync("examples/openseo/found.json"));r.findings=[];f.writeFileSync("one.json",JSON.stringify(r))'
-          node $MOCK/page.mjs --page one --flows examples/openseo/flows --plan examples/openseo/plan.mjs --report one.json
-          node $MOCK/photograph.mjs --page one --out one-pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with:

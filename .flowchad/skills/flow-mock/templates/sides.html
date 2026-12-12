@@ -13,7 +13,7 @@
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--page); color: var(--ink); font: 16px/1.4 system-ui, sans-serif; }
-button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:disabled { opacity: .5; cursor: default; }
 button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
