@@ -1,0 +1,225 @@
+// routes.mjs — the screens of an app, which of them reach a piece of code, and
+// which links name a screen that is not there.
+import fs from 'node:fs';
+import path from 'node:path';
+import { at, visit } from './source.mjs';
+
+const tidy = (p) => `/${p.split('/').filter(Boolean).join('/')}`;
+const keyName = (p) => p.key?.name ?? p.key?.value;
+const prop = (o, name) => o?.type === 'ObjectExpression' ? o.properties.find((p) => p.type !== 'SpreadElement' && keyName(p) === name) : null;
+const text = (n) => (n?.type === 'StringLiteral' ? n.value : n?.type === 'TemplateLiteral' && !n.expressions.length ? n.quasis[0].value.cooked : n?.type === 'JSXExpressionContainer' ? text(n.expression) : null);
+const attr = (el, name) => el.openingElement.attributes.find((a) => a.type === 'JSXAttribute' && a.name.name === name);
+
+// Files whose place is their address: Next's app and pages folders.
+function fileRoute(mod, next) {
+  if (!next) return null;
+  let m = mod.file.match(/^(?:.*\/)?app\/(.*?)(?:^|\/|(?<=app\/))(page|layout|template|not-found|error|loading)\.[jt]sx?$/) || mod.file.match(/^(?:.*\/)?app\/()(page|layout|template|not-found|error|loading)\.[jt]sx?$/);
+  if (m) return { path: tidy(m[1].split('/').filter((s) => !/^(?:\(.*\)|@.*)$/.test(s)).join('/')), dir: path.posix.dirname(mod.file), layout: m[2] !== 'page' };
+  m = mod.file.match(/^(?:.*\/)?pages\/(.*)\.[jt]sx?$/);
+  if (m && !/^(?:api\/|_document)/.test(m[1])) return m[1] === '_app' ? { path: '/', dir: '', layout: true, all: true } : { path: tidy(m[1].replace(/(?:^|\/)index$/, '')) };
+  return null;
+}
+
+// TanStack's file ids: _pathless parts and trailing underscores are not in the address.
+const idPath = (id) => tidy(id.split('/').filter((s) => s && !s.startsWith('_') && !/^\(.*\)$/.test(s)).map((s) => s.replace(/_$/, '')).join('/').replace(/\/index$/, ''));
+
+export function findRoutes(repo) {
+  const routes = []; // { path, node, mod, refs: [AST nodes], layout, under }
+  const next = repo.deps.has('next');
+  const add = (r) => { routes.push(r); return r; };
+  for (const mod of repo.modules.values()) {
+    if (mod.page) { add({ path: `/${mod.file.split('/').pop()}`, page: true, mod, node: mod.ast.program, refs: [mod.ast.program] }); continue; }
+    const f = fileRoute(mod, next);
+    if (f) add({ ...f, mod, node: mod.ast.program, refs: [mod.ast.program] });
+    const nested = (el, base, up) => { // <Route> inside <Route>
+      const p = text(attr(el, 'path')?.value); const index = attr(el, 'index');
+      const here = p === null ? base || '/' : p.startsWith('/') ? tidy(p) : tidy(`${base}/${p}`);
+      const refs = ['element', 'Component', 'component', 'render', 'children', 'lazy'].map((n) => attr(el, n)?.value).filter(Boolean);
+      const kids = el.children.filter((c) => c.type === 'JSXElement'); const inner = kids.some((c) => isRoute(c) || c.openingElement.name.name === 'JSXFragment');
+      const r = p !== null || index || inner ? add({ path: here, mod, node: el, refs: [...refs, ...(inner ? [] : kids)], layout: inner && p === null && !index, parents: up, inner }) : null;
+      for (const c of el.children) if (c.type === 'JSXElement' || c.type === 'JSXFragment') walkRoutes(c, here, r ? [...up, r] : up);
+    };
+    const isRoute = (el) => el.type === 'JSXElement' && /(?:^|\.)\w*Route$/.test(tag(el));
+    const walkRoutes = (el, base, up) => { if (isRoute(el)) nested(el, base, up); else for (const c of el.children || []) if (/^JSX(?:Element|Fragment)$/.test(c.type)) walkRoutes(c, base, up); };
+    const table = (arr, base, up) => {
+      for (const o of arr.elements || []) {
+        if (o?.type !== 'ObjectExpression') continue;
+        const p = text(prop(o, 'path')?.value); const kids = prop(o, 'children')?.value; const index = prop(o, 'index');
+        if (p === null && !kids && !index) continue;
+        const here = p === null ? base || '/' : p.startsWith('/') ? tidy(p) : tidy(`${base}/${p}`);
+        const refs = ['element', 'Component', 'component', 'lazy', 'errorElement'].map((n) => prop(o, n)?.value ?? prop(o, n)?.body).filter(Boolean);
+        const r = refs.length || kids ? add({ path: here, mod, node: o, refs, layout: !!kids && p === null, parents: up, inner: !!kids }) : null;
+        if (kids?.type === 'ArrayExpression') table(kids, here, r ? [...up, r] : up);
+      }
+    };
+    visit(mod.ast.program, (n) => {
+      if (isRoute(n)) { nested(n, '', []); return false; }
+      if (n.type !== 'CallExpression') return true;
+      const name = n.callee.name ?? n.callee.property?.name ?? n.callee.callee?.name;
+      if (n.callee.type === 'CallExpression' && /^create(?:Lazy)?FileRoute$/.test(n.callee.callee.name) && text(n.callee.arguments[0]) !== null) {
+        const id = text(n.callee.arguments[0]); const o = n.arguments[0];
+        add({ path: idPath(id), id, mod, node: n, refs: ['component', 'errorComponent', 'notFoundComponent', 'pendingComponent'].map((k) => prop(o, k)?.value).filter(Boolean), server: !!prop(o, 'server') && !prop(o, 'component') });
+        return true;
+      }
+      if (n.callee.type === 'CallExpression' && /^createRootRoute/.test(n.callee.callee.name || '') || /^createRootRoute/.test(name || '')) add({ path: '/', id: '', root: true, mod, node: n, refs: n.arguments, layout: true, all: true });
+      else if (/^(?:create(?:Browser|Hash|Memory)Router|useRoutes|createRoutesFromElements)$/.test(name || '')) { const a = n.arguments[0]; const list = a?.type === 'Identifier' ? constant(mod, a.name) : a; if (list?.type === 'ArrayExpression') { table(list, '', []); } } else if (name === 'createRoute' && prop(n.arguments[0], 'path')) add({ path: tidy(text(prop(n.arguments[0], 'path').value) || ''), mod, node: n, refs: [prop(n.arguments[0], 'component')?.value].filter(Boolean) });
+      return true;
+    });
+  }
+  // A file route whose id starts another's is drawn around it.
+  for (const r of routes) {
+    if (r.id !== undefined && !r.root && routes.some((x) => x !== r && x.id?.startsWith(`${r.id.replace(/\/$/, '')}/`) && x.id !== r.id) && r.id !== '/') r.layout = /(?:^|\/)_[^/]*$/.test(r.id) || !r.id.endsWith('/');
+    if (r.server) r.refs = [];
+  }
+  const leaves = routes.filter((r) => !r.layout && !r.root && !r.server && !(r.inner && r.parents && r.refs.length === 0));
+  for (const r of routes) {
+    r.screens = !r.layout && !r.inner ? [r.path] : leaves.filter((x) => x !== r && (r.all || (r.id !== undefined ? x.id?.startsWith(`${r.id}/`) : r.dir !== undefined ? x.dir === r.dir || x.dir?.startsWith(`${r.dir}/`) : x.parents?.includes(r)))).map((x) => x.path);
+    if (!r.screens.length) r.screens = [r.path];
+  }
+  return { routes, leaves };
+}
+const tag = (el) => { const n = el.openingElement?.name; return n ? (n.type === 'JSXMemberExpression' ? n.property.name : n.name) || '' : ''; };
+function constant(mod, name) {
+  for (const s of mod.ast.program.body) { const d = s.declaration || s; for (const v of d.declarations || []) if (v.id.name === name) { let i = v.init; while (i?.expression) i = i.expression; return i; } }
+  return null;
+}
+
+// ---------- which screens reach a declaration ----------
+
+export class Reach {
+  constructor(repo, machine, found) {
+    this.repo = repo; this.m = machine; this.edges = new Map(); this.to = new Map();
+    this.instead = new Map(); // a piece shown in place of the page, and by whom
+    for (const r of found.routes) {
+      const seen = new Set(); const next = r.refs.flatMap((n) => this.refs(n, r.mod));
+      if (r.id !== undefined || r.dir !== undefined) next.push(...[...r.mod.env?.vars.keys() || []].filter((k) => r.refs.length && /^[A-Z]/.test(k) && !r.mod.env.vars.get(k).from).filter(() => r.dir !== undefined).map((k) => `${r.mod.key}#${k}`));
+      if (r.page) next.push(`${r.mod.key}#*run*`);
+      this.follow(next, r.screens, seen);
+    }
+    // A sign-in wall stands before every page, but a person meets it as one screen.
+    for (const [id, by] of this.instead) this.follow([id], [`in place of the page (${by})`], new Set());
+    this.any = found.routes.length > 0;
+  }
+  follow(next, screens, seen) {
+    while (next.length) {
+      const id = next.pop(); if (seen.has(id)) continue; seen.add(id);
+      if (!this.to.has(id)) this.to.set(id, new Set());
+      for (const s of screens) this.to.get(id).add(s);
+      next.push(...this.out(id));
+    }
+  }
+  // The declarations a piece of code names.
+  refs(node, mod) {
+    this.m.load(mod); const out = new Set();
+    visit(node, (n, up) => {
+      if (n.type === 'ImportExpression' || (n.type === 'CallExpression' && n.callee.type === 'Import')) { const src = (n.source ?? n.arguments[0]); const to = src?.type === 'StringLiteral' && this.repo.resolve(mod, src.value); if (to) { this.m.load(to); const named = new Set(); visit(node, (x) => { if (x.type === 'MemberExpression' && x.property.name) named.add(x.property.name); return true; }); const all = [...to.out.keys(), ...(to.env.vars.has('*default*') ? ['default'] : [])]; const some = all.filter((x) => named.has(x)); for (const x of some.length ? some : all) out.add(this.target(to, x)); } }
+      const name = n.type === 'Identifier' || n.type === 'JSXIdentifier' ? n.name : null;
+      if (!name || (up?.type === 'MemberExpression' && up.property === n && !up.computed) || (up?.type === 'ObjectProperty' && up.key === n && !up.shorthand)) return true;
+      const s = mod.env.vars.get(name); if (!s) return true;
+      out.add(s.from ? this.target(s.from, s.name) : `${mod.key}#${name}`);
+      return true;
+    });
+    return [...out].filter(Boolean);
+  }
+  // What a component returns early, in place of the page it otherwise draws.
+  walls(mod, name) {
+    const page = (n) => { let yes = false; visit(n, (x) => { if (yes) return false; if ((x.type === 'Identifier' && x.name === 'children') || (x.type === 'JSXIdentifier' && /^(?:Outlet|Routes|RouterProvider)$/.test(x.name))) yes = true; return !yes; }); return yes; };
+    let f = null; for (const s of mod.ast.program.body) { const d = s.declaration || s; if (d.id?.name === name || (name === '*default*' && s.type === 'ExportDefaultDeclaration')) f = d; else for (const v of d.declarations || []) if (v.id.name === name) f = v.init; }
+    if (!f || !/Function/.test(f.type) || f.body.type !== 'BlockStatement') return [];
+    const out = []; const keep = new Set(); let drawsPage = false;
+    visit(f.body, (n) => { if (/Function/.test(n.type)) return false; if (n.type === 'ReturnStatement' && n.argument) { if (page(n.argument)) { drawsPage = true; for (const x of this.refs(n.argument, mod)) keep.add(x); } else out.push(...this.refs(n.argument, mod)); return false; } return true; });
+    return drawsPage ? out.filter((x) => !keep.has(x)) : [];
+  }
+  target(mod, name, seen = new Set()) {
+    this.m.load(mod); if (seen.has(mod)) return null; seen.add(mod);
+    const e = mod.out.get(name);
+    if (e?.from) return this.target(e.from, e.name, seen);
+    if (e) { const s = mod.env.vars.get(e.local); return s?.from ? this.target(s.from, s.name, seen) : `${mod.key}#${e.local}`; }
+    if (name === 'default') return `${mod.key}#*default*`;
+    for (const x of mod.stars) { const t = this.target(x, name, seen); if (t) return t; }
+    return null;
+  }
+  out(id) {
+    if (this.edges.has(id)) return this.edges.get(id);
+    this.edges.set(id, []);
+    const [key, name] = id.split(/#(?=[^#]*$)/); const mod = this.repo.modules.get(key); let got = [];
+    if (name === '*run*') { // what a page starts when it opens, in its own files
+      this.m.load(mod); const run = [];
+      for (const s of mod.ast.program.body) if (s.type === 'ImportDeclaration') { const to = this.repo.resolve(mod, s.source.value, s.specifiers.map((x) => x.imported?.name ?? 'default')); if (to) run.push(`${to.key}#*run*`); } else if (s.type !== 'ExportNamedDeclaration' && !/Declaration$/.test(s.type)) run.push(...this.refs(s, mod)); else for (const d of (s.declaration || s).declarations || []) if (d.init && /^(?:New|Call|Await)Expression$/.test(d.init.type)) run.push(...this.refs(d, mod));
+      this.edges.set(id, run); return run;
+    }
+    for (const s of mod.ast.program.body) {
+      const d = s.declaration || s;
+      if (name === '*default*' && s.type === 'ExportDefaultDeclaration') got = this.refs(s.declaration, mod);
+      else if (d.id?.name === name) got = this.refs(d, mod);
+      else for (const v of d.declarations || []) if (v.id.name === name || (v.id.type !== 'Identifier' && mod.env?.vars.has(name) && JSON.stringify(v.id, (k, x) => (k === 'mod' || k === 'loc' ? undefined : x)).includes(`"name":"${name}"`))) got = this.refs(v, mod);
+    }
+    got = got.filter((x) => x !== id);
+    for (const x of this.walls(mod, name)) if (got.includes(x)) { got = got.filter((y) => y !== x); this.instead.set(x, name); }
+    this.edges.set(id, got);
+    return got;
+  }
+  named(node) { // the top-level declarations a node sits in
+    const out = []; const mod = node.mod;
+    for (const s of mod.ast.program.body) {
+      if (s.start > node.start || s.end < node.end) continue;
+      const d = s.declaration || s; out.push(...(d.id ? [d.id.name] : (d.declarations || []).map((v) => v.id.name)));
+      if (s.type === 'ExportDefaultDeclaration') out.push('*default*');
+    }
+    return out.map((n) => `${mod.key}#${n}`);
+  }
+  leads(from, to) {
+    const goal = new Set(this.named(to)); const next = this.named(from).filter((x) => !goal.has(x)); const seen = new Set();
+    while (next.length) { const id = next.pop(); if (goal.has(id)) return true; if (seen.has(id)) continue; seen.add(id); next.push(...this.out(id)); }
+    return false;
+  }
+  // The screens that reach the declaration a node sits in.
+  screens(node) {
+    const mod = node.mod; const all = new Set();
+    for (const id of this.named(node)) for (const x of this.to.get(id) || []) all.add(x);
+    if (mod.page) all.add(`/${mod.file.split('/').pop()}`);
+    return [...all];
+  }
+}
+
+// ---------- links to nowhere ----------
+
+const split = (p) => p.split('/').filter(Boolean);
+const open = (s) => /^(?::|\$|\*|\[)/.test(s) || s === '';
+function fits(link, route) {
+  const a = split(link); const b = split(route);
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] === '*' || b[i] === '$' || /^\[{1,2}\.\.\./.test(b[i]) || /^:\w+[*+]$/.test(b[i])) return true;
+    if (a[i] === undefined) return /^:\w+\?$|^\{-/.test(b[i]) && b.slice(i).every((x) => /\?$|^\{-/.test(x));
+    if (a[i].includes('\0') || open(b[i]) || a[i] === b[i]) continue;
+    return false;
+  }
+  return a.length === b.length;
+}
+export function deadLinks(repo, found) {
+  const out = []; let checked = 0; let unsure = 0;
+  const paths = found.routes.filter((r) => !r.page).map((r) => r.path);
+  if (paths.length < 3) return { out, checked, unsure };
+  const shape = (n) => (n?.type === 'StringLiteral' ? n.value : n?.type === 'TemplateLiteral' ? n.quasis.map((q, i) => q.value.cooked + (i < n.expressions.length ? '\0' : '')).join('') : n?.type === 'JSXExpressionContainer' ? shape(n.expression) : null);
+  const links = []; const linkNodes = new Set();
+  for (const mod of repo.modules.values()) visit(mod.ast.program, (n, up) => {
+    let v = null; let how = '';
+    if (n.type === 'JSXAttribute' && (n.name.name === 'href' || n.name.name === 'to') && up.type === 'JSXOpeningElement') { v = n.value; how = up.name.name === 'a' ? 'a' : 'link'; } else if (n.type === 'CallExpression' && /^(?:navigate|redirect|push|replace)$/.test(n.callee.name ?? n.callee.property?.name ?? '') && (n.callee.type === 'Identifier' || /router|navigat|history/i.test(n.callee.object?.name || ''))) { v = n.arguments[0]; how = 'link'; if (v?.type === 'ObjectExpression') v = prop(v, 'to')?.value; }
+    const s = shape(v); if (s === null) return true;
+    visit(v, (x) => { linkNodes.add(x); return true; });
+    const p = s.replace(/^#(?=\/)/, '').split(/[?#]/)[0];
+    if (!p.startsWith('/') || p.startsWith('//') || p === '/' || p.startsWith('/\0')) return true;
+    links.push({ p, node: n, how }); return true;
+  });
+  const said = new Set(); // every other text that names an address: a server's routes, a rewrite
+  for (const mod of repo.modules.values()) visit(mod.ast.program, (n) => { if (linkNodes.has(n)) return true; const s = n.type === 'StringLiteral' ? n.value : n.type === 'TemplateElement' ? n.value.cooked : n.type === 'RegExpLiteral' ? n.pattern.replace(/\\\//g, '/').replace(/^\^/, '') : null; if (s && s.includes('/')) for (const x of s.split(/[\s|()]+/)) if (x.startsWith('/')) said.add(tidy(x.replace(/[?#$].*$/, ''))); return true; });
+  const onDisk = (p) => [...repo.modules.values()].length && ['public', 'static', 'web/public', 'docs'].some((d) => [p, `${p}.html`, `${p}/index.html`, `${p}.md`, `${p}.mdx`].some((x) => fs.existsSync(path.join(repo.root, d, x))));
+  for (const l of links) {
+    checked++;
+    if (paths.some((r) => fits(l.p, r))) continue;
+    const first = `/${split(l.p.replace(/\0.*$/, ''))[0] || ''}`;
+    if (said.has(tidy(l.p.replace(/\0.*$/, ''))) || /\.\w{2,5}$/.test(l.p) || onDisk(l.p.replace(/\0.*$/, '')) || /^\/(?:api|auth|docs|blog|cdn|static|assets|_next|rss|feed|sitemap)\b/.test(l.p) || (l.how === 'a' && !paths.some((r) => `/${split(r)[0] || ''}` === first))) { unsure++; continue; }
+    out.push({ path: l.p.replace(/\0/g, '…'), node: l.node, at: at(l.node) });
+  }
+  return { out, checked, unsure };
+}

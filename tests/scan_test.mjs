@@ -1,0 +1,259 @@
+// scan_test.mjs — flow-scan/scripts/scan.mjs: each rule has a case that must
+// fire and a near miss that must not.
+// Node built-ins only: node tests/scan_test.mjs
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.flowchad/skills/flow-scan');
+const SCRIPT = path.join(SKILL, 'scripts/scan.mjs');
+let failures = 0;
+const test = (name, fn) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
+  const put = (file, text) => { const f = path.join(dir, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof text === 'string' ? text : JSON.stringify(text)); };
+  const run = (...args) => spawnSync('node', [SCRIPT, '.', ...args], { cwd: dir, encoding: 'utf8' });
+  const scan = () => { const r = run('--json'); assert.equal(r.status, 0, r.stderr || r.stdout); return JSON.parse(r.stdout); };
+  // A React app around one or more files; gives back the faults found.
+  const app = (files, deps = { react: '19', '@tanstack/react-query': '5' }) => {
+    put('package.json', { dependencies: deps });
+    for (const [f, t] of Object.entries(typeof files === 'string' ? { 'src/App.tsx': files } : files)) put(f, t);
+    return scan().findings;
+  };
+  try { fn({ dir, put, run, scan, app }); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); }
+  fs.rmSync(dir, { recursive: true });
+};
+const kinds = (list) => list.map((f) => f.kind);
+const only = (list, kind) => { assert.deepEqual(kinds(list), [kind], JSON.stringify(list.map((f) => f.says))); return list[0]; };
+const none = (list) => assert.deepEqual(list.map((f) => f.says), []);
+
+const HOOKS = "import { useState, useEffect } from 'react';\n";
+const QUERY = "import { useQuery, useMutation } from '@tanstack/react-query';\nconst send = async (url, o) => { const r = await fetch(url, o); if (!r.ok) throw new Error('refused'); return r; };\n";
+
+// ---------- 1, 2: what a screen shows when its request fails ----------
+
+const LIST = (inside) => `${QUERY}export function Orders() {
+  const { data, error, isPending } = useQuery({ queryKey: ['orders'], queryFn: () => fetch('/api/orders').then((r) => r.json()) });
+  if (isPending) return <p>Loading…</p>;
+  ${inside}
+}`;
+
+test('1: a list that is gone when its request fails fires, and one that says so does not', ({ app }) => {
+  const rows = "return <section><h2>Open orders</h2><ul>{data.map((o) => <li key={o.id}>{o.name}</li>)}</ul></section>;";
+  const f = only(app(LIST(`if (!data?.length) return null; ${rows}`)), 'gone');
+  assert.equal(f.rule, 1); assert.match(f.says, /Open orders/); assert.equal(f.line, 4); assert.equal(f.component, 'Orders');
+  none(app(LIST(`if (error) return <p>Could not load your orders.</p>; if (!data?.length) return null; ${rows}`)));
+});
+
+test('2: an empty state shown after a failure fires, and one behind an error check does not', ({ app }) => {
+  const body = '{data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>}';
+  const f = only(app(LIST(`return <div>${body}</div>;`)), 'none');
+  assert.equal(f.rule, 2); assert.match(f.says, /No orders yet/);
+  none(app(LIST(`return <div>{error ? <p role="alert">{error.message}</p> : ${body.slice(1, -1)}}</div>;`)));
+});
+
+test('2: the same through a hook and an error component of the repository, two files away', ({ app }) => {
+  const hook = "import { useQuery } from '@tanstack/react-query';\nimport { get } from './http';\nexport const useOrders = () => useQuery({ queryKey: ['orders'], queryFn: () => get('/api/orders') });\n";
+  const http = "export async function get(url) { const r = await fetch(url); if (!r.ok) throw new Error('no'); return r.json(); }\n";
+  const state = "export function Shown({ of, children }) { if (of.isPending) return <p>Loading…</p>; if (of.isError) return <p>Something went wrong</p>; return children(of.data); }\n";
+  const says = "export function Page() { const orders = useOrders(); return <Shown of={orders}>{(d) => (d.length ? d.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>)}</Shown>; }\n";
+  const lies = "export function Page() { const { data = [] } = useOrders(); return data.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>; }\n";
+  const both = { 'src/http.ts': http, 'src/hook.ts': hook, 'src/shown.tsx': state };
+  none(app({ ...both, 'src/page.tsx': `import { useOrders } from './hook';\nimport { Shown } from './shown';\n${says}` }));
+  assert.match(only(app({ ...both, 'src/page.tsx': `import { useOrders } from './hook';\n${lies}` }), 'none').says, /also says so while it is still loading/);
+});
+
+test('2: plain state and fetch in an effect', ({ app }) => {
+  const page = (after) => `${HOOKS}export function People() {
+  const [people, setPeople] = useState([]); const [bad, setBad] = useState(false);
+  useEffect(() => { fetch('/api/people').then((r) => r.json()).then(setPeople)${after}; }, []);
+  if (bad) return <p>Could not load people</p>;
+  return people.length ? people.map((p) => <p key={p.id}>{p.name}</p>) : <p>Nobody is here yet</p>;
+}`;
+  assert.equal(only(app(page('.catch(() => {})')).filter((f) => f.rule !== 5), 'none').rule, 2);
+  none(app(page('.catch(() => setBad(true))')));
+});
+
+test('a query told of by the whole app (a global onError that shows a toast) is not a fault', ({ app }) => {
+  const page = LIST("return data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>;");
+  const client = (body) => `import { QueryClient, QueryCache } from '@tanstack/react-query';\nimport { toast } from 'sonner';\nexport const client = new QueryClient({ queryCache: new QueryCache({ onError: (e) => { ${body} } }) });\n`;
+  none(app({ 'src/page.tsx': page, 'src/client.ts': client('toast.error(e.message);') }));
+  only(app({ 'src/page.tsx': page, 'src/client.ts': client('console.error(e);') }), 'none');
+});
+
+// ---------- 1, 7: what a person is told after acting ----------
+
+const SAVE = (handler, more = '') => `${HOOKS}export function Profile() {
+  const [name, setName] = useState(''); const [error, setError] = useState(''); const [saved, setSaved] = useState(false);
+  ${handler}
+  return <form onSubmit={save}><input value={name} onChange={(e) => setName(e.target.value)} />{error && <p role="alert">{error}</p>}{saved && <p>Saved</p>}${more}<button>Save</button></form>;
+}`;
+const PUT = "await fetch('/api/me', { method: 'PUT', body: name })";
+
+test('7: an empty catch after a person saves fires, and one that shows the error does not', ({ app }) => {
+  const f = only(app(SAVE(`async function save(e) { e.preventDefault(); try { const r = ${PUT}; if (!r.ok) throw new Error('no'); setSaved(true); } catch {} }`)), 'quiet');
+  assert.equal(f.rule, 7); assert.match(f.says, /Save/); assert.equal(f.file, 'src/App.tsx');
+  none(app(SAVE(`async function save(e) { e.preventDefault(); try { const r = ${PUT}; if (!r.ok) throw new Error('no'); setSaved(true); } catch (x) { setError(x.message); } }`)));
+});
+
+test('1: an error answer nobody looks at fires, even when a lost connection is told', ({ app }) => {
+  const f = app(SAVE(`async function save(e) { e.preventDefault(); try { ${PUT}; setSaved(true); } catch (x) { setError('Could not save'); } }`));
+  assert.equal(f.length, 1, JSON.stringify(f)); assert.match(f[0].says, /the server answers with an error/);
+});
+
+test('7: "saved" shown although the request failed', ({ app }) => {
+  const page = (then) => `import { toast } from 'sonner';\nexport const Copy = ({ text }) => <button onClick={async () => { ${then} }}>Copy</button>;`;
+  assert.match(only(app(page("await navigator.clipboard.writeText(text).catch(() => {}); toast.success('Copied');")), 'done').says, /Copied/);
+  none(app(page("try { await navigator.clipboard.writeText(text); toast.success('Copied'); } catch { toast.error('Could not copy'); }")));
+});
+
+test('1: a failed mutation nobody shows, against one the page shows and one the whole app toasts', ({ app }) => {
+  const page = (shown) => `${QUERY}export function Remove({ id }) {
+  const remove = useMutation({ mutationFn: () => send('/api/x/' + id, { method: 'DELETE' }) });
+  return <div><button disabled={remove.isPending} onClick={() => remove.mutate()}>Remove</button>${shown}</div>;
+}`;
+  assert.equal(only(app(page('')), 'quiet').rule, 1);
+  none(app(page('{remove.isError && <p>Could not remove it</p>}')));
+  none(app({ 'src/App.tsx': page(''), 'src/client.ts': "import { QueryClient, MutationCache } from '@tanstack/react-query';\nimport { toast } from 'sonner';\nexport const client = new QueryClient({ mutationCache: new MutationCache({ onError: () => toast.error('That did not work') }) });\n" }));
+});
+
+test('a request sent on the way out (keepalive) is not judged', ({ app }) => {
+  const page = (o) => `export const Out = () => <button onClick={() => { fetch('/api/seen', { method: 'POST'${o} }).catch(() => {}); }}>Close</button>;`;
+  none(app(page(', keepalive: true')));
+  only(app(page('')), 'quiet');
+});
+
+// ---------- 3: stuck ----------
+
+test('3: a busy flag left on when the request throws fires, and one put back in finally does not', ({ app }) => {
+  const page = (body) => `${HOOKS}export function Pay() {
+  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  async function pay() { ${body} }
+  return <div>{error && <p>{error}</p>}<button disabled={busy} onClick={pay}>{busy ? 'Paying…' : 'Pay'}</button></div>;
+}`;
+  const f = only(app(page("setBusy(true); await fetch('/api/pay', { method: 'POST' }); setBusy(false);")), 'stuck');
+  assert.equal(f.rule, 3); assert.equal(f.harm, 5); assert.match(f.says, /switched off/);
+  none(app(page("setBusy(true); try { const r = await fetch('/api/pay', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { setError('Could not pay'); } finally { setBusy(false); }")));
+});
+
+test('3: the same with Preact signals kept in a module', ({ app }) => {
+  const page = (body) => `import { signal } from '@preact/signals';\nconst busy = signal(false); const said = signal('');\nasync function enter() { ${body} }\nexport const Door = () => <div><p>{said}</p><button disabled={busy.value} onClick={enter}>Enter</button></div>;\n`;
+  const deps = { preact: '10', '@preact/signals': '2' };
+  only(app(page("busy.value = true; await fetch('/api/enter', { method: 'POST' }); busy.value = false;"), deps), 'stuck');
+  none(app(page("busy.value = true; try { const r = await fetch('/api/enter', { method: 'POST' }); if (!r.ok) throw new Error('x'); } catch (e) { said.value = e.message; } busy.value = false;"), deps));
+});
+
+// ---------- 4: sent twice ----------
+
+test('4: a create button live while pending fires; switched off, or guarded, it does not', ({ app }) => {
+  const page = (off, guard = '') => `${QUERY}export function New() {
+  const create = useMutation({ mutationFn: () => send('/api/rooms', { method: 'POST' }) });
+  return <div>{create.isError && <p>Could not create it</p>}<button ${off} onClick={() => { ${guard} create.mutate(); }}>Create room</button></div>;
+}`;
+  assert.equal(only(app(page('')), 'twice').rule, 4);
+  none(app(page('disabled={create.isPending}')));
+  none(app(page('', 'if (create.isPending) return;')));
+});
+
+test('4: a toggle pressed twice is two presses, not a double send', ({ app }) => {
+  none(app(`${QUERY}export function Star() { const star = useMutation({ mutationFn: () => send('/api/star', { method: 'POST' }) }); return <div>{star.isError && <p>Could not star it</p>}<button onClick={() => star.mutate()}>Toggle star</button></div>; }`));
+});
+
+// ---------- 5: nothing can show it ----------
+
+test('5: a state that is compared and never set fires; set anywhere, or handed on, it does not', ({ app }) => {
+  const page = (more) => `${HOOKS}export function Steps({ onReady }) {
+  const [step, setStep] = useState('first'); ${more}
+  return <div>{step === 'done' ? <p>All done</p> : <button onClick={() => setStep('second')}>Next</button>}</div>;
+}`;
+  const REQUEST = "\nexport const Other = () => <button onClick={() => fetch('/api/x').catch(() => alert('no'))}>x</button>;";
+  const f = app(page('') + REQUEST).filter((x) => x.rule === 5); assert.equal(f.length, 1); assert.match(f[0].says, /“done”/);
+  assert.equal(app(page("const end = () => setStep('done');") + REQUEST).filter((x) => x.rule === 5).length, 0);
+  assert.equal(app(page('onReady(setStep);') + REQUEST).filter((x) => x.rule === 5).length, 0);
+});
+
+// ---------- 6: links ----------
+
+test('6: a link to a page the app does not have fires; a parameter, a file and an outside link do not', ({ app }) => {
+  const f = app({ 'src/App.tsx': `import { Routes, Route, Link } from 'react-router-dom';
+const Home = () => <div><Link to="/setings">Settings</Link><Link to={'/orders/' + 4}>Order</Link><Link to="/orders/7?tab=a">Seven</Link><a href="/guide.pdf">Guide</a><a href="https://example.com/x">Out</a><button onClick={() => fetch('/api/x').catch(() => alert('no'))}>x</button></div>;
+export const App = () => <Routes><Route path="/" element={<Home />} /><Route path="/settings" element={<p>Settings</p>} /><Route path="/orders/:id" element={<p>Order</p>} /></Routes>;` }, { react: '19', 'react-router-dom': '7' }).filter((x) => x.rule === 6);
+  assert.deepEqual(f.map((x) => x.says), ['This link goes to /setings, and the app has no such page.']);
+});
+
+// ---------- reach and rank ----------
+
+test('a fault is ranked by harm and by the screens that reach it', ({ app }) => {
+  const bad = (name, url) => `export function ${name}() { return <button onClick={async () => { try { const r = await fetch('${url}', { method: 'PUT' }); if (!r.ok) throw 1; } catch {} }}>${name}</button>; }\n`;
+  const f = app({ 'src/App.tsx': `import { Routes, Route } from 'react-router-dom';\nimport { Everywhere } from './every'; import { Once } from './once';
+const A = () => <Everywhere />; const B = () => <Everywhere />; const C = () => <div><Everywhere /><Once /></div>; const D = () => <Everywhere />;
+export const App = () => <Routes><Route path="/" element={<A />} /><Route path="/b" element={<B />} /><Route path="/c" element={<C />} /><Route path="/d" element={<D />} /></Routes>;`, 'src/every.tsx': bad('Everywhere', '/api/a'), 'src/once.tsx': bad('Once', '/api/b') }, { react: '19', 'react-router-dom': '7' });
+  assert.deepEqual(f.map((x) => [x.component, x.screens.length, x.score]), [['Everywhere', 4, 12], ['Once', 1, 4]]);
+});
+
+// ---------- what was read, and honesty ----------
+
+test('an alias from tsconfig and a workspace package are followed', ({ app, put }) => {
+  put('packages/net/package.json', { name: '@me/net', main: 'src/index.ts' });
+  put('packages/net/src/index.ts', "export const send = async (url) => { try { const r = await fetch(url, { method: 'POST' }); if (!r.ok) throw new Error('x'); } catch {} };\n");
+  put('tsconfig.json', '{ // paths\n "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"], }, }, }');
+  const f = only(app({ 'src/send.ts': "export { send as post } from '@me/net';\n", 'src/App.tsx': "import { post } from '@/send';\nexport const App = () => <button onClick={() => post('/api/hello')}>Say hello</button>;\n" }), 'quiet');
+  assert.equal(f.file, 'packages/net/src/index.ts'); assert.equal(f.by, 'src/App.tsx:2');
+});
+
+test('tests, generated files and node_modules are not read; a file that does not parse is named', ({ put, scan }) => {
+  const bad = "export const X = () => <button onClick={async () => { try { await fetch('/api/x', { method: 'POST' }) } catch {} }}>Go</button>;";
+  put('package.json', { dependencies: { react: '19' } });
+  put('src/App.tsx', "export const App = () => <button onClick={() => fetch('/api/x').catch(() => alert('no'))}>x</button>;");
+  for (const f of ['src/App.test.tsx', 'node_modules/a/index.jsx', 'dist/app.js', 'src/__tests__/b.tsx']) put(f, bad);
+  put('src/gen.ts', `// @generated\n${bad}`); put('src/broken.ts', 'const = 4;');
+  const r = scan(); assert.deepEqual(r.read.unread.map((u) => u.file), ['src/broken.ts']); assert.equal(r.read.files, 1); assert.equal(r.findings.filter((f) => /X|Go/.test(f.says)).length, 0);
+});
+
+test('an app it does not understand is said to be so, and the exit is not zero', ({ dir, put, run }) => {
+  const says = (re) => { const r = run(); assert.equal(r.status, 1, r.stdout); assert.match(r.stdout, re); assert.doesNotMatch(r.stdout, /No fault/); };
+  says(/No JavaScript or TypeScript was read/);
+  put('src/App.vue', '<template><p>hi</p></template>'); put('src/B.vue', '<template/>'); put('src/main.js', "fetch('/api/x');");
+  says(/Vue/);
+  fs.rmSync(path.join(dir, 'src'), { recursive: true });
+  put('package.json', { dependencies: { react: '19' } }); put('src/App.jsx', 'export const App = () => <p>hi</p>;');
+  says(/No request to a server was found/);
+});
+
+test('a place it cannot follow is counted, never passed', ({ put, scan }) => {
+  put('package.json', { dependencies: { react: '19' } });
+  put('src/App.tsx', "import { hidden } from './hidden';\nexport const App = () => <button onClick={() => fetch('/api/x').catch(() => alert('no'))}>x{hidden.name}</button>;");
+  put('src/hidden.ts', "export const hidden = { name: 'x' };\nexport function never() { return fetch('/api/never'); }");
+  assert.deepEqual(scan().unsure.map((u) => [u.why, u.where]), [['a request no screen or handler led the scan to', ['src/hidden.ts:2']]]);
+});
+
+test('bad input: no folder, an unknown option', ({ run }) => {
+  for (const args of [['--nope'], ['--html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
+  assert.equal(spawnSync('node', [SCRIPT, '/no/such/folder']).status, 2);
+});
+
+test('the page loads nothing, and what came from the repository is text', ({ app, dir, run }) => {
+  app("export const Bad = () => <button title='</pre><script>alert(1)</script>' onClick={async () => { try { const r = await fetch('/api/\"><img src=x>', { method: 'POST' }); if (!r.ok) throw 1; } catch {} }}>{'<img src=x onerror=alert(1)>'}</button>;");
+  assert.equal(run('--html', 'out.html').status, 0);
+  const html = fs.readFileSync(path.join(dir, 'out.html'), 'utf8');
+  assert.doesNotMatch(html, /<(?:script|img|link|iframe)\b/i); assert.match(html, /&lt;img src=x onerror/);
+  assert.match(html, /default-src 'none'/); assert.match(html, /prefers-color-scheme: dark/); assert.match(html, /width=device-width/);
+});
+
+test('nothing of the repository is run, and two scans say the same', ({ app, run, dir }) => {
+  app("require('fs').writeFileSync('ran', 'x');\nexport const A = () => <button onClick={async () => { try { await fetch('/api/x', { method: 'POST' }); } catch {} }}>Go</button>;");
+  assert.equal(run('--json').stdout, run('--json').stdout); assert.equal(fs.existsSync(path.join(dir, 'ran')), false);
+});
+
+test('the parser is the file its note says it is', () => {
+  const dir = path.join(SKILL, 'scripts/vendor'); const note = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
+  const sum = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'babel-parser.cjs'))).digest('hex');
+  assert.ok(note.includes(sum), `sha256 ${sum} is not in vendor/README.md`);
+  assert.match(fs.readFileSync(path.join(dir, 'babel-parser.LICENSE'), 'utf8'), /MIT|Permission is hereby granted/);
+});
+
+console.log(failures ? `\n${failures} failed` : '\nall passed');
+process.exitCode = failures ? 1 : 0;
