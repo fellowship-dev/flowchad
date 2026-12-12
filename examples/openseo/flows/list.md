@@ -11,8 +11,8 @@ stateDiagram-v2
     state "list.shown<br/>The projects" as shown
     state "list.empty<br/>No projects at all" as empty
     state "list.failed<br/>The projects did not load" as failed
-    state "list.outdated<br/>The old list, with an error" as outdated
-    state "list.refreshing<br/>The old list, trying again" as refreshing
+    state "list.outdated<br/>An old list, with an error" as outdated
+    state "list.refreshing<br/>An old list, trying again" as refreshing
     [*] --> loading
     loading --> shown : the server answers
     loading --> empty : the server has none

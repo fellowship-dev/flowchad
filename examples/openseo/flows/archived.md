@@ -7,14 +7,14 @@ The bottom of OpenSEO's Projects page, as it works at `236761ad`
 
 ```mermaid
 stateDiagram-v2
-    state "archived.loading<br/>Loading, unseen" as loading
+    state "archived.loading<br/>Archived, still loading" as loading
     state "archived.none<br/>Nothing archived" as none
-    state "archived.failed<br/>Did not load, unseen" as failed
+    state "archived.failed<br/>Archived did not load" as failed
     state "archived.shown<br/>Archived projects" as shown
-    state "archived.restoring<br/>Restoring one" as restoring
+    state "archived.restoring<br/>Restoring a project" as restoring
     state "archived.restored<br/>Project restored" as restored
     state "archived.not_restored<br/>Could not restore" as notrestored
-    state "archived.outdated<br/>The old list, unsaid" as outdated
+    state "archived.outdated<br/>An old list, unsaid" as outdated
     [*] --> loading
     loading --> none : the server has none
     loading --> shown : the server has some

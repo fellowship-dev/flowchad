@@ -3,7 +3,7 @@
 // Node built-ins only: node tests/mock_test.mjs
 import assert from 'node:assert/strict';
 import { BoundaryError, edit, stubRoute, stubServerFunctions } from '../.flowchad/skills/flow-mock/scripts/boundary.mjs';
-import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, nextSteps, plainest, sayPath, silentFailures } from '../.flowchad/skills/flow-mock/scripts/graph.mjs';
+import { checkMerges, closedLoops, compareWithFlows, deadEnds, difference, explore, lostPresses, nextSteps, plainest, sayPath, silentFailures } from '../.flowchad/skills/flow-mock/scripts/graph.mjs';
 import { parseFlowFile } from '../.flowchad/skills/flow-walk/scripts/flowfile.mjs';
 import { pageData } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
@@ -120,6 +120,19 @@ await test('a failure without a word', async () => {
   const found = silentFailures((await look('silent')).graph); // at first, and after Try again
   assert.deepEqual(found.map((s) => [s.call, s.state, s.node.steps.length]), [['load', 'list.failed', 1], ['load', 'list.failed', 1]]);
   assert.equal(found[0].looks, 'as if it were still waiting');
+});
+await test('a press that was lost, once for each control and state', async () => {
+  const p = page(); const step = async (x) => ({ ...(await p.step(x)), lost: x.control === 'button:Try again' ? 'Try again' : null });
+  const [found, ...others] = lostPresses((await explore({ ...p, step, scenario: 'one' })).graph);
+  assert.equal(others.length, 0); assert.deepEqual([found.control, found.state, found.steps.length], ['Try again', 'list.failed', 2]);
+});
+await test('a control that was left out may be the way on, so nothing is judged there', async () => {
+  const r = await look(null, FLOW(), { options: { skip: ['button:Try again'] } });
+  assert.ok(r.exhausted); assert.deepEqual(deadEnds(r.graph), []);
+});
+await test('where two looks at one moment part', () => {
+  assert.equal(difference({ screen: 'a\nb' }, { screen: 'a' }), '"b" one time and "nothing more" another');
+  assert.match(difference({ screen: 'a', time: true }, { screen: 'a', time: false }), /^time: true/);
 });
 await test('a search that was stopped says so, and judges nothing it did not finish', async () => {
   const r = await look('loop', FLOW(), { limit: 2 });

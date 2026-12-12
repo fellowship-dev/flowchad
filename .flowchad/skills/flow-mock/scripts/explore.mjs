@@ -18,7 +18,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { readFlowFiles, scoreFlows } from '../../flow-walk/scripts/flowfile.mjs';
-import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, placed, plainest, sayPath, silentFailures } from './graph.mjs';
+import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, lostPresses, placed, plainest, sayPath, silentFailures } from './graph.mjs';
 
 export class CheckError extends Error {}
 
@@ -74,7 +74,7 @@ export async function check({ pages, url, plan, flows, minutes = 30, sample = 60
   const { open, step, visit, restless, opened, old } = driver(pages, url); const workers = pages.length;
   let graph; const runs = [];
   for (const x of plan.explorations) {
-    const r = await explore({ open, step, old, scenario: x.scenario, start: x.start, options: { fills: plan.fills, skip: x.skip }, workers, until, graph, log });
+    const r = await explore({ open, step, old, scenario: x.scenario, start: x.start, options: { fills: x.fills || plan.fills, skip: x.skip }, workers, until, graph, log });
     graph = r.graph; runs.push({ name: x.name, scenario: x.scenario, whatIf: !!x.whatIf, skip: x.skip || [], configurations: r.configurations, tried: r.tried, repeated: r.repeated, exhausted: r.exhausted, cut: r.cut });
   }
   const whatIf = new Set(plan.explorations.filter((x) => x.whatIf).map((x) => x.scenario));
@@ -89,7 +89,7 @@ export async function check({ pages, url, plan, flows, minutes = 30, sample = 60
   };
   const at = (node) => ({ scenario: node.scenario, steps: node.steps, states: Object.values(node.config.states).flat() });
   const silent = new Map();
-  const silences = silentFailures(graph); const ends = deadEnds(graph).slice(0, 10); const loops = closedLoops(graph);
+  const silences = silentFailures(graph); const ends = deadEnds(graph).slice(0, 10); const loops = closedLoops(graph); const presses = lostPresses(graph);
   for (const s of silences) {
     const k = at(s.node).states.join();
     const here = { call: s.call, looks: s.looks, state: s.state, node: s.node, ...at(s.node) };
@@ -106,6 +106,7 @@ export async function check({ pages, url, plan, flows, minutes = 30, sample = 60
     troubles: [...lost, ...placed(graph), ...restless.slice(0, 5).map((s) => ({ kind: 'never came to rest', text: `the page kept changing after ${JSON.stringify(s)}` }))],
     findings: [
       ...[...silent.values()].map(({ where, node, ...s }) => ({ kind: 'silent failure', text: `"${plan.calls?.[s.call] || s.call}" fails and no word on the page says so (${s.state}); it looks ${s.looks}`, times: where.size, ...s })),
+      ...presses.map(({ node, control, ...p }) => ({ kind: 'lost press', text: `"${control}" moves away under the press in ${p.state}, so the press does nothing and it takes another`, ...p })),
       ...ends.map((n) => ({ kind: 'dead end', text: 'nothing that can be done changes anything', ...at(n) })),
       ...loops.map((g) => ({ kind: 'closed loop', text: `${g.length} configurations lead only to each other`, ...at(g[0]) })),
       ...compared.stuck,
@@ -119,7 +120,7 @@ export const agrees = (r) => !r.disagreements.length && !r.troubles.length && !r
 export function inWords(r, calls) {
   const out = [`# ${r.page}: what the check found`, ''];
   const path = (x) => (x.steps ? `  Path (${x.scenario}): ${sayPath(x.steps, calls)}` : null);
-  const list = (title, items, none) => { out.push(`## ${title}`, ''); if (!items.length) out.push(none, ''); for (const x of items) out.push(`- **${x.kind}**: ${x.text}${x.times > 1 ? ` (${x.times} kinds of moment)` : ''}`, ...[path(x)].filter(Boolean)); if (items.length) out.push(''); };
+  const list = (title, items, none) => { out.push(`## ${title}`, ''); if (!items.length) out.push(none, ''); for (const x of items) out.push(`- **${x.kind}**: ${x.text}${x.times > 1 ? ` (${x.times} kinds of moment)` : ''}`, ...[path(x), x.pictures && `  Pictures: ${x.pictures.join(', ')}`].filter(Boolean)); if (items.length) out.push(''); };
   out.push(`${r.states.reached} of ${r.states.drawn} drawn states reached, ${r.arrows.taken} of ${r.arrows.drawn} drawn arrows taken.`,
     `${r.configurations} configurations and ${r.steps} steps from them, each new step tried once and walked again on the way to others (${r.runs.reduce((n, x) => n + x.repeated, 0)} times in all). ${r.opened} fresh pages, ${r.minutes} minutes. ${r.confirmed} ways, to every state and fault below, were walked once more from the start.`, '');
   out.push(r.exhausted ? 'The search was exhausted: nothing new was left to try, within these bounds.' : 'The search was NOT exhausted: there was more to try when it was stopped.', '');
@@ -148,8 +149,16 @@ async function main(argv) {
     return page;
   }));
   const r = await check({ pages, url: pathToFileURL(path.resolve(dir, 'app.html')).href, plan, flows, minutes: Number(given('minutes', 30)), log: (t) => process.stdout.write(`${t}\n`) });
-  await browser.close();
   fs.mkdirSync(out, { recursive: true });
+  // each fault in two pictures: before the step that shows it, and after
+  const eye = driver(pages.slice(0, 1), pathToFileURL(path.resolve(dir, 'app.html')).href);
+  for (const [i, f] of r.findings.entries()) {
+    if (!f.steps?.length) continue;
+    f.pictures = [`finding-${i + 1}-before.png`, `finding-${i + 1}-after.png`];
+    await eye.visit(f.scenario, f.steps.slice(0, -1)); await pages[0].screenshot({ path: path.join(out, f.pictures[0]) });
+    await eye.step(f.steps.at(-1)); await pages[0].screenshot({ path: path.join(out, f.pictures[1]) });
+  }
+  await browser.close();
   fs.writeFileSync(path.join(out, 'report.json'), `${JSON.stringify(r, null, 1)}\n`);
   const words = inWords(r, plan.calls);
   fs.writeFileSync(path.join(out, 'report.md'), `${words}\n`);

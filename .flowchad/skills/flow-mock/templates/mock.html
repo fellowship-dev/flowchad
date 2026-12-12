@@ -31,10 +31,10 @@ h2 { margin: 12px 8px 4px; font-size: 14px; font-weight: 600; color: var(--soft)
 #about strong { display: block; font-size: 16px; }
 #about p { margin: 4px 0 0; }
 #about p.bad { color: var(--bad); }
-#stage { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+#stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .width { display: flex; gap: 8px; padding: 10px 16px; }
 .width button[aria-pressed="true"] { background: var(--on); border-color: var(--on); color: var(--on-ink); }
-#frame { min-height: 0; display: grid; justify-items: center; }
+#frame { flex: 1; min-height: 0; display: grid; justify-items: center; }
 iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
 #frame.phone iframe { width: 390px; max-width: 100%; border: 1px solid var(--line); border-width: 1px 1px 0; }
 .say { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: var(--card); border-top: 1px solid var(--line); }
@@ -48,7 +48,7 @@ iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff;
   .width { display: none; }
   #bar { grid-row: 2; display: flex; gap: 8px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); }
   #now { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
-  #now b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #now b { min-width: 0; line-height: 1.15; }
   #now span { flex: none; color: var(--soft); font-size: 14px; }
   aside { position: fixed; inset: 0; z-index: 2; border: 0; visibility: hidden; }
   aside.open { visibility: visible; }
@@ -67,7 +67,7 @@ iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff;
   <div id="frame"></div>
   <div id="says"></div>
 </div>
-<div id="bar"><button type="button" id="now" aria-haspopup="dialog"><b></b><span>All states</span></button><button type="button" class="again">Start over</button></div>
+<div id="bar"><button type="button" id="now" aria-haspopup="dialog"><b></b><span>States</span></button><button type="button" class="again">Start over</button></div>
 <script>
 const DATA = /*DATA*/null;
 const $ = (q) => document.querySelector(q);
@@ -101,6 +101,7 @@ function light(now) {
   const lit = new Set(Object.values(now).flat());
   for (const b of document.querySelectorAll(".state")) b.setAttribute("aria-pressed", String(lit.has(b.dataset.state)));
   document.body.dataset.states = [...lit].join(" ");
+  document.querySelector(`.state[data-state="${picked}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
 // The bar and the text name one state: the one picked as long as it is on, else

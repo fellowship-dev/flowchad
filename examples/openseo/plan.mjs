@@ -23,12 +23,16 @@ export const fills = [
 ];
 
 // the arrow at the end of the country field has no name of its own
+const NEW = 'button:New project'; const RESTORE = 'button:Restore';
+const LOADED = [{ do: 'answer', call: 'getProjects' }, { do: 'answer', call: 'getArchivedProjects' }];
 const PICKERS = ['combobox:Country', 'combobox:Language', 'button:'];
 export const explorations = [
-  { name: 'three projects, two archived', scenario: 'usual', skip: PICKERS },
-  { name: 'nothing archived', scenario: 'nothing-archived', skip: PICKERS },
-  { name: 'the dialog with its country and language lists, over a loaded page', scenario: 'nothing-archived', start: [{ do: 'answer', call: 'getProjects' }, { do: 'answer', call: 'getArchivedProjects' }] },
-  { name: 'no projects at all, which the real server never sends', scenario: 'no-projects', skip: PICKERS, whatIf: true },
+  { name: 'both lists and Restore, from the first moment', scenario: 'usual', skip: [...PICKERS, NEW] },
+  { name: 'the same with nothing archived', scenario: 'nothing-archived', skip: [...PICKERS, NEW] },
+  { name: 'the dialog, filled in and sent, over a loaded page', scenario: 'usual', start: LOADED, skip: [...PICKERS, RESTORE] },
+  { name: 'the dialog, opened and left empty while the lists load', scenario: 'usual', skip: [...PICKERS, RESTORE], fills: [] },
+  { name: 'the country and language lists, in an empty dialog', scenario: 'nothing-archived', start: LOADED, fills: [] },
+  { name: 'no projects at all, which the real server never sends', scenario: 'no-projects', skip: PICKERS, fills: [], whatIf: true },
 ];
 
 export const bounds = [
@@ -36,7 +40,8 @@ export const bounds = [
   'One row stands for every row of its list: the first project, the first archived project, the first country that is not chosen yet.',
   'Three ways to fill in the form, each a name and a website at once, not every text a person could type.',
   'A failing call fails on every one of its retries, with the waits between them skipped. A call that fails once and then works was not tried.',
-  'The country and language lists were opened only over a page that had finished loading.',
+  'The parts of the page were searched one or two at a time, not all together: restoring a project and creating one at the same time was not tried, and the form was filled in only over a page that had finished loading.',
+  'The country and language lists were opened only in an empty dialog over a loaded page.',
   'Several messages that say the same count as one, and a few seconds passing removes all of them.',
   'Not tried: the keyboard other than Escape, a lost connection, coming back to a tab after five minutes, two people at once.',
 ];

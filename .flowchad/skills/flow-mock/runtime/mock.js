@@ -26,8 +26,9 @@ const SLOW = 1500; // timers from here on are passing time, not work in progress
 const TOO_LONG = 30_001; // and past here nobody waits for them
 
 export function installMock(config) {
-  let asked = {};
-  for (const text of [window.name, decodeURIComponent(location.search.slice(1))]) try { asked = JSON.parse(text) || {}; break; } catch { /* not there */ }
+  let asked = null;
+  for (const text of [window.name, decodeURIComponent(location.search.slice(1))]) try { asked = JSON.parse(text); break; } catch { /* not there */ }
+  const sent = !!asked?.steps; // to a state, even when that is the first one
   asked = { scenario: Object.keys(config.scenarios)[0], steps: [], auto: true, still: false, ...asked };
 
   // ---------- what a sandboxed frame may not have ----------
@@ -60,8 +61,13 @@ export function installMock(config) {
   // can be known. Slow ones, such as a message's few seconds, wait to be told
   // that time passed whenever `holdTime` is on.
   const native = { set: window.setTimeout.bind(window), clear: window.clearTimeout.bind(window) };
-  let holdTime = asked.still || asked.steps.length > 0;
+  let holdTime = asked.still || sent;
   const short = new Set(); const slow = new Map(); let made = 0;
+  // The clock stands still while time is held: an app that takes the time of day
+  // into account, as a message does that was pointed at, would differ by the second.
+  const RealDate = window.Date; let clock = holdTime ? RealDate.now() : null; let behind = 0;
+  const now = () => clock ?? RealDate.now() - behind;
+  window.Date = new Proxy(RealDate, { construct: (d, args, as) => Reflect.construct(d, args.length ? args : [now()], as), apply: () => new RealDate(now()).toString(), get: (d, key) => (key === 'now' ? now : Reflect.get(d, key)) });
   window.setTimeout = (fn, ms = 0, ...args) => {
     if (typeof fn !== 'function' || ms > TOO_LONG) return native.set(fn, ms, ...args);
     if (ms >= SLOW && holdTime) { const id = `slow-${++made}`; slow.set(id, { run: () => fn(...args), ms }); changed(); return id; }
@@ -70,14 +76,14 @@ export function installMock(config) {
     return id;
   };
   window.clearTimeout = (id) => { if (slow.delete(id)) return; short.delete(id); native.clear(id); };
-  const passTime = () => { const due = [...slow.values()].sort((a, b) => a.ms - b.ms); slow.clear(); for (const t of due) t.run(); };
+  const passTime = () => { const due = [...slow.values()].sort((a, b) => a.ms - b.ms); slow.clear(); if (clock !== null && due.length) clock += due.at(-1).ms; for (const t of due) t.run(); };
   // The person took over: what was held runs its usual time from now.
-  const letTimeRun = () => { holdTime = false; for (const [id, t] of slow) { slow.delete(id); window.setTimeout(t.run, t.ms); } };
+  const letTimeRun = () => { holdTime = false; if (clock !== null) { behind = RealDate.now() - clock; clock = null; } for (const [id, t] of slow) { slow.delete(id); window.setTimeout(t.run, t.ms); } };
 
   // ---------- the made-up server ----------
 
   let auto = false; let calls = 0;
-  const pending = []; const outcomes = {}; let lastWrite = null; let failed = false;
+  const pending = []; const outcomes = {}; let lastWrite = null; const latest = {}; let failed = false;
   const failing = new Map(); // name -> { error, until }
   const copy = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 
@@ -103,7 +109,7 @@ export function installMock(config) {
     if (i < 0) throw new Error(`no call to ${which} is waiting`);
     return pending.splice(i, 1)[0];
   };
-  const note = (c, outcome) => { outcomes[c.name] = outcome; failed ||= outcome === 'failed'; if (c.kind === 'write') lastWrite = { name: c.name, outcome }; changed(); };
+  const note = (c, outcome) => { outcomes[c.name] = outcome; failed ||= outcome === 'failed'; if (c.kind === 'write') { lastWrite = { name: c.name, outcome, id: c.id }; latest[c.name] = c.id; } changed(); };
   function answer(which) {
     const c = take(which);
     try { const r = copy(config[`${c.kind}s`][c.name](c.data)); note(c, 'answered'); c.resolve(r); } catch (e) { note(c, 'failed'); c.reject(e); }
@@ -138,8 +144,8 @@ export function installMock(config) {
     outcome: (name) => outcomes[name],
     waiting: (name) => pending.some((c) => c.name === name),
     lastWrite: () => lastWrite,
-    // passing messages that came after a write, newest last
-    notices: () => notices().map((el) => ({ text: words(el), after: causes.get(el)?.name, outcome: causes.get(el)?.outcome, at: causes.get(el)?.at })).sort((a, b) => a.at - b.at),
+    // passing messages that came after a write, newest last; `old` once the same was tried again
+    notices: () => notices().map((el) => ({ text: words(el), after: causes.get(el)?.name, outcome: causes.get(el)?.outcome, old: latest[causes.get(el)?.name] !== causes.get(el)?.id, at: causes.get(el)?.at })).sort((a, b) => a.at - b.at),
   };
   // Every state that claims the page as it is, by region. One each is right.
   const states = () => Object.fromEntries(Object.entries(config.regions).map(([name, rules]) => [name, Object.keys(rules).filter((id) => rules[id](see))]));
@@ -193,18 +199,25 @@ export function installMock(config) {
     };
     walk(document.body);
     // Two messages that say the same are one, or failing forever would never repeat.
-    const said = [...new Set(see.notices().map((n) => `${n.text} (after ${n.after})`))].sort();
+    const said = [...new Set(see.notices().map((n) => `${n.text} (after ${n.after}${n.old ? ', before the last try' : ''})`))].sort();
     for (const el of notices()) texts.add(words(el));
     return { screen: [...seen, ...said.map((t) => `message: ${t}`)].join('\n'), texts: [...texts] };
   }
 
+  // A press that goes down on a control and never becomes a click of it: the page
+  // moved it away in between, and the person has to press again.
+  let pressed = null;
+  document.addEventListener('pointerdown', (e) => { const el = e.isTrusted && e.target.closest?.(CONTROLS); pressed = el ? { el, name: nameOf(el) } : null; }, true);
+  document.addEventListener('click', (e) => { if (pressed?.el.contains(e.target)) pressed = null; }, true);
+
   function configuration() {
+    const lost = pressed?.name ?? null; pressed = null;
     const { screen, texts } = snapshot();
     const waiting = pending.map((c) => c.name).sort(); const time = slow.size > 0;
     const asking = pending.map((c) => JSON.stringify([c.name, c.data])).sort();
     const reads = Object.entries(outcomes).filter(([name]) => config.reads[name]).sort();
     return {
-      on: config.onPage(), states: states(), screen, texts, waiting, time, outcomes: { ...outcomes }, failed, loud: [...loud],
+      on: config.onPage(), states: states(), screen, texts, waiting, time, outcomes: { ...outcomes }, failed, lost, loud: [...loud],
       controls: controls().map(({ key, role, popup, typed }) => ({ key, role, popup, typed })),
       open: see.sees('[role=dialog], [role=alertdialog], [role=listbox], [role=menu]'),
       // All that is known to tell this configuration from another. What a write led
@@ -288,7 +301,7 @@ export function installMock(config) {
       busy = false; mock.ready = true; auto = asked.auto && !asked.still;
       // A visit that was sent nowhere goes on by itself; one that was sent to a
       // state stays there until the person does something.
-      if (auto && !asked.steps.length) for (const c of pending) answerSoon(c);
+      if (auto && !sent) for (const c of pending) answerSoon(c);
       document.addEventListener('pointerdown', (e) => { if (e.isTrusted) letTimeRun(); }, { capture: true });
       changed();
     },

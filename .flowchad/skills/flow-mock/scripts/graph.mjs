@@ -88,14 +88,14 @@ export async function explore({ open, step: take, scenario, start = [], options 
         const found = await take(e.step, w); repeated++;
         if (!found.error && found.key === e.to) { node = graph.nodes.get(e.to); continue; }
         e.unsure = true; // do not count on this way again
-        trouble(found.error ? found : { kind: 'same screen, another behaviour', error: 'the same step from the same screen led elsewhere' }, graph.nodes.get(e.from), e.step);
+        trouble(found.error ? found : { kind: 'same screen, another behaviour', error: `the same step from the same screen led elsewhere: ${difference(graph.nodes.get(e.to).config, found)}` }, graph.nodes.get(e.from), e.step);
         node = found.error ? null : meet(found); break;
       }
       if (node !== go.node) { go.node.left.unshift(step); working--; continue; }
       const found = await take(step, w); tried++;
       const edge = { from: node.key, step, to: null };
       if (found.error) { trouble(found, node, step); node = null; } else {
-        edge.to = found.key; edge.outcome = found.outcomes[step.call]; const to = meet(found);
+        edge.to = found.key; edge.outcome = found.outcomes[step.call]; if (found.lost) edge.lost = found.lost; const to = meet(found);
         node.out.set(stepKey(step), edge); node = to;
       }
       graph.edges.set(`${edge.from}${stepKey(step)}`, edge); working--;
@@ -105,10 +105,21 @@ export async function explore({ open, step: take, scenario, start = [], options 
   await Promise.all(Array.from({ length: workers }, (_, w) => work(w)));
   const unreached = [...here.values()].filter((n) => n.left.length).length;
   if (!cut && unreached) cut = `${unreached} configurations could not be come back to`;
-  for (const n of here.values()) n.done = !n.left.length;
+  // A configuration is judged only when everything on it was tried: a control that
+  // was left out may be the way on.
+  const untried = (n) => n.config.controls.some((c) => options.skip?.includes(c.key) && !graph.edges.has(at(n, { do: 'click', control: c.key })));
+  for (const n of here.values()) n.done = !n.left.length && !untried(n);
   shortest(graph);
   log(`${scenario}: ${here.size} configurations, ${tried} steps tried${cut ? `, stopped: ${cut}` : ', none left'}`);
   return { graph, scenario, configurations: here.size, tried, repeated, exhausted: !cut, cut };
+}
+
+// Where two configurations part, for whoever has to find out why.
+export function difference(a, b) {
+  const [x, y] = [a, b].map((c) => (c.screen || '').split('\n')); const i = x.findIndex((t, n) => t !== y[n]);
+  if (i >= 0 || x.length !== y.length) { const n = i < 0 ? x.length : i; return `"${x[n] ?? 'nothing more'}" one time and "${y[n] ?? 'nothing more'}" another`; }
+  const part = ['waiting', 'time', 'outcomes', 'states'].find((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  return part ? `${part}: ${JSON.stringify(a[part])} one time and ${JSON.stringify(b[part])} another` : 'the screen is the same, what lies behind it is not';
 }
 
 // Gives every configuration its shortest way from a start, earlier starts first.
@@ -168,6 +179,18 @@ export function closedLoops(graph) {
   }).map((g) => g.map((k) => graph.nodes.get(k)).sort((a, b) => a.steps.length - b.steps.length));
 }
 
+// Presses that were lost: one for each control and the state it happened in.
+export function lostPresses(graph) {
+  const found = new Map();
+  for (const e of graph.edges.values()) {
+    if (!e.lost || !e.to) continue;
+    const a = graph.nodes.get(e.from); const ids = Object.values(a.config.states).flat(); const region = Object.keys(a.config.states).find((r) => a.config.states[r].join() !== graph.nodes.get(e.to).config.states[r].join());
+    const state = a.config.states[region]?.join() || ids.join(', '); const k = `${e.lost} ${state}`; const steps = [...a.steps, e.step];
+    if (!found.has(k) || steps.length < found.get(k).steps.length) found.set(k, { control: e.lost, state, scenario: a.scenario, steps, node: graph.nodes.get(e.to), times: (found.get(k)?.times || 0) + 1 }); else found.get(k).times++;
+  }
+  return [...found.values()];
+}
+
 // A call failed and no word on the page says so. First, for each call, the words
 // that a failure brings: not there while waiting, not there after a good answer,
 // and never there when nothing has failed. Then every failure after which none of
@@ -189,7 +212,7 @@ export function silentFailures(graph) {
   return failed.filter(({ call, b }) => !b.config.texts.some((t) => said.get(call).has(t))).map(({ call, a, b, good }) => ({
     call, node: b,
     // the part of the page that the failure moved
-    state: Object.keys(b.config.states).map((r) => [a.config.states[r]?.join(), b.config.states[r].join()]).find(([was, is]) => was !== is)?.[1] || null,
+    state: Object.keys(b.config.states).map((r) => [a.config.states[r]?.join(), b.config.states[r].join()]).find(([was, is]) => was !== is)?.[1] || Object.values(b.config.states).flat().join(', '),
     looks: b.config.screen === a.config.screen ? 'as if it were still waiting' : good && b.config.screen === good.screen ? 'as if it had worked' : 'as if nothing had gone wrong',
   }));
 }

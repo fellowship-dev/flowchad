@@ -17,7 +17,7 @@ const list = (see) => {
 // The archived part shows nothing at all while it loads, when it failed and when
 // there is nothing: there, only the server's last answer tells the states apart.
 const archived = (see) => {
-  const buttons = see.all(RESTORE); const last = see.notices().filter((n) => n.after === 'restoreProject').at(-1);
+  const buttons = see.all(RESTORE); const last = see.notices().filter((n) => n.after === 'restoreProject' && !n.old).at(-1);
   return {
     rows: buttons.length > 0,
     busy: buttons.length > 0 && buttons.every((b) => b.disabled),
@@ -27,7 +27,7 @@ const archived = (see) => {
 };
 
 const dialog = (see) => {
-  const last = see.notices().filter((n) => n.after === 'createProject').at(-1);
+  const last = see.notices().filter((n) => n.after === 'createProject' && !n.old).at(-1);
   return {
     open: see.on() && see.sees(DIALOG),
     busy: see.sees(`${DIALOG} button[type=submit][aria-busy=true]`),

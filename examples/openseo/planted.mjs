@@ -18,7 +18,7 @@ import { edit } from '../../.flowchad/skills/flow-mock/scripts/boundary.mjs';
 import { explorations as real } from './plan.mjs';
 
 export { title, viewport, calls, fills, bounds } from './plan.mjs';
-export const explorations = real.slice(0, 1);
+export const explorations = real.slice(0, 3);
 
 const PAGE = 'src/routes/_app/projects.tsx';
 const DIALOG = 'src/client/features/projects/CreateProjectModal.tsx';

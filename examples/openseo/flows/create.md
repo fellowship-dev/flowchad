@@ -11,12 +11,12 @@ stateDiagram-v2
     state "create.open<br/>New project" as open
     state "create.country<br/>Choosing a country" as country
     state "create.language<br/>Choosing a language" as language
-    state "create.name_missing<br/>A name is needed" as namemissing
-    state "create.saving<br/>Creating it" as saving
-    state "create.domain_refused<br/>Not a website address" as domainrefused
-    state "create.name_refused<br/>Default is taken" as namerefused
+    state "create.name_missing<br/>The name is missing" as namemissing
+    state "create.saving<br/>Creating the project" as saving
+    state "create.domain_refused<br/>Website refused" as domainrefused
+    state "create.name_refused<br/>Name refused" as namerefused
     state "create.failed<br/>Could not create it" as failed
-    state "create.created<br/>It opens" as created
+    state "create.created<br/>Project created" as created
     [*] --> closed
     closed --> open : New project
     open --> closed : Cancel, Escape, outside
@@ -32,11 +32,16 @@ stateDiagram-v2
     saving --> domainrefused : the server refuses the website
     saving --> namerefused : the server refuses the name
     saving --> failed : the server fails
+    domainrefused --> open : type another
     domainrefused --> saving : Create project
     domainrefused --> closed : Cancel, Escape, outside
+    namerefused --> open : type another, the first Cancel
     namerefused --> saving : Create project
     namerefused --> closed : Cancel, Escape, outside
     failed --> open : the message leaves
+    closed --> failed : New project, the message is still there
+    failed --> namemissing : Create project, no name
+    namemissing --> failed : type a name, the message is still there
     failed --> saving : Create project
     failed --> closed : Cancel, Escape, outside
 ```
@@ -70,3 +75,8 @@ stateDiagram-v2
 | `create.name_refused` | `create.saving` / `create.closed` | you: Create project / Cancel |
 | `create.failed` | `create.saving` / `create.closed` | you: Create project / Cancel |
 | `create.failed` | `create.open` | time: the message leaves |
+| `create.domain_refused` | `create.open` | you: type another website |
+| `create.name_refused` | `create.open` | you: type another name, or press Cancel once: the message goes, the button moves, and the press is lost |
+| `create.closed` | `create.failed` | you: New project, while the message is still there |
+| `create.failed` | `create.name_missing` | you: Create project, no name |
+| `create.name_missing` | `create.failed` | you: type a name, while the message is still there |

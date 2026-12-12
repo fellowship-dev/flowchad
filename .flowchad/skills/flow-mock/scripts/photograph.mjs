@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // photograph.mjs — use the page as a reader would: pick every state by its name,
 // on a phone and on a desktop, and see that the app lands in it. Takes a picture
-// of each, as a side that flow-diff's compare.mjs can read.
+// of each, as a side that flow-diff's compare.mjs can read. Then once more inside
+// a frame that may run scripts and nothing else, as a host may show it: there the
+// last step to each state is done by hand, with a finger on the phone.
 //
 //   PLAYWRIGHT_DIR=<folder with playwright> node photograph.mjs --page <folder> --out <folder> [--name <words>]
 //
-// Exit: 0 every state was reached at both sizes, 1 one was not, 2 bad input.
+// Exit: 0 every state was reached each time, 1 one was not, 2 bad input.
 
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -22,6 +25,66 @@ export async function pick(page, id) {
   await page.waitForFunction(() => document.body.dataset.busy === 'no', null, { timeout: 20000 });
   await page.waitForTimeout(350); // the app's own fades
   return (await page.evaluate(() => document.body.dataset.states)).split(' ');
+}
+
+// One step as a person does it: in the app itself, on the bar that stands for the
+// server, or by waiting. Then the state must light up, if only for a moment.
+async function byHand(host, app, step, id, touch) {
+  await host.evaluate(() => { globalThis.lit = new Set(); new MutationObserver(() => document.body.dataset.states.split(' ').forEach((s) => globalThis.lit.add(s))).observe(document.body, { attributeFilter: ['data-states'] }); });
+  const use = (el) => (touch ? el.tap({ timeout: 5000 }) : el.click({ timeout: 5000 }));
+  const control = async (key) => { const el = (await app.evaluateHandle((k) => globalThis.flowMock.control(k), key)).asElement(); if (!el) throw new Error(`"${key}" is not there to use`); return el; };
+  if (step.do === 'answer' || step.do === 'fail') {
+    const row = host.locator('.say').filter({ hasText: await host.evaluate((c) => DATA.calls[c] || c, step.call) });
+    await use(row.locator(`[data-server=${step.do}]`).first());
+  } else if (step.do === 'click') await use(await control(step.control));
+  else if (step.do === 'fill') for (const [key, text] of Object.entries(step.values)) await (await control(key)).fill(text);
+  else if (step.do === 'time') await use(app.locator('h1').first());
+  else if (step.do === 'escape') await (await app.locator('body').elementHandle()).press('Escape');
+  else await app.locator('body').click({ position: { x: 3, y: 3 }, force: true });
+  await host.waitForFunction((s) => globalThis.lit.has(s), id, { timeout: 9000 });
+}
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
+const WRAP = '<!doctype html><meta name="viewport" content="width=device-width"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe sandbox="allow-scripts" src="/index.html"></iframe>';
+async function serve(dir) {
+  const server = http.createServer((q, r) => {
+    const name = decodeURIComponent(new URL(q.url, 'http://x').pathname); const file = path.join(dir, path.normalize(name));
+    if (name === '/') { r.setHeader('content-type', 'text/html'); r.end(WRAP); return; }
+    if (!fs.existsSync(file)) { r.statusCode = 404; r.end(); return; }
+    r.setHeader('content-type', TYPES[path.extname(file)] || 'application/octet-stream'); r.end(fs.readFileSync(file));
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  return { url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() };
+}
+
+// Every state in the closed frame, its last step by hand.
+async function boxed(browser, dir, out) {
+  const { url, close } = await serve(path.resolve(dir)); let wrong = 0; let done = 0;
+  for (const [size, viewport] of Object.entries(SIZES)) {
+    const touch = size === 'phone';
+    const page = await (await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, colorScheme: 'dark' })).newPage();
+    const errors = new Set(); page.on('console', (m) => { if (m.type() === 'error') errors.add(m.text().slice(0, 200)); }); page.on('pageerror', (e) => errors.add(e.message.slice(0, 200)));
+    await page.goto(url); const host = await (await page.waitForSelector('iframe')).contentFrame(); await host.waitForSelector('[data-state]', { state: 'attached' });
+    const all = await host.evaluate(() => [...states.values()].filter((s) => s.path).map((s) => ({ id: s.id, ...s.path })));
+    for (const { id, scenario, steps } of all) {
+      const last = steps.at(-1);
+      try {
+        await host.evaluate(([p, i]) => go(p, i), [{ scenario, steps: steps.slice(0, -1) }, last ? null : id]);
+        await host.waitForFunction(() => document.body.dataset.busy === 'no', null, { timeout: 20000 });
+        const app = await (await host.waitForSelector('iframe')).contentFrame();
+        if (last) await byHand(host, app, last, id, touch);
+        else await host.waitForFunction((s) => document.body.dataset.states.split(' ').includes(s), id, { timeout: 3000 });
+        done++;
+      } catch (e) { wrong++; process.stdout.write(`  ! by hand, ${size}: ${id}: ${e.message.split('\n')[0]}\n`); await page.screenshot({ path: path.join(out, `failed-${id}-${size}.png`) }); }
+    }
+    await page.waitForTimeout(400); await page.screenshot({ path: path.join(out, `dark-${size}.png`) });
+    if (touch) { await host.locator('#now').tap(); await page.screenshot({ path: path.join(out, 'dark-phone-list.png') }); }
+    for (const e of errors) process.stdout.write(`  ${size}, in the closed frame: ${e}\n`);
+    await page.close();
+  }
+  close();
+  process.stdout.write(`${done} states reached with the last step by hand, in a closed frame, ${wrong} not reached\n`);
+  return wrong;
 }
 
 async function main(argv) {
@@ -41,15 +104,18 @@ async function main(argv) {
       if (!can) { missed++; state.notes[size] = 'The check never came to this state.'; continue; }
       const lit = await pick(page, id).catch((e) => [e.message.split('\n')[0]]);
       if (!lit.includes(id)) { missed++; state.notes[size] = `Not reached: the page is in ${lit.join(', ')}.`; process.stdout.write(`  ! ${size}: ${id} was picked, the page is in ${lit.join(', ')}\n`); }
+      const share = (await page.locator('iframe').boundingBox()).height / viewport.height;
+      if (share < 0.75) { missed++; process.stdout.write(`  ! ${size}: the app has only ${Math.round(share * 100)}% of the height in ${id}\n`); }
       state.shots[size] = `${id}-${size}.png`;
       await page.screenshot({ path: path.join(out, state.shots[size]) });
     }
     await page.close();
   }
+  const wrong = await boxed(browser, dir, out);
   await browser.close();
   fs.writeFileSync(path.join(out, 'side.json'), `${JSON.stringify({ name: given('name', 'The mockup'), kind: 'drawing', states: [...states.values()] }, null, 2)}\n`);
   process.stdout.write(`${states.size} states picked at ${Object.keys(SIZES).length} sizes, ${missed} not reached\n`);
-  if (missed) process.exitCode = 1;
+  if (missed || wrong) process.exitCode = 1;
 }
 
 if (isCommand(import.meta.url)) await main(process.argv.slice(2));
