@@ -11,7 +11,7 @@ import { buildId } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
-const look = (more = {}) => ({ reached: true, why: null, screen: 'A', texts: ['A'], controls: ['button:Go'], lost: [], ...more });
+const look = (more = {}) => ({ reached: true, why: null, screen: 'A', texts: ['A'], controls: ['button:Go'], presses: { Cancel: 'f.closed', Go: 'f.saving' }, ...more });
 
 test('two looks that agree in everything are the same, and any one thing is a difference', () => {
   assert.deepEqual(unlike(look(), look(), 0), []);
@@ -23,10 +23,13 @@ test('two looks that agree in everything are the same, and any one thing is a di
   assert.match(unlike(look(), look(), null)[0], /picture of another size/);
 });
 test('a press that is lost on one side only is a difference, though the two look the same', () => {
-  const v = verdictOf({ phone: { before: look({ lost: ['Cancel', 'Go'] }), after: look(), share: 0 } });
+  const v = verdictOf({ phone: { before: look({ presses: { Cancel: 'lost', Go: 'lost' } }), after: look(), share: 0 } });
   assert.deepEqual(v, { verdict: 'differs', says: 'Today the first press on “Cancel” and “Go” is lost, in the proposal it works. The two look the same until then.' });
-  assert.match(verdictOf({ phone: { before: look(), after: look({ lost: ['Go'] }), share: 0 } }).says, /^In the proposal the first press on “Go” is lost, today it works/);
-  assert.equal(verdictOf({ phone: { before: look({ lost: ['Go'] }), after: look({ lost: ['Go'] }), share: 0 } }).verdict, 'same');
+  assert.match(verdictOf({ phone: { before: look(), after: look({ presses: { Go: 'lost' } }), share: 0 } }).says, /^Today a press on “Go” works, in the proposal it is lost/);
+  assert.equal(verdictOf({ phone: { before: look({ presses: { Go: 'lost' } }), after: look({ presses: { Go: 'lost' } }), share: 0 } }).verdict, 'same');
+  // a press that arrives and does nothing is no repair
+  assert.match(verdictOf({ phone: { before: look({ presses: { Go: 'lost' } }), after: look({ presses: { Go: 'nothing' } }), share: 0 } }).says, /is lost, in the proposal it does nothing/);
+  assert.match(verdictOf({ phone: { before: look(), after: look({ presses: { Go: 'f.shown' } }), share: 0 } }).says, /press on “Go” leads somewhere else/);
 });
 test('a difference at one size is a difference, and says where', () => {
   const same = { before: look(), after: look(), share: 0 };

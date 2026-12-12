@@ -1,15 +1,22 @@
 diff --git a/src/client/features/projects/CreateProjectModal.tsx b/src/client/features/projects/CreateProjectModal.tsx
-index d88d3d4..29778cc 100644
+index d88d3d4..523a1cd 100644
 --- a/src/client/features/projects/CreateProjectModal.tsx
 +++ b/src/client/features/projects/CreateProjectModal.tsx
-@@ -163,7 +163,9 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
+@@ -163,7 +163,16 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
                </FieldDescription>
              </div>
  
 -            <DialogFooter>
-+            {/* A press must not blur a refused field: its message would go and
-+                the button would move away before the click. */}
-+            <DialogFooter onMouseDown={(event) => event.preventDefault()}>
++            {/* A button takes the focus at the click, not when the press goes
++                down: a refused field loses its message with the focus, and the
++                button would move away before the click lands. */}
++            <DialogFooter
++              onMouseDown={(event) => event.preventDefault()}
++              onClick={(event) => {
++                if (event.target instanceof Element)
++                  event.target.closest("button")?.focus();
++              }}
++            >
                <Button
                  type="button"
                  variant="ghost"

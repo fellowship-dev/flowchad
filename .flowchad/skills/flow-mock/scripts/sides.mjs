@@ -2,7 +2,7 @@
 // sides.mjs — two builds of one mockup, today's and a proposed one: bring both to
 // every state, and say what differs. Nobody writes down what should differ; it is
 // read off the two pages, in a real browser, at two sizes: their words, controls and
-// pictures, and whether a press on a button still lands when a field has the keyboard.
+// pictures, and what a press on a button comes to when a field has the keyboard.
 //
 //   PLAYWRIGHT_DIR=<folder with playwright> node sides.mjs --before <built folder> --after <built folder>
 //       --plan <plan.mjs> --flows <folder> --report <report.json> --out <folder> [--workers 6]
@@ -26,13 +26,16 @@ const without = (a, b) => a.filter((x) => !b.includes(x));
 const sentence = (text) => text[0].toUpperCase() + text.slice(1);
 
 // One state at one size: what is not the same, each in words. A look is
-// { reached, why, screen, texts, controls, lost }; `share` is how much of the two
-// pictures differs, null when they have no common size.
+// { reached, why, screen, texts, controls, presses }; `share` is how much of the two
+// pictures differs, null when they have no common size. A press comes to 'lost', to
+// 'nothing', or to the states it leads to.
 export function unlike(a, b, share) {
   const out = []; const [more, less] = [without(b.texts, a.texts), without(a.texts, b.texts)];
   if (more.length) out.push(`only the proposal shows ${quoted(more)}`);
   if (less.length) out.push(`only today’s page shows ${quoted(less)}`);
-  for (const [x, y, here, there] of [[a, b, 'today', 'in the proposal'], [b, a, 'in the proposal', 'today']]) { const lost = without(x.lost, y.lost); if (lost.length) out.push(`${here} the first press on ${quoted(lost)} is lost, ${there} it works`); }
+  const kinds = new Map(); const kind = (to) => (to === 'lost' || to === 'nothing' ? to : 'works');
+  for (const [name, to] of Object.entries(a.presses)) { const there = b.presses[name]; if (there === undefined || there === to) continue; const k = `${kind(to)} ${kind(there)}`; kinds.set(k, [...(kinds.get(k) || []), name]); }
+  for (const [k, names] of kinds) { const [here, there] = k.split(' '); out.push(here === there ? `a press on ${quoted(names)} leads somewhere else in the proposal` : `today ${{ lost: `the first press on ${quoted(names)} is lost`, nothing: `a press on ${quoted(names)} does nothing`, works: `a press on ${quoted(names)} works` }[here]}, in the proposal it ${{ lost: 'is lost', nothing: 'does nothing', works: 'works' }[there]}`); }
   if (out.length) return out;
   if (JSON.stringify(a.controls) !== JSON.stringify(b.controls)) return ['the same words, but not the same things to press'];
   if (a.screen !== b.screen) return ['the same words, in another order or role'];
@@ -68,7 +71,7 @@ async function look(page, url, { id, path: way }) {
   };
   const c = await open(); const lit = Object.values(c.states).flat();
   const why = c.trouble || c.loud[0] || (lit.includes(id) ? null : `it is in ${lit.join(', ') || 'no state that is known'}`);
-  const shot = await page.screenshot(); const lost = [];
+  const shot = await page.screenshot(); const presses = {};
   // Where a field has the keyboard, a press anywhere else takes it away, and an app
   // may change what is on screen before the press is over.
   if (!why && c.typing) for (const { key, typed } of c.controls) {
@@ -76,10 +79,11 @@ async function look(page, url, { id, path: way }) {
     await open(); const b = await (await page.evaluateHandle((k) => { const el = globalThis.flowMock.control(k); el?.scrollIntoView({ block: 'nearest' }); return el; }, key)).asElement()?.boundingBox();
     if (!b) continue;
     await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { delay: 50 }); await page.evaluate(() => globalThis.flowMock.settled());
-    const name = await page.evaluate(() => globalThis.flowMock.configuration().lost); if (name !== null) lost.push(name);
+    const then = await page.evaluate(() => globalThis.flowMock.configuration()); const to = Object.values(then.states).flat().join(' ');
+    presses[key.slice(key.indexOf(':') + 1) || key] = then.lost !== null ? 'lost' : then.screen === c.screen && to === lit.join(' ') && then.waiting.join() === c.waiting.join() ? 'nothing' : to;
     await page.mouse.move(0, 0);
   }
-  return { reached: !why, why, screen: c.screen, texts: c.texts, controls: c.controls.map((x) => x.key), lost, shot };
+  return { reached: !why, why, screen: c.screen, texts: c.texts, controls: c.controls.map((x) => x.key), presses, shot };
 }
 
 export async function lookAtBoth({ browser, before, after, states, workers = 6, out }) {
