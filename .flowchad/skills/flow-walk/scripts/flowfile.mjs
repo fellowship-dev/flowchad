@@ -21,10 +21,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { MapError, isStateChart, mapResult, measureMap, valueMoment } from './flowmap.mjs';
+import { MapError, isCommand, isStateChart, mapResult, measureMap, valueMoment } from './flowmap.mjs';
 
-export const STATE_ID = /^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$/;
+export const ID_PATTERN = '[a-z][a-z0-9]*\\.[a-z][a-z0-9_]*';
+export const STATE_ID = new RegExp(`^${ID_PATTERN}$`);
 const ticked = (s) => [...s.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((x) => STATE_ID.test(x));
 // Who moves the flow on: the person the flow is about, or anything else, another
 // person included, since then the first one waits.
@@ -85,13 +85,20 @@ export function parseStateChart(src) {
   return { nodes, edges };
 }
 
-const cells = (line) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim());
+const cells = (line, bar = /(?<!\\)\|/) => line.trim().replace(/^\||\|$/g, '').split(bar).map((c) => c.trim());
 
 function tableAfter(lines, i) {
   while (i < lines.length && !lines[i].startsWith('|')) { if (/^#{1,6} /.test(lines[i])) return []; i++; }
   const rows = [];
-  for (; i < lines.length && lines[i].startsWith('|'); i++) rows.push(cells(lines[i]));
-  return rows.slice(2);
+  for (; i < lines.length && lines[i].startsWith('|'); i++) rows.push(lines[i]);
+  const width = rows.length && cells(rows[0]).length;
+  return rows.slice(2).map((line) => {
+    let r = cells(line);
+    // wider than its heading: "a || b" is code in one cell, not an empty cell between two
+    if (r.length > width) r = cells(line, /(?<![\\|])\|(?!\|)/);
+    while (r.length < width) r.push('');
+    return [...r.slice(0, width - 1), r.slice(width - 1).join(' | ')];
+  });
 }
 
 const roleOf = (text) => {
@@ -151,6 +158,9 @@ function decisions(text) {
   return out;
 }
 
+// The chart that is meant to be built: After, or the only one.
+export const proposal = (charts) => charts.find((c) => c.role === 'after') || charts[0];
+
 export function parseFlowFile(text, id) {
   const lines = text.split(/\r?\n/);
   const charts = []; const titles = [];
@@ -179,7 +189,7 @@ export function parseFlowFile(text, id) {
     throw new MapError(`${id}: ${charts.length} charts need titles that tell them apart (Before, After)`);
   }
   // a table with no role belongs to the only chart, or to the proposal
-  const main = charts.find((c) => c.role === 'after') || charts[0];
+  const main = proposal(charts);
   const pick = (map, role) => map.get(role) || (role === main.role ? map.get(null) : undefined)
     || (charts.length === 1 ? [...map.values()][0] : undefined) || null;
 
@@ -197,12 +207,25 @@ export function parseFlowFile(text, id) {
       const moves = pick(tables.transitions, c.role);
       return {
         role: c.role, ...chart,
-        states: rows && rows.flatMap((r) => ticked(r[0] || '').map((sid) => ({ id: sid, shows: r[1] || '', code: r[2] || '' }))),
+        states: rows && rows.flatMap((r) => ticked(r[0] || '').map((sid) => ({ id: sid, shows: r[1] || '', code: r.at(-1) }))),
         moves: moves && transitions(moves),
       };
     }),
     decisions: decisions(text),
   };
+}
+
+// Every flow in these files and folders; a file with no state chart is skipped.
+export function readFlowFiles(paths) {
+  const files = new Set();
+  for (const p of paths) {
+    if (!fs.existsSync(p)) throw new MapError(`not found: ${p}`);
+    if (fs.statSync(p).isDirectory()) for (const n of fs.readdirSync(p).sort()) { if (n.endsWith('.md')) files.add(path.join(p, n)); }
+    else files.add(p);
+  }
+  const flows = [...files].map((f) => parseFlowFile(fs.readFileSync(f, 'utf8'), path.basename(f, '.md'))).filter(Boolean);
+  if (!flows.length) throw new MapError('no file has a stateDiagram-v2 chart');
+  return flows;
 }
 
 // ---------- scoring ----------
@@ -404,18 +427,7 @@ function main(argv) {
     else paths.push(argv[i]);
   }
   if (!paths.length) throw new MapError('usage: flowfile.mjs <file.md | folder>... [--value <state id>] [--flow <id>] [--out <folder>] [--json] [--check]');
-  const files = new Set();
-  for (const p of paths) {
-    if (!fs.existsSync(p)) throw new MapError(`not found: ${p}`);
-    if (fs.statSync(p).isDirectory()) for (const n of fs.readdirSync(p).sort()) { if (n.endsWith('.md')) files.add(path.join(p, n)); }
-    else files.add(p);
-  }
-  const flows = [];
-  for (const f of files) {
-    const flow = parseFlowFile(fs.readFileSync(f, 'utf8'), path.basename(f, '.md'));
-    if (flow) flows.push(flow);
-  }
-  if (!flows.length) throw new MapError('no file has a stateDiagram-v2 chart');
+  const flows = readFlowFiles(paths);
   const scored = scoreFlows(flows, { value }).filter((f) => !only || f.id === only);
   if (!scored.length) throw new MapError(`no flow is called ${only}`);
   if (outDir) {
@@ -429,7 +441,7 @@ function main(argv) {
   if (check && scored.some((f) => f.problems.length)) process.exitCode = 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isCommand(import.meta.url)) {
   try { main(process.argv.slice(2)); } catch (e) {
     if (e instanceof MapError) { process.stderr.write(`flowfile: ${e.message}\n`); process.exitCode = 2; } else throw e;
   }

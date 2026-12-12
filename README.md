@@ -253,7 +253,9 @@ states: one Markdown file with a before and an after state chart, tables of
 states and transitions, and the decisions still open
 ([flow files](.flowchad/skills/flow-walk/references/flow-files.md)). FlowChad
 counts the states to value, the waits and the dead ends in both charts, and
-reports where a chart and its tables disagree.
+reports where a chart and its tables disagree. Once it is being built, the same
+file says what is left: which states the code names, and which a walk has
+been in.
 
 ### How this differs from a checklist
 
