@@ -432,10 +432,12 @@ export function evaluate(results, rules, opts = {}) {
   for (const s of Array.isArray(results.steps) ? results.steps : []) {
     if (!s || s.state === undefined || s.status === 'skipped') continue;
     const { expected, seen } = s.state || {};
-    if (expected && seen === expected) continue;
+    const broke = s.status === 'error'; // seen may be from before it broke
+    if (expected && seen === expected && !broke) continue;
     const at = `step ${s.index}`;
     if (!expected) gaps.push(`${at} does not say which state it expected`);
-    else if (s.optional === true && s.first_value !== true) notes.push(`${at} is optional and did not land in ${expected}`);
+    else if (s.optional === true && s.first_value !== true) notes.push(`${at} is optional and was not seen to land in ${expected}`);
+    else if (broke && (!seen || seen === expected)) gaps.push(`${at} broke, so whether it landed in ${expected} is not known`);
     else if (!seen) gaps.push(`${at} expected ${expected}, and the page names no state`);
     else failed.push(`${at} expected ${expected}, and the page was in ${seen}`);
   }

@@ -32,7 +32,8 @@ exist only at the moment they happen. Reloading the page at another width
 loses them. After each step, take the default screenshot, then resize the same
 page to each extra width, screenshot, and restore the size, without
 navigating. Default widths: 1440 and 375. Name files
-`step-03-click@375.png`.
+`step-03-click@375.png`,
+or by state when the step names one: `book.times-375-light.png`.
 
 ## Count the effort and the time to first value
 
