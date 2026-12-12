@@ -308,6 +308,7 @@ export function installMock(config) {
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !e.data?.flowMock) return;
     const { flowMock: what, call: name } = e.data;
+    if (what === 'look') for (const name of e.data.names) { const c = controls({ everyRow: true }).find((x) => x.key === `button:${name}`)?.el || all(CONTROLS).find((x) => nameOf(x) === name); c?.scrollIntoView({ block: 'nearest' }); }
     if (what === 'answer' || what === 'fail') { try { letTimeRun(); server[what]({ call: name }); } catch { /* it was just answered */ } }
   });
   new MutationObserver((list) => {

@@ -40,7 +40,7 @@ export const explorations = [
 // what the check found, in words for whoever looks at the state
 export const problems = {
   'archived.failed silent failure': 'The archived projects did not load, and nothing on the page says so.',
-  'archived.failed no way on': 'There is no Try again: the list comes back only by leaving the page, reloading it, or going to another tab and back.',
+  'archived.failed no way on': 'There is no Try again: only leaving the page, reloading it, or going to another tab and back helps.',
   'archived.outdated silent failure': 'The archived list did not load again, and nothing says that these rows are old.',
   'create.name_refused lost press': 'Press Cancel or Create project in the middle and nothing happens: the message goes, the button moves up, and it takes a second press.',
 };

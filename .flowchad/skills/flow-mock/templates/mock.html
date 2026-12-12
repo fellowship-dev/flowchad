@@ -141,8 +141,10 @@ function flaw() {
   clearTimeout(later); const wait = picked === focus ? 0 : 400;
   later = setTimeout(() => {
     if (flawOf === focus) return; flawOf = focus;
-    const { problems = [] } = states.get(focus) || {};
+    const { problems = [], controls = [] } = states.get(focus) || {};
     $("#flaw p").textContent = problems.join(" "); $("#flaw").hidden = !problems.length;
+    // the app has less room now: what the problem is about must still be in sight
+    if (wait === 0 && controls.length) requestAnimationFrame(() => tell({ flowMock: "look", names: controls }));
   }, wait);
 }
 $("#flaw button").onclick = () => { $("#flaw").hidden = true; $("#now").focus(); };

@@ -78,6 +78,9 @@ jobs:
       - name: Two moments that look alike are told apart
         if: matrix.which == 'real'
         run: node examples/openseo/alike.mjs --page out/real
+      - name: probe
+        if: matrix.which == 'real'
+        run: node examples/openseo/probe.mjs
       - name: Explore it, and hold it against its flow files
         # A drawing the real page disagrees with fails here. The planted build
         # must disagree: the next job reads its report.

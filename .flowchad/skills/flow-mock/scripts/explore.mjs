@@ -30,7 +30,12 @@ async function act(page, step) {
     return el;
   };
   if (['answer', 'fail', 'time', 'return'].includes(step.do)) await page.evaluate((s) => globalThis.flowMock.perform(s), step);
-  else if (step.do === 'click') { await (await control(step.control)).click({ timeout: 3000 }); await page.mouse.move(0, 0); }
+  else if (step.do === 'click') {
+    await (await control(step.control)).click({ timeout: 3000 });
+    // A list opens under the mouse: take it away only once the list is there, or
+    // what the mouse was over is a matter of luck.
+    await page.evaluate(() => globalThis.flowMock?.settled()).catch(() => {}); await page.mouse.move(0, 0);
+  }
   else if (step.do === 'fill') for (const [key, text] of Object.entries(step.values)) await (await control(key)).fill(text, { timeout: 3000 });
   else if (step.do === 'escape') await page.keyboard.press('Escape');
   else if (step.do === 'outside') await page.mouse.click(3, 3);

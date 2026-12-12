@@ -34,6 +34,9 @@ stateDiagram-v2
     outdated --> restored : the same, the message is still there
     notrestored --> outdated : the message leaves
     restored --> restoring : Restore another
+    restored --> notrestored : an old row, gone since, was restored again
+    none --> notrestored : the same, after the message left
+    notrestored --> none : the message leaves, none are left
     restored --> shown : the message leaves
     restored --> none : the message leaves, none are left
     notrestored --> restoring : Restore again
@@ -72,3 +75,6 @@ stateDiagram-v2
 | `archived.shown` | `archived.outdated` | server: fails when the list is loaded again |
 | `archived.restoring` | `archived.none` | server: has none left, the list above still loading |
 | `archived.none` | `archived.restored` | server: both lists are loaded again |
+| `archived.restored` | `archived.not_restored` | server: refuses, as the row was an old one and is gone since coming back from another tab |
+| `archived.none` | `archived.not_restored` | server: the same, after the message left |
+| `archived.not_restored` | `archived.none` | time: the message leaves, and none are left |

@@ -293,7 +293,7 @@ export function compareWithFlows(graph, flows) {
     arrows.push(...[...drawn.values()].filter((a) => !a.rest));
     const rests = new Set([...drawn.values()].filter((a) => a.ends).map((a) => a.from));
     const searched = (id) => nodes.every((n) => !n.left?.length || !Object.values(n.config.states).flat().includes(id)); // else the way on may be what was still to try
-    for (const id of states) if (visits.has(id) && visits.get(id).config.on && searched(id) && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only leaving it, reloading it${returns.has(id) ? ' or going to another tab and back' : ''} does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps, key: visits.get(id).key });
+    for (const id of states) if (visits.has(id) && visits.get(id).config.on && searched(id) && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only ${returns.has(id) ? 'leaving it, reloading it or going to another tab and back' : 'leaving or reloading it'} does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps, key: visits.get(id).key });
   }
   // the page was left from a place where no flow says it can be
   const left = changes.find((e) => e.leaves && !graph.edges.get(`${e.from}${stepKey(e.step)}`).drawn && !Object.values(e.b.states).flat().length);
