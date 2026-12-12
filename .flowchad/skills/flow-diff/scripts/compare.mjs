@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { MapError } from '../../flow-walk/scripts/flowmap.mjs';
+import { MapError, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { parseFlowFile } from '../../flow-walk/scripts/flowfile.mjs';
 
 export class SideError extends Error {}
@@ -246,7 +246,7 @@ function main(argv) {
   console.log(`page: ${path.join(opts.out, 'index.html')}`);
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isCommand(import.meta.url)) {
   try { main(process.argv.slice(2)); } catch (e) {
     if (!(e instanceof SideError || e instanceof MapError)) throw e;
     console.error(`compare: ${e.message}`); process.exit(2);

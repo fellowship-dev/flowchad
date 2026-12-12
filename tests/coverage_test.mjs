@@ -131,6 +131,11 @@ test('the code column is the last one, however many there are', ({ put, answers 
   put('flows/book.md', '```mermaid\nstateDiagram-v2\n  state "book.times" as t\n  [*] --> t\n```\n\n## States\n\n| ID | Code today |\n| --- | --- |\n| `book.times` | Not built |\n'); put('src/app.js', '');
   assert.equal(answers()['book.times'], 'not built');
 });
+test('a bar that is code in a middle cell does not push the code column along', ({ put, answers }) => {
+  put('flows/book.md', flow([['book.times', 'Not built'], ['book.saving', '`save()`']]).replace(/(\| `book\.times` \|)[^|]*\|/, '$1 today `a || b` |')); put('src/app.js', '"book.saving"');
+  const a = answers();
+  assert.equal(a['book.times'], 'not built'); assert.equal(a['book.saving'], 'in the code');
+});
 test('packages, built folders and files that are not text are not code', ({ put, answers }) => {
   put('flows/book.md', BUILT); put('src/app.js', ''); put('src/data.bin', '\0"book.times"');
   for (const d of ['vendor', 'build', 'coverage']) put(`src/${d}/a.js`, '"book.times"');
@@ -167,6 +172,8 @@ test('the report groups the states and says when the code names none', ({ put, r
   put('src/app.js', '"book.times"');
   out = run('flows', '--source', 'src').stdout;
   assert.match(out, /^ {4}in the code: book\.times$/m); assert.doesNotMatch(out, /names no state at all/);
+  put('src/app.js', 'x'); put('w/results.json', { steps: [step('book.times'), step('book.saving')] });
+  assert.doesNotMatch(run('flows', '--source', 'src', '--walk', 'w').stdout, /names no state at all/);
 });
 test('--flow reports one flow, and the others still count as known', ({ put, run }) => {
   put('flows/book.md', BUILT); put('flows/pay.md', BUILT.replaceAll('book.', 'pay.')); put('src/a.html', '<p data-flow-state="pay.times">');

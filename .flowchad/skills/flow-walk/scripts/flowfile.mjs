@@ -21,8 +21,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { MapError, isStateChart, mapResult, measureMap, valueMoment } from './flowmap.mjs';
+import { MapError, isCommand, isStateChart, mapResult, measureMap, valueMoment } from './flowmap.mjs';
 
 export const ID_PATTERN = '[a-z][a-z0-9]*\\.[a-z][a-z0-9_]*';
 export const STATE_ID = new RegExp(`^${ID_PATTERN}$`);
@@ -86,15 +85,20 @@ export function parseStateChart(src) {
   return { nodes, edges };
 }
 
-const cells = (line) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim());
+const cells = (line, bar = /(?<!\\)\|/) => line.trim().replace(/^\||\|$/g, '').split(bar).map((c) => c.trim());
 
 function tableAfter(lines, i) {
   while (i < lines.length && !lines[i].startsWith('|')) { if (/^#{1,6} /.test(lines[i])) return []; i++; }
   const rows = [];
-  for (; i < lines.length && lines[i].startsWith('|'); i++) rows.push(cells(lines[i]));
-  // a row as wide as its heading: "a || b" in the last cell is text, not two more
-  const width = rows[0]?.length;
-  return rows.slice(2).map((r) => [...r.slice(0, width - 1), r.slice(width - 1).join(' | '), ...Array(Math.max(0, width - r.length)).fill('')]);
+  for (; i < lines.length && lines[i].startsWith('|'); i++) rows.push(lines[i]);
+  const width = rows.length && cells(rows[0]).length;
+  return rows.slice(2).map((line) => {
+    let r = cells(line);
+    // wider than its heading: "a || b" is code in one cell, not an empty cell between two
+    if (r.length > width) r = cells(line, /(?<![\\|])\|(?!\|)/);
+    while (r.length < width) r.push('');
+    return [...r.slice(0, width - 1), r.slice(width - 1).join(' | ')];
+  });
 }
 
 const roleOf = (text) => {
@@ -437,7 +441,7 @@ function main(argv) {
   if (check && scored.some((f) => f.problems.length)) process.exitCode = 1;
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isCommand(import.meta.url)) {
   try { main(process.argv.slice(2)); } catch (e) {
     if (e instanceof MapError) { process.stderr.write(`flowfile: ${e.message}\n`); process.exitCode = 2; } else throw e;
   }

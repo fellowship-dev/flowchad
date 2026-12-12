@@ -140,6 +140,13 @@ export function mapResults(text, id) {
   return mapResult(measureMap(parseMap(extractMermaid(text))), { id, name: name ? name[1].trim() : id, value_moment: valueMoment(text) });
 }
 
+// Was this file run as a command, also through a linked skill folder? An import
+// is not, and neither is `node -e` or a script on standard input, whose argv[1]
+// names no file.
+export function isCommand(url) {
+  try { return fs.realpathSync(process.argv[1]) === fileURLToPath(url); } catch { return false; }
+}
+
 function main(argv) {
   const files = []; let outFile = null;
   for (let i = 0; i < argv.length; i++) {
@@ -160,7 +167,7 @@ function main(argv) {
     (outFile ? `Results: ${outFile}\n` : ''));
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isCommand(import.meta.url)) {
   try { main(process.argv.slice(2)); } catch (e) {
     if (e instanceof MapError) { process.stderr.write(`flowmap: ${e.message}\n`); process.exitCode = 2; } else throw e;
   }

@@ -20,8 +20,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { MapError } from './flowmap.mjs';
+import { MapError, isCommand } from './flowmap.mjs';
 import { ID_PATTERN, proposal, readFlowFiles } from './flowfile.mjs';
 import { MARKER } from './state.mjs';
 
@@ -177,7 +176,7 @@ function main(argv) {
   if (check && gapsIn(covered)) process.exitCode = 1;
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isCommand(import.meta.url)) {
   try { main(process.argv.slice(2)); } catch (e) {
     if (e instanceof MapError) { process.stderr.write(`coverage: ${e.message}\n`); process.exitCode = 2; } else throw e;
   }

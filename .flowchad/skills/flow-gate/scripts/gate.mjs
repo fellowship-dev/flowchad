@@ -732,7 +732,14 @@ export function main(argv) {
   return EXIT[report.status];
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Was this file run as a command, also through a linked skill folder? An import
+// is not, and neither is `node -e` or a script on standard input, whose argv[1]
+// names no file.
+function isCommand(url) {
+  try { return fs.realpathSync(process.argv[1]) === fileURLToPath(url); } catch { return false; }
+}
+
+if (isCommand(import.meta.url)) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (e) {
