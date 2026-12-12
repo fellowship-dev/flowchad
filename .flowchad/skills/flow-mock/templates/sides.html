@@ -50,9 +50,10 @@ main { display: flex; flex-direction: column; min-height: 0; }
 section { grid-row: 1 / 4; display: grid; grid-template-rows: subgrid; background: var(--page); }
 section h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0; padding: 8px 2px; font-size: 17px; }
 section h2 span { color: var(--soft); font-size: 14px; font-weight: 400; }
-.frame { position: relative; overflow: hidden; background: #fff; border: 1px solid var(--line); border-bottom: 0; }
+.frame { grid-row: 2; position: relative; overflow: hidden; background: #fff; border: 1px solid var(--line); border-bottom: 0; }
 body.phone .frame { background: none; border: 0; }
 iframe { position: absolute; top: 0; left: 0; display: block; border: 0; background: #fff; transform-origin: 0 0; }
+.says { grid-row: 3; }
 .say { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--card); border: 1px solid var(--line); font-size: 15px; }
 .say p { flex: 1 1 150px; margin: 0; }
 .say.bad { background: var(--bad-soft); color: var(--bad); }

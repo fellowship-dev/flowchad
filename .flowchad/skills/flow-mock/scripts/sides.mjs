@@ -91,8 +91,8 @@ export async function lookAtBoth({ browser, before, after, states, workers = 6, 
       for (const [side, url] of Object.entries(urls)) {
         if (!s.path) { pair[side] = { reached: false, why: 'the check never found a way to it' }; continue; }
         const page = await (await browser.newContext({ viewport, reducedMotion: 'reduce' })).newPage();
-        try { pair[side] = await look(page, url, s); } catch (e) { pair[side] = { reached: false, why: e.message.split('\n')[0] }; }
-        await page.context().close();
+        const t0 = Date.now(); try { pair[side] = await look(page, url, s); } catch (e) { pair[side] = { reached: false, why: e.message.split('\n')[0] }; }
+        await page.context().close(); process.stdout.write(`DEBUG ${side} ${s.id} ${size} ${Date.now() - t0}\n`);
         if (pair[side].shot) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), pair[side].shot);
       }
       const shots = [pair.before, pair.after].map((l) => l.shot); const share = shots.every(Boolean) ? (shots[0].equals(shots[1]) ? 0 : comparePictures(...shots.map((b) => readPng(b)))?.share ?? null) : null;

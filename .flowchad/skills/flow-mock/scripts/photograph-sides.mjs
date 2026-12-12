@@ -23,7 +23,8 @@ export async function openClosed(browser, url, viewport, { dark = false } = {}) 
   const page = await (await browser.newContext({ viewport, hasTouch: phone, isMobile: phone, deviceScaleFactor: phone ? 2 : 1, colorScheme: dark ? 'dark' : 'light' })).newPage();
   const bad = new Set(); const home = new URL(url).origin;
   page.on('pageerror', (e) => bad.add(`script error: ${e.message.split('\n')[0]}`));
-  page.on('console', (m) => { if (m.type() === 'error') bad.add(m.text().slice(0, 200)); });
+  // the browser says so each time an app asks for the keyboard before it is touched: runtime/mock.js sees to it
+  page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('focus-without-user-activation')) bad.add(m.text().slice(0, 200)); });
   page.on('request', (r) => { if (!/^(data|blob|about):/.test(r.url()) && new URL(r.url()).origin !== home) bad.add(`asked for ${r.url()}`); });
   await page.goto(url); const host = await (await page.waitForSelector('iframe')).contentFrame(); await host.waitForSelector('[data-state]', { state: 'attached' });
   return { page, host, bad, narrow: viewport.width <= 680 };

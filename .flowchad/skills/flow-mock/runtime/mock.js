@@ -65,9 +65,46 @@ export function installMock(config) {
     complain(`The page asked for ${url.pathname}, which nothing answers`);
     throw new TypeError('Failed to fetch');
   };
-  document.addEventListener('securitypolicyviolation', (e) => complain(`The page tried to reach ${e.blockedURI}`));
+  // (a library that only asks whether it may make code out of text is told no, and goes on)
+  document.addEventListener('securitypolicyviolation', (e) => e.blockedURI !== 'eval' && complain(`The page tried to reach ${e.blockedURI}`));
   window.addEventListener('error', (e) => { if (e.message) complain(`Script error: ${e.message}`); });
   window.addEventListener('unhandledrejection', (e) => complain(`Unhandled: ${e.reason?.message || e.reason}`));
+
+  // ---------- the keyboard ----------
+
+  // A page inside another may not take the keyboard before the person touches it, and
+  // then the browser ignores the app's own focus(). An app depends on it: a message
+  // goes when its field is left, a list closes when it never got the keyboard. So the
+  // app is told that it has it, and gets it for real with the first touch. And two
+  // apps side by side share one keyboard: that the other one took it is not told,
+  // or a press on one side would change the other.
+  if (window.parent !== window) {
+    const { focus, blur } = HTMLElement.prototype; const real = () => Object.getOwnPropertyDescriptor(Document.prototype, 'activeElement').get.call(document);
+    let held = null; let quiet = false;
+    const tell = (el, types, relatedTarget) => types.forEach((type, i) => el?.dispatchEvent(new FocusEvent(type, { bubbles: !!i, composed: true, relatedTarget })));
+    const move = (to) => {
+      const now = document.activeElement; if (now === to) return; const from = now === document.body ? null : now;
+      held = document.body; tell(from, ['blur', 'focusout'], to); held = to ?? document.body; tell(to, ['focus', 'focusin'], from);
+    };
+    Object.defineProperty(document, 'activeElement', { get: () => (held?.isConnected ? held : held ? document.body : real()), configurable: true });
+    HTMLElement.prototype.focus = function (options) {
+      if (held === null || document.hasFocus()) { if (held !== null) give(); focus.call(this, options); if (real() === this) return; }
+      if (this.isConnected && !this.matches(':disabled') && (this.tabIndex >= 0 || this.hasAttribute('tabindex')) && this.getClientRects().length) move(this);
+    };
+    HTMLElement.prototype.blur = function () { if (held === this) move(null); else if (held === null) blur.call(this); };
+    // what the app was told becomes true, without telling it again
+    const give = () => {
+      const el = held?.isConnected && held !== document.body ? held : null; quiet = true;
+      if (el) focus.call(el, { preventScroll: true }); else if (real() instanceof HTMLElement) blur.call(real());
+      quiet = false; if (!el || real() === el) held = null; // else it was too early
+    };
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'keydown']) window.addEventListener(type, (e) => { if (e.isTrusted && held !== null) give(); }, true);
+    for (const type of ['focus', 'focusin', 'blur', 'focusout']) window.addEventListener(type, (e) => {
+      if (!e.isTrusted) return;
+      if (quiet || (/blur|out/.test(type) && !document.hasFocus())) { e.stopImmediatePropagation(); return; }
+      if (type === 'focus' && held !== null && e.target instanceof HTMLElement) { const left = held === e.target || held === document.body ? null : held; held = null; tell(left, ['blur', 'focusout'], e.target); }
+    }, true);
+  }
 
   // ---------- time ----------
 

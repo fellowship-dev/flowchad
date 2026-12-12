@@ -10,7 +10,8 @@ import { queryClient } from '@/client/tanstack-db';
 
 const router = getRouter();
 const history = createMemoryHistory({ initialEntries: ['/projects'] });
-router.update({ history });
+// Pointing at a link loads its page ahead of the click: those pages are not in here.
+router.update({ history, defaultPreload: false });
 followPath(() => history.location.pathname);
 
 // Restore and Create wait for the lists to load again, which no screen shows.
