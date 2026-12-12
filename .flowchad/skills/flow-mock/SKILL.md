@@ -48,6 +48,29 @@ state chart is right. It is not a test of the server.
 7. **Prove the check** once for each app: plant a fault of each kind in a build
    of its own and see that it is caught (`examples/openseo/planted.mjs`).
 
+## Today beside a proposal
+
+Two builds of the mockup in one page: the app as it is and with a change, the same
+list of states for both, either side to be clicked in. On a phone they take turns
+under a Today / Proposed switch, and both keep their state.
+
+1. Build the app twice, as it is and with the change. A source patch is enough.
+   `states.js` is shared: it has to read both.
+2. `scripts/sides.mjs --before <dir> --after <dir>` brings both to every state at 390
+   and 1200 pixels and says what differs: words, controls, pictures, and presses
+   that are lost while a field has the keyboard. The list is measured, never
+   written. A state that one side cannot be brought to is "Not reached", never "Same".
+3. `scripts/page.mjs --before <dir> --after <dir> --sides <sides.json> --out <dir>`
+   writes `index.html`, `before/` and `after/`. It refuses findings of other builds.
+4. `scripts/photograph-sides.mjs` picks every state as a reader would, in a closed
+   frame under a strict policy. Look at the pictures.
+
+"Same" holds for the states as they look at rest and for those presses. What else a
+press leads to is compared only where it ends in another state of the list. The ways
+come from the check of today's page, so a state that only the proposal has is not
+in the list, and the proposal is not searched for faults of its own: run
+`explore.mjs` on it for that.
+
 ## What the check reports
 
 | It says | Means |

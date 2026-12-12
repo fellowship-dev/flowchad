@@ -1,0 +1,95 @@
+diff --git a/src/client/features/projects/CreateProjectModal.tsx b/src/client/features/projects/CreateProjectModal.tsx
+index d88d3d4..29778cc 100644
+--- a/src/client/features/projects/CreateProjectModal.tsx
++++ b/src/client/features/projects/CreateProjectModal.tsx
+@@ -163,7 +163,9 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
+               </FieldDescription>
+             </div>
+ 
+-            <DialogFooter>
++            {/* A press must not blur a refused field: its message would go and
++                the button would move away before the click. */}
++            <DialogFooter onMouseDown={(event) => event.preventDefault()}>
+               <Button
+                 type="button"
+                 variant="ghost"
+diff --git a/src/routes/_app/projects.tsx b/src/routes/_app/projects.tsx
+index ee1d84f..d00c2e2 100644
+--- a/src/routes/_app/projects.tsx
++++ b/src/routes/_app/projects.tsx
+@@ -110,36 +110,49 @@ function ArchivedProjects() {
+     },
+   });
+ 
+-  if (archived.length === 0) return null;
++  // Nothing to show on the first load or when nothing is archived. After an
++  // error the section stays, also while it is tried again.
++  const hasFailed =
++    !archivedQuery.isSuccess && archivedQuery.errorUpdateCount > 0;
++  if (archived.length === 0 && !hasFailed) return null;
+ 
+   return (
+     <section className="space-y-3">
+       <SectionHeader title="Archived" />
+-      <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+-        {archived.map((project) => (
+-          <li
+-            key={project.id}
+-            className="flex items-center justify-between gap-3 p-3"
+-          >
+-            <span className="flex min-w-0 flex-col">
+-              <span className="truncate font-medium text-muted-foreground">
+-                {project.name}
+-              </span>
+-              <span className="truncate text-xs text-muted-foreground">
+-                {project.domain ?? "No domain set"}
+-              </span>
+-            </span>
+-            <Button
+-              variant="ghost"
+-              size="sm"
+-              onClick={() => restoreMutation.mutate(project.id)}
+-              disabled={restoreMutation.isPending}
+-            >
+-              Restore
+-            </Button>
+-          </li>
+-        ))}
+-      </ul>
++      <QueryState
++        query={archivedQuery}
++        errorFallback="Failed to load archived projects"
++      >
++        {() =>
++          archived.length > 0 && (
++            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
++              {archived.map((project) => (
++                <li
++                  key={project.id}
++                  className="flex items-center justify-between gap-3 p-3"
++                >
++                  <span className="flex min-w-0 flex-col">
++                    <span className="truncate font-medium text-muted-foreground">
++                      {project.name}
++                    </span>
++                    <span className="truncate text-xs text-muted-foreground">
++                      {project.domain ?? "No domain set"}
++                    </span>
++                  </span>
++                  <Button
++                    variant="ghost"
++                    size="sm"
++                    onClick={() => restoreMutation.mutate(project.id)}
++                    disabled={restoreMutation.isPending}
++                  >
++                    Restore
++                  </Button>
++                </li>
++              ))}
++            </ul>
++          )
++        }
++      </QueryState>
+     </section>
+   );
+ }

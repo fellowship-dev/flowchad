@@ -2,6 +2,12 @@ name: mockup
 
 # OpenSEO's Projects page as a mockup, built from its own components and checked
 # state by state. Nothing is sent to OpenSEO: it is cloned and left as it is.
+#
+# build -> check -> page   the full check, close to an hour
+# build -> sides           today's page beside a proposed one, a few minutes
+#
+# A commit on a branch with [sides only] in its message leaves the full check out.
+# The default branch is always checked in full.
 on:
   push:
     paths:
@@ -44,13 +50,58 @@ jobs:
       - run: node examples/openseo/build.mjs --app "$APP" --out out/real
       - name: Build it again with four faults planted
         run: node examples/openseo/build.mjs --app "$APP" --out out/planted --plants examples/openseo/planted.mjs
+      - name: Build it once more with the proposal in it
+        run: |
+          git -C "$APP" apply "$PWD/examples/openseo/proposal.patch"
+          node examples/openseo/build.mjs --app "$APP" --out out/proposed
       - uses: actions/upload-artifact@v4
         with:
           name: built
           path: out
 
+  sides:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
+      # How to get to each state, as the full check last found it. A way that no
+      # longer leads there fails here.
+      PLAN: --flows examples/openseo/flows --plan examples/openseo/proposal.mjs --report examples/openseo/found.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with: { name: built, path: built }
+      - name: Get a browser
+        run: |
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npx playwright install --with-deps --only-shell chromium
+      - name: Bring both to every state, and see what differs
+        run: node $MOCK/sides.mjs --before built/real --after built/proposed $PLAN --out out/found
+      - name: Write the page
+        if: always()
+        run: node $MOCK/page.mjs --before built/real --after built/proposed --sides out/found/sides.json $PLAN --out out/page
+      - name: Pick every state as a reader would
+        if: always()
+        run: node $MOCK/photograph-sides.mjs --page out/page --out out/pictures
+      - name: The two faults show today and are gone in the proposal, and the rest is the same
+        if: always()
+        run: node examples/openseo/proposal.mjs --sides out/found/sides.json --page out/page
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sides
+          path: out
+
   check:
     needs: build
+    if: github.ref_name == github.event.repository.default_branch || !contains(github.event.head_commit.message, '[sides only]')
     runs-on: ubuntu-latest
     timeout-minutes: 160
     strategy:
@@ -95,7 +146,7 @@ jobs:
 
   page:
     needs: check
-    if: always() && needs.build.result != 'failure'
+    if: always() && needs.build.result != 'failure' && needs.check.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

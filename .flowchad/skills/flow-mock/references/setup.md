@@ -109,6 +109,20 @@ node <flow-mock>/scripts/page.mjs --page out/mockup --flows flows --plan plan.mj
 PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/photograph.mjs --page out/mockup --out out/pictures
 ```
 
+Today's page beside a proposed one, with the same files and a second build:
+
+```bash
+P="--flows flows --plan plan.mjs --report out/check/report.json"
+PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/sides.mjs --before out/today --after out/proposed $P --out out/found
+node <flow-mock>/scripts/page.mjs --before out/today --after out/proposed --sides out/found/sides.json $P --out out/page
+PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/photograph-sides.mjs --page out/page --out out/pictures
+```
+
+The plan may be one of its own that takes over the first and gives another `title`
+and `search`. `wide` is the width in pixels at which the app shows its desktop
+layout, 800 when left out; a narrower half of the screen shows that layout made
+smaller. From the report only `paths` is read: `{ '<state>': { scenario, steps } }`.
+
 The time is the search's own: give it enough to finish, or it proves nothing.
 OpenSEO's one page takes about 45 minutes with eight pages at once.
 

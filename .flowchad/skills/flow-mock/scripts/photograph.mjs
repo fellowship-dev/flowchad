@@ -74,8 +74,10 @@ async function stillLost(page, id) {
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 const WRAP = '<!doctype html><meta name="viewport" content="width=device-width"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><iframe sandbox="allow-scripts" src="/index.html"></iframe>';
-async function serve(dir) {
+// `policy`, when given, is the content security policy of every answer.
+export async function serve(dir, policy) {
   const server = http.createServer((q, r) => {
+    if (policy) r.setHeader('content-security-policy', policy);
     const name = decodeURIComponent(new URL(q.url, 'http://x').pathname); const file = path.join(dir, path.normalize(name));
     if (name === '/') { r.setHeader('content-type', 'text/html'); r.end(WRAP); return; }
     if (!fs.existsSync(file)) { r.statusCode = 404; r.end(); return; }

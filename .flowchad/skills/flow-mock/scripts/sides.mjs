@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+// sides.mjs — two builds of one mockup, today's and a proposed one: bring both to
+// every state, and say what differs. Nobody writes down what should differ; it is
+// read off the two pages, in a real browser, at two sizes: their words, controls and
+// pictures, and whether a press on a button still lands when a field has the keyboard.
+//
+//   PLAYWRIGHT_DIR=<folder with playwright> node sides.mjs --before <built folder> --after <built folder>
+//       --plan <plan.mjs> --flows <folder> --report <report.json> --out <folder> [--workers 6]
+//
+// The report is explore.mjs's, or any file with its `paths`. Writes sides.json, for
+// page.mjs, and before/ and after/, two sides that flow-diff can read. Exit: 0 both
+// were looked at in every state, 1 one could not be brought to a state, 2 bad input.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
+import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
+import { buildId, pageData } from './page.mjs';
+import { SIZES } from './photograph.mjs';
+
+const quoted = (list) => { const cut = list.slice(0, 3).map((t) => `“${t.length > 90 ? `${t.slice(0, 89)}…` : t}”`); if (list.length > 3) cut.push(`${list.length - 3} more`); return cut.length < 2 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut.at(-1)}`; };
+const without = (a, b) => a.filter((x) => !b.includes(x));
+const sentence = (text) => text[0].toUpperCase() + text.slice(1);
+
+// One state at one size: what is not the same, each in words. A look is
+// { reached, why, screen, texts, controls, lost }; `share` is how much of the two
+// pictures differs, null when they have no common size.
+export function unlike(a, b, share) {
+  const out = []; const [more, less] = [without(b.texts, a.texts), without(a.texts, b.texts)];
+  if (more.length) out.push(`only the proposal shows ${quoted(more)}`);
+  if (less.length) out.push(`only today’s page shows ${quoted(less)}`);
+  for (const [x, y, here, there] of [[a, b, 'today', 'in the proposal'], [b, a, 'in the proposal', 'today']]) { const lost = without(x.lost, y.lost); if (lost.length) out.push(`${here} the first press on ${quoted(lost)} is lost, ${there} it works`); }
+  if (out.length) return out;
+  if (JSON.stringify(a.controls) !== JSON.stringify(b.controls)) return ['the same words, but not the same things to press'];
+  if (a.screen !== b.screen) return ['the same words, in another order or role'];
+  if (share === null) return ['the same words, in a picture of another size'];
+  return share ? [`the same words, drawn differently: ${share < 0.0005 ? 'under 0.1' : (share * 100).toFixed(1)}% of the picture`] : [];
+}
+
+// A state over every size. `looks` is { size: { before, after, share } }. A state one
+// side never came to is unknown: never the same, whatever the rest looks like.
+export function verdictOf(looks) {
+  const sizes = Object.entries(looks);
+  const missing = ['before', 'after'].map((side) => sizes.find(([, l]) => !l[side].reached)?.[1][side]);
+  if (missing.some(Boolean)) {
+    const who = missing.every(Boolean) ? 'Neither page' : missing[0] ? 'Today’s page' : 'The proposal';
+    return { verdict: 'unknown', says: `${who} could be brought to this state, so nothing is known of what differs: ${missing.find(Boolean).why}.`.replace(/^(Today’s page|The proposal) could be/, '$1 could not be') };
+  }
+  const found = new Map(); for (const [size, l] of sizes) for (const text of unlike(l.before, l.after, l.share)) found.set(text, [...(found.get(text) || []), size]);
+  if (!found.size) return { verdict: 'same', says: 'Nothing differs here.' };
+  // what only a press shows, nobody would look for
+  const still = sizes.every(([, l]) => l.share === 0) ? ' The two look the same until then.' : '';
+  return { verdict: 'differs', says: `${[...found].map(([text, on]) => `${sentence(text)}${on.length < sizes.length ? ` (on a ${on.join(', ')} only)` : ''}.`).join(' ')}${still}` };
+}
+
+// ---------- in the browser ----------
+
+// Bring one page to a state and say what is there.
+async function look(page, url, { id, path: way }) {
+  const open = async () => {
+    await page.goto('about:blank'); await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario: way.scenario, steps: way.steps, still: true }))}`, { waitUntil: 'commit' });
+    await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 20000, polling: 20 });
+    await page.evaluate(() => document.fonts.ready); await page.evaluate(() => globalThis.flowMock.settled());
+    return page.evaluate(() => ({ ...globalThis.flowMock.configuration(), trouble: globalThis.flowMock.trouble, typing: !!document.activeElement?.matches('input, textarea') }));
+  };
+  const c = await open(); const lit = Object.values(c.states).flat();
+  const why = c.trouble || c.loud[0] || (lit.includes(id) ? null : `it is in ${lit.join(', ') || 'no state that is known'}`);
+  const shot = await page.screenshot(); const lost = [];
+  // Where a field has the keyboard, a press anywhere else takes it away, and an app
+  // may change what is on screen before the press is over.
+  if (!why && c.typing) for (const { key, typed } of c.controls) {
+    if (typed) continue;
+    await open(); const b = await (await page.evaluateHandle((k) => { const el = globalThis.flowMock.control(k); el?.scrollIntoView({ block: 'nearest' }); return el; }, key)).asElement()?.boundingBox();
+    if (!b) continue;
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { delay: 50 }); await page.evaluate(() => globalThis.flowMock.settled());
+    const name = await page.evaluate(() => globalThis.flowMock.configuration().lost); if (name !== null) lost.push(name);
+    await page.mouse.move(0, 0);
+  }
+  return { reached: !why, why, screen: c.screen, texts: c.texts, controls: c.controls.map((x) => x.key), lost, shot };
+}
+
+export async function lookAtBoth({ browser, before, after, states, workers = 6, out }) {
+  const urls = { before, after }; for (const side of Object.keys(urls)) { fs.mkdirSync(path.join(out, side), { recursive: true }); urls[side] = pathToFileURL(path.resolve(urls[side], 'app.html')).href; }
+  const looks = new Map(states.map((s) => [s.id, {}])); const jobs = Object.entries(SIZES).flatMap(([size, viewport]) => states.map((s) => ({ size, viewport, s }))); let next = 0;
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < jobs.length) {
+      const { size, viewport, s } = jobs[next++]; const pair = {};
+      for (const [side, url] of Object.entries(urls)) {
+        if (!s.path) { pair[side] = { reached: false, why: 'the check never found a way to it' }; continue; }
+        const page = await (await browser.newContext({ viewport, reducedMotion: 'reduce' })).newPage();
+        try { pair[side] = await look(page, url, s); } catch (e) { pair[side] = { reached: false, why: e.message.split('\n')[0] }; }
+        await page.context().close();
+        if (pair[side].shot) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), pair[side].shot);
+      }
+      const shots = [pair.before, pair.after].map((l) => l.shot); const share = shots.every(Boolean) ? (shots[0].equals(shots[1]) ? 0 : comparePictures(...shots.map((b) => readPng(b)))?.share ?? null) : null;
+      for (const l of Object.values(pair)) delete l.shot;
+      looks.get(s.id)[size] = { ...pair, share };
+    }
+  }));
+  return Object.fromEntries(states.map((s) => [s.id, { ...verdictOf(looks.get(s.id)), looks: looks.get(s.id) }]));
+}
+
+async function main(argv) {
+  const given = (name, or) => { const i = argv.indexOf(`--${name}`); return i < 0 ? or : argv[i + 1]; };
+  const [before, after, planFile, flowDir, reportFile, out] = ['before', 'after', 'plan', 'flows', 'report', 'out'].map((n) => given(n));
+  if (!before || !after || !planFile || !flowDir || !reportFile || !out) { process.stderr.write('usage: sides.mjs --before <folder> --after <folder> --plan <plan.mjs> --flows <folder> --report <report.json> --out <folder> [--workers 6]\n'); process.exitCode = 2; return; }
+  const plan = await import(pathToFileURL(path.resolve(planFile)).href);
+  const states = pageData(readFlowFiles([flowDir]), plan, { findings: [], ...JSON.parse(fs.readFileSync(reportFile, 'utf8')) }).groups.flatMap((g) => g.states);
+  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
+  const browser = await chromium.launch(); const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out }); await browser.close();
+  const builds = { before: buildId(before), after: buildId(after) };
+  fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, states: found }, null, 1)}\n`);
+  for (const [side, name] of [['before', 'Today'], ['after', 'Proposed']]) fs.writeFileSync(path.join(out, side, 'side.json'), `${JSON.stringify({ name, states: states.map(({ id }) => ({ id, shots: Object.fromEntries(Object.keys(SIZES).map((z) => [z, `${id}-${z}.png`]).filter(([, f]) => fs.existsSync(path.join(out, side, f)))), notes: {} })) }, null, 1)}\n`);
+  for (const [id, { verdict, says }] of Object.entries(found)) process.stdout.write(`${verdict.padEnd(8)} ${id}${verdict === 'same' ? '' : `: ${says}`}\n`);
+  const count = (v) => Object.values(found).filter((x) => x.verdict === v).length;
+  process.stdout.write(`\n${states.length} states at ${Object.keys(SIZES).length} sizes: ${count('differs')} differ, ${count('same')} are the same, ${count('unknown')} not known\n`);
+  if (count('unknown')) process.exitCode = 1;
+}
+
+if (isCommand(import.meta.url)) await main(process.argv.slice(2));

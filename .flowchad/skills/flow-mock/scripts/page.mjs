@@ -5,9 +5,16 @@
 //
 //   node page.mjs --page <built folder> --flows <folder> --plan <plan.mjs> --report <report.json>
 //
-// Writes index.html beside app.html. Exit: 0 written, 2 bad input. Node built-ins only.
+// Writes index.html beside app.html. Or two builds in one page, side by side:
+//
+//   node page.mjs --before <built folder> --after <built folder> --sides <sides.json> --out <folder>
+//       --flows <folder> --plan <plan.mjs> --report <report.json>
+//
+// sides.mjs finds what differs. Writes index.html, before/ and after/.
+// Exit: 0 written, 2 bad input. Node built-ins only.
 
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
@@ -15,7 +22,7 @@ import { START, proposal, readFlowFiles } from '../../flow-walk/scripts/flowfile
 import { fillTemplate } from '../../flow-diff/scripts/compare.mjs';
 
 export class PageError extends Error {}
-const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), '../templates/mock.html');
+const template = (name) => path.join(path.dirname(fileURLToPath(import.meta.url)), '../templates', name);
 
 // A state's name in an address: some hosts pass on letters, digits and hyphens only.
 export const slug = (id) => id.replace(/[^a-z0-9]+/gi, '-');
@@ -42,18 +49,55 @@ export function pageData(flows, plan, report) {
   };
 }
 
+// What was found of two builds is true of those two only: their files, as one word.
+export function buildId(dir) {
+  const hash = createHash('sha1');
+  for (const f of fs.readdirSync(dir, { recursive: true }).map(String).sort()) { const file = path.join(dir, f); if (f !== 'index.html' && fs.statSync(file).isFile()) hash.update(`${f.split(path.sep).join('/')}\0`).update(fs.readFileSync(file)); }
+  return hash.digest('hex');
+}
+
+// The same list of states, with what was found of the two builds in each.
+export function sidesData(flows, plan, report, found) {
+  const data = pageData(flows, plan, { paths: report.paths, findings: [] });
+  for (const g of data.groups) g.states = g.states.map(({ id, hash, name, path: way }) => {
+    if (!found[id]) throw new PageError(`nothing was found of ${id}: run sides.mjs on these flow files`);
+    return { id, hash, name, path: way, verdict: found[id].verdict, says: found[id].says };
+  });
+  const all = data.groups.flatMap((g) => g.states); const count = (v) => all.filter((s) => s.verdict === v).length; const [differ, unknown] = [count('differs'), count('unknown')];
+  return { ...data, wide: plan.wide || 800, sum: `${differ} of ${all.length} states ${differ === 1 ? 'differs' : 'differ'}${unknown ? `, ${unknown} could not be reached on both sides` : ''}.` };
+}
+
+const checked = (dir) => {
+  if (!fs.existsSync(path.join(dir, 'app.html'))) throw new PageError(`${dir} has no app.html: build the mockup first`);
+  if (!fs.existsSync(path.join(dir, 'NOTICES.txt'))) throw new PageError(`${dir} has no NOTICES.txt: the licences of what it holds go with it`);
+};
+const write = (file, name, plan, data) => fs.writeFileSync(file, fillTemplate(template(name), data.title, data).replace('name="claude:search" content=""', () => `name="claude:search" content="${plan.search.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`));
+
 async function main(argv) {
   const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
-  const [dir, flowDir, planFile, reportFile] = ['page', 'flows', 'plan', 'report'].map(given);
-  if (!dir || !flowDir || !planFile || !reportFile) throw new PageError('usage: page.mjs --page <folder> --flows <folder> --plan <plan.mjs> --report <report.json>');
-  if (!fs.existsSync(path.join(dir, 'app.html'))) throw new PageError(`${dir} has no app.html: build the mockup first`);
+  const [dir, before, after, sidesFile, out, flowDir, planFile, reportFile] = ['page', 'before', 'after', 'sides', 'out', 'flows', 'plan', 'report'].map(given);
+  const two = before && after && sidesFile && out;
+  if (!(dir ? !before && !after : two) || !flowDir || !planFile || !reportFile) throw new PageError('usage: page.mjs (--page <folder> | --before <folder> --after <folder> --sides <sides.json> --out <folder>) --flows <folder> --plan <plan.mjs> --report <report.json>');
+  for (const d of dir ? [dir] : [before, after]) checked(d);
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
-  if (!fs.existsSync(path.join(dir, 'NOTICES.txt'))) throw new PageError(`${dir} has no NOTICES.txt: the licences of what it holds go with it`);
   if (!plan.search || plan.search.length > 600) throw new PageError('the plan needs `search`: what the page is, in two to four sentences and under 600 characters');
-  const data = pageData(readFlowFiles([flowDir]), plan, JSON.parse(fs.readFileSync(reportFile, 'utf8')));
-  fs.writeFileSync(path.join(dir, 'index.html'), fillTemplate(TEMPLATE, data.title, data).replace('name="claude:search" content=""', () => `name="claude:search" content="${plan.search.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`));
-  const all = data.groups.flatMap((g) => g.states);
-  process.stdout.write(`${path.join(dir, 'index.html')}: ${all.length} states, ${all.filter((s) => s.path).length} to go to\n`);
+  const flows = readFlowFiles([flowDir]); const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
+  if (dir) {
+    const data = pageData(flows, plan, report);
+    write(path.join(dir, 'index.html'), 'mock.html', plan, data);
+    const all = data.groups.flatMap((g) => g.states);
+    process.stdout.write(`${path.join(dir, 'index.html')}: ${all.length} states, ${all.filter((s) => s.path).length} to go to\n`);
+    return;
+  }
+  const found = JSON.parse(fs.readFileSync(sidesFile, 'utf8')); const data = sidesData(flows, plan, report, found.states); const notices = [];
+  for (const [side, from] of Object.entries({ before, after })) {
+    if (found.builds[side] !== buildId(from)) throw new PageError(`${sidesFile} was made from another build than ${from}: run sides.mjs again`);
+    const to = path.join(out, side); if (path.resolve(from) !== path.resolve(to)) { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); }
+    fs.rmSync(path.join(to, 'index.html'), { force: true }); notices.push(fs.readFileSync(path.join(to, 'NOTICES.txt'), 'utf8'));
+  }
+  data.notices = notices[0] === notices[1] ? [['Licences', 'before/NOTICES.txt']] : [['Licences of today’s page', 'before/NOTICES.txt'], ['Licences of the proposal', 'after/NOTICES.txt']];
+  write(path.join(out, 'index.html'), 'sides.html', plan, data);
+  process.stdout.write(`${path.join(out, 'index.html')}: ${data.sum}\n`);
 }
 
 if (isCommand(import.meta.url)) {

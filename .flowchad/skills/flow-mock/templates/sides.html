@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<meta name="claude:search" content="">
+<style>
+:root { --page: #e7e5dc; --card: #fbfaf6; --ink: #23211b; --soft: #625e50; --line: #cdc9ba; --on-ink: #fbfaf6; --bad: #9a3412; --bad-soft: #fbe4d5; --mark: #0b5c50; --mark-soft: #cfe9e1; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #15140f; --card: #211f18; --ink: #edeadd; --soft: #aaa592; --line: #3d3a2e; --on-ink: #211f18; --bad: #fdba8c; --bad-soft: #43230f; --mark: #8fe0cd; --mark-soft: #143f37; color-scheme: dark; } }
+:root[data-theme="dark"] { --page: #15140f; --card: #211f18; --ink: #edeadd; --soft: #aaa592; --line: #3d3a2e; --on-ink: #211f18; --bad: #fdba8c; --bad-soft: #43230f; --mark: #8fe0cd; --mark-soft: #143f37; color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--page); color: var(--ink); font: 16px/1.4 system-ui, sans-serif; }
+button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.chip { flex: none; padding: 1px 9px; border-radius: 99px; background: var(--page); color: var(--soft); font-size: 13px; font-weight: 400; white-space: nowrap; }
+.chip.differs { background: var(--mark-soft); color: var(--mark); }
+.chip.unknown { background: var(--bad-soft); color: var(--bad); }
+
+aside { position: fixed; inset: 0 auto 0 0; z-index: 5; width: 340px; max-width: 100%; display: flex; flex-direction: column; background: var(--card); border-right: 1px solid var(--line); visibility: hidden; }
+body.open aside, body.listed aside { visibility: visible; }
+body.open::before { content: ""; position: fixed; inset: 0; z-index: 4; background: #0006; }
+body.listed { grid-template-columns: 300px minmax(0, 1fr); }
+body.listed aside { position: static; width: auto; }
+body.listed #close, body.listed #now { display: none; }
+aside header { display: flex; align-items: start; gap: 8px; padding: 14px 16px 10px; }
+aside header div { flex: 1; }
+h1 { margin: 0; font-size: 18px; line-height: 1.2; text-wrap: balance; }
+h1 + p { margin: 4px 0 0; color: var(--soft); font-size: 14px; }
+#list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 16px; }
+#list h2 { margin: 12px 8px 4px; font-size: 14px; font-weight: 600; color: var(--soft); }
+.state { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; background: none; text-align: left; line-height: 1.25; }
+.state span:first-child { flex: 1; }
+#source { margin: 20px 8px 0; color: var(--soft); font-size: 13px; }
+#source a { color: inherit; }
+
+main { display: flex; flex-direction: column; min-height: 0; }
+#top { display: flex; align-items: start; gap: 8px 16px; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+#what { flex: 1; min-height: 66px; }
+#what div { display: flex; align-items: center; gap: 10px; }
+#what b { font-size: 19px; line-height: 1.2; }
+#what p { margin: 4px 0 0; max-width: 95ch; font-size: 15px; line-height: 1.35; }
+.tools { display: flex; gap: 8px; }
+.tools button { white-space: nowrap; }
+#sides { flex: 1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; padding: 0 12px; }
+section { grid-row: 1 / 4; display: grid; grid-template-rows: subgrid; background: var(--page); }
+section h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0; padding: 8px 2px; font-size: 17px; }
+section h2 span { color: var(--soft); font-size: 14px; font-weight: 400; }
+.frame { position: relative; overflow: hidden; background: #fff; border: 1px solid var(--line); border-bottom: 0; }
+body.phone .frame { background: none; border: 0; }
+iframe { position: absolute; top: 0; left: 0; display: block; border: 0; background: #fff; transform-origin: 0 0; }
+.say { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; background: var(--card); border: 1px solid var(--line); font-size: 15px; }
+.say p { flex: 1 1 150px; margin: 0; }
+.say.bad { background: var(--bad-soft); color: var(--bad); }
+#switch { display: none; }
+@media (max-width: 1000px) { #top { flex-wrap: wrap; } #what { flex-basis: 100%; min-height: 0; } }
+@media (max-width: 680px) {
+  #top { padding: 6px 12px 8px; }
+  .tools { width: 100%; }
+  #what { min-height: 60px; }
+  #what b { font-size: 17px; }
+  #what p { font-size: 14px; }
+  .tools button { flex: 1; min-height: 44px; padding: 0 8px; font-size: 15px; }
+  [data-view] { display: none; }
+  aside { width: 100%; border: 0; }
+  #sides { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  section { grid-column: 1; z-index: 0; }
+  section.on { z-index: 1; }
+  section h2 { display: none; }
+  .frame { border: 0; }
+  .say { border-width: 1px 0 0; }
+  #switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); }
+  #switch button { min-height: 56px; font-size: 18px; font-weight: 600; line-height: 1.15; }
+  #switch span { display: block; font-size: 13px; font-weight: 400; }
+}
+</style>
+</head>
+<body>
+<aside id="panel" aria-label="States">
+  <header><div><h1></h1><p></p></div><button type="button" id="close">Close</button></header>
+  <div id="list"></div>
+</aside>
+<main>
+  <div id="top">
+    <div id="what" aria-live="polite"><div><b></b><span class="chip"></span></div><p></p></div>
+    <div class="tools"><button type="button" id="now" aria-haspopup="dialog">States</button><button type="button" id="next">Next difference</button><button type="button" id="again">Start over</button><button type="button" data-view="desktop">Desktop</button><button type="button" data-view="phone">Phone</button></div>
+  </div>
+  <div id="sides"></div>
+  <div id="switch" role="group" aria-label="Which of the two"></div>
+</main>
+<script>
+const DATA = /*DATA*/null;
+const $ = (q) => document.querySelector(q);
+const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text) x.textContent = text; return x; };
+const SIDES = { before: "Today", after: "Proposed" };
+const WORDS = { same: "Same", differs: "Differs", unknown: "Not reached" };
+const states = new Map(DATA.groups.flatMap((g) => g.states.map((s) => [s.id, s])));
+const ids = [...states.keys()]; const odd = ids.filter((id) => states.get(id).verdict !== "same");
+const narrow = matchMedia("(max-width: 680px)"); const roomy = matchMedia("(min-width: 1100px)");
+let picked = null; let view = innerWidth >= 1200 ? "desktop" : "phone";
+
+// ---------- the two sides ----------
+
+const sides = Object.fromEntries(Object.entries(SIDES).map(([key, name]) => {
+  const box = el("section"); box.dataset.side = key; box.setAttribute("aria-label", name);
+  const head = el("h2", "", name); const at = el("span"); head.append(at);
+  const frame = el("div", "frame"); const says = el("div", "says"); box.append(head, frame, says); $("#sides").append(box);
+  const tab = el("button", "", name); tab.type = "button"; tab.dataset.show = key; const small = el("span"); tab.append(small); tab.onclick = () => show(key); $("#switch").append(tab);
+  return [key, { key, name, box, at, small, frame, says, tab, app: null, part: null, busy: true }];
+}));
+const both = Object.values(sides); let shown = "after";
+
+// On a phone the other side lies under the one in sight and keeps running, so
+// that going from one to the other never loses the state. Nobody can tab into it.
+function show(key) {
+  shown = key;
+  for (const s of both) { const on = s.key === key; s.box.classList.toggle("on", on); s.box.inert = narrow.matches && !on; s.tab.setAttribute("aria-pressed", String(on)); }
+}
+
+// Both apps get the same size. A screen too small for the app's own desktop gets
+// it made smaller, never another layout than the view says.
+function fit() {
+  const phone = narrow.matches || view === "phone";
+  document.body.classList.toggle("phone", phone); document.body.classList.toggle("listed", roomy.matches && phone);
+  for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+  for (const s of both) {
+    if (!s.app) continue;
+    const w = s.frame.clientWidth; const h = s.frame.clientHeight;
+    const width = narrow.matches ? Math.max(360, w) : phone ? Math.max(360, Math.min(390, w)) : Math.max(DATA.wide, w);
+    const scale = Math.min(1, w / width);
+    Object.assign(s.app.style, { width: `${width}px`, height: `${Math.ceil(h / scale)}px`, transform: scale < 1 ? `scale(${scale})` : "none", left: `${Math.max(0, (w - width * scale) / 2)}px` });
+  }
+  show(shown);
+}
+
+// New frames each time: both apps start afresh, told by their names where to go.
+function go(id) {
+  picked = id; const s = states.get(id);
+  $("#what b").textContent = s.name; $("#what .chip").textContent = WORDS[s.verdict]; $("#what .chip").className = `chip ${s.verdict}`; $("#what p").textContent = s.says;
+  for (const b of document.querySelectorAll(".state")) b.setAttribute("aria-pressed", String(b.dataset.state === id));
+  for (const side of both) {
+    const app = el("iframe"); app.title = `${DATA.title}: ${side.name}`; app.name = JSON.stringify(s.path ? { scenario: s.path.scenario, steps: s.path.steps } : {}); app.src = `${side.key}/app.html`;
+    side.app = app; side.part = null; side.busy = true; side.frame.replaceChildren(app); side.says.replaceChildren(); where(side, ""); side.box.dataset.states = "";
+  }
+  document.body.dataset.busy = "yes"; fit();
+}
+const where = (side, text) => { side.at.textContent = text; side.small.textContent = text; };
+
+// What a side says of itself while a person works it.
+function say(side, m) {
+  const out = []; const tell = (message) => side.app.contentWindow.postMessage(message, "*");
+  const bar = (cls, text, ...buttons) => { const d = el("div", cls); d.append(el("p", "", text)); for (const [label, message] of buttons) { const b = el("button", "", label); b.type = "button"; b.onclick = () => tell(message); d.append(b); } out.push(d); };
+  for (const text of m.loud.slice(0, 1)) bar("say bad", `The mockup has a gap. ${text}`);
+  if (m.trouble) bar("say bad", `This state could not be reached. ${m.trouble}`);
+  if (!m.on) bar("say", DATA.left, ["Back to the page", { flowMock: "back" }]);
+  else for (const call of m.waiting.slice(0, 2)) bar("say", `Waiting for the server to ${DATA.calls[call] || call}`, ["Answer", { flowMock: "answer", call }], ["Fail", { flowMock: "fail", call }]);
+  side.says.replaceChildren(...out);
+}
+
+addEventListener("message", (e) => {
+  const side = both.find((s) => s.app && e.source === s.app.contentWindow); const m = e.data;
+  if (!side || m?.flowMock !== "now") return;
+  side.busy = m.busy; document.body.dataset.busy = both.some((s) => s.busy) ? "yes" : "no";
+  if (m.busy) return; // on its way there
+  const lit = Object.values(m.states).flat(); side.box.dataset.states = lit.join(" ");
+  // the part of the page the picked state is of: where it is now, once it moved on
+  side.part ??= Object.keys(m.states).find((r) => m.states[r].includes(picked)) ?? null;
+  const at = side.part && m.states[side.part][0];
+  where(side, lit.includes(picked) || (!m.on && !side.part) ? "" : side.part ? `now: ${states.get(at)?.name || "another page"}` : "did not come to this state");
+  say(side, m);
+});
+
+// ---------- the list ----------
+
+$("h1").textContent = DATA.title;
+$("h1 + p").textContent = DATA.sum;
+for (const g of DATA.groups) {
+  $("#list").append(el("h2", "", g.name));
+  for (const s of g.states) {
+    const b = el("button", "state"); b.type = "button"; b.dataset.state = s.id; b.append(el("span", "", s.name));
+    if (s.verdict !== "same") b.append(el("span", `chip ${s.verdict}`, WORDS[s.verdict]));
+    b.onclick = () => { go(s.id); open(false); }; $("#list").append(b);
+  }
+}
+const source = el("p", "", `${DATA.source} `); source.id = "source";
+DATA.notices.forEach(([text, href]) => { const a = el("a", "", text); a.href = href; source.append(a, " "); }); $("#list").append(source);
+
+const open = (yes) => { const was = document.body.classList.contains("open"); document.body.classList.toggle("open", yes); if (yes) { $("#close").focus({ preventScroll: true }); $(`.state[data-state="${picked}"]`)?.scrollIntoView({ block: "center" }); } else if (was) $("#now").focus(); };
+$("#now").onclick = () => open(true);
+$("#close").onclick = () => open(false);
+addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
+addEventListener("pointerdown", (e) => { if (document.body.classList.contains("open") && !$("#panel").contains(e.target)) open(false); });
+$("#next").disabled = !odd.length;
+$("#next").onclick = () => { const at = ids.indexOf(picked); go(odd.find((id) => ids.indexOf(id) > at) || odd[0]); };
+$("#again").onclick = () => go(picked);
+for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => { view = b.dataset.view; fit(); };
+
+// #archived-failed opens on that state, also when it is written there later
+const asked = () => ids.find((id) => states.get(id).hash === location.hash.slice(1));
+addEventListener("hashchange", () => { if (asked()) go(asked()); });
+const sized = new ResizeObserver(fit); for (const s of both) sized.observe(s.frame);
+narrow.onchange = roomy.onchange = fit;
+go(asked() || odd[0] || ids[0]);
+</script>
+</body>
+</html>

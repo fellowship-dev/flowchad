@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+// proposal.mjs — a small change to OpenSEO's Projects page for two faults the check
+// found (proposal.patch), and the proof that it mends them and nothing else. The
+// page with the change is shown beside the page as it is today.
+//
+//   git -C <checkout> apply proposal.patch, then build.mjs again into another folder
+//   sides.mjs and page.mjs --plan proposal.mjs …
+//   PLAYWRIGHT_DIR=… node proposal.mjs --sides <sides.json> --page <folder>
+//
+// The last one exits 0 when the two faults are there today and gone in the proposal,
+// under a real mouse and finger, and when every other state is the same.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { isCommand } from '../../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
+import { SIZES, serve } from '../../.flowchad/skills/flow-mock/scripts/photograph.mjs';
+import { app, openClosed, pick, side } from '../../.flowchad/skills/flow-mock/scripts/photograph-sides.mjs';
+
+export * from './plan.mjs';
+export const title = "OpenSEO's Projects page, today and proposed";
+export const search = "OpenSEO's Projects page twice, side by side: as it works today and with a proposed fix for two faults, both made from its own components around a made-up server. Pick any of its 24 states and both sides go to it; click in either. On a phone, switch between Today and Proposed. The list marks the states that differ. It is not OpenSEO's own site.";
+
+const DIFFER = ['archived.failed', 'archived.outdated', 'create.name_refused'];
+
+async function main(argv) {
+  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
+  if (!given('sides') || !given('page')) { process.stderr.write('usage: proposal.mjs --sides <sides.json> --page <folder>\n'); process.exitCode = 2; return; }
+  let wrong = 0; const say = (ok, text) => { if (!ok) wrong++; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'} ${text}\n`); };
+  const { states } = JSON.parse(fs.readFileSync(given('sides'), 'utf8')); const of = (v) => Object.keys(states).filter((id) => states[id].verdict === v).sort();
+  say(!of('unknown').length, `both pages were brought to every state: ${of('unknown').join(', ') || `all ${Object.keys(states).length}`}`);
+  say(JSON.stringify(of('differs')) === JSON.stringify(DIFFER), `what differs is what was meant to: ${of('differs').join(', ') || 'nothing'}`);
+
+  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
+  const browser = await chromium.launch(); const { url, close } = await serve(path.resolve(given('page')));
+  for (const [size, viewport] of Object.entries(SIZES)) {
+    const { page, host, narrow } = await openClosed(browser, url, viewport);
+    const show = async (key) => { if (narrow) await host.locator(`[data-show=${key}]`).tap(); }; const use = (el) => (narrow ? el.tap() : el.click({ delay: 50 }));
+    const comes = (key, id) => host.waitForFunction(([k, i]) => document.querySelector(`[data-side=${k}]`).dataset.states.split(' ').includes(i), [key, id], { timeout: 8000 }).then(() => true, () => false);
+    const alert = (key) => app(host, key).locator('section [data-slot=alert]');
+
+    await pick(host, 'archived.failed');
+    say(await alert('before').count() === 0, `${size}: today, archived projects that did not load are not mentioned`);
+    say((await alert('after').innerText().catch(() => '')).includes('Something went wrong'), `${size}: the proposal says that they did not load`);
+    await show('after'); await use(alert('after').getByRole('button', { name: 'Try again' }));
+    say(await comes('after', 'archived.shown'), `${size}: Try again brings them`);
+    say((await side(host, 'before').getAttribute('data-states')).includes('archived.failed'), `${size}: what is done on one side stays on that side`);
+
+    for (const button of ['Cancel', 'Create project']) {
+      await pick(host, 'create.name_refused'); const gone = {};
+      for (const [key, after] of [['before', 'create.open'], ['after', button === 'Cancel' ? 'create.closed' : 'create.saving']]) { await show(key); await use(app(host, key).getByRole('button', { name: button, exact: true })); gone[key] = await comes(key, after); }
+      // a finger's tap ends before the page has moved, so there today's fault may not show
+      if (!narrow) say(gone.before, `${size}: today, the first press on ${button} only takes the message away`);
+      say(gone.after, `${size}: in the proposal, the first press on ${button} does its work`);
+    }
+    await page.context().close();
+  }
+  close(); await browser.close(); if (wrong) process.exitCode = 1;
+}
+
+if (isCommand(import.meta.url)) await main(process.argv.slice(2));

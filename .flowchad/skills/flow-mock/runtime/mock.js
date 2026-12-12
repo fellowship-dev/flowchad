@@ -325,6 +325,7 @@ export function installMock(config) {
     made: () => calls,
     forget: (ids) => { for (const id of ids) { const i = pending.findIndex((c) => c.id === id); if (i >= 0) { pending.splice(i, 1); changed(); } } },
     ready: false,
+    get trouble() { return trouble; }, // why a visit did not get where it was sent
     // Called once the app is on its way: walks to the state that was asked for.
     async start() {
       if (asked.still) {
