@@ -33,6 +33,18 @@ export function noticeOf(dir, texts = {}) {
   return { name, version, kind, text, author: typeof author === 'string' ? author : author?.name };
 }
 
+// The packages a style sheet pulls in with @import or @plugin, and theirs.
+export function styledBy(file, found = new Set()) {
+  if (!fs.existsSync(file)) return found;
+  for (const [, name] of fs.readFileSync(file, 'utf8').matchAll(/@(?:import|plugin)\s+["']((?:@[^/"']+\/)?[^."'/@:][^/"':]*)(?:\/[^"':]*)?["']/g)) {
+    let dir = path.dirname(file); while (dir !== path.dirname(dir) && !fs.existsSync(path.join(dir, 'node_modules', name))) dir = path.dirname(dir);
+    if (!fs.existsSync(path.join(dir, 'node_modules', name))) throw new NoticeError(`${file} pulls in ${name}, which is not there`);
+    const at = fs.realpathSync(path.join(dir, 'node_modules', name)); if (found.has(at)) continue; found.add(at);
+    const { style, exports: e } = JSON.parse(fs.readFileSync(path.join(at, 'package.json'), 'utf8')); const main = e?.['.']?.style ?? style; if (main) styledBy(path.join(at, main), found);
+  }
+  return found;
+}
+
 export function notices({ root, app, texts = {}, files = {} }) {
   return {
     name: 'flow-mock-notices',
@@ -49,7 +61,7 @@ export function notices({ root, app, texts = {}, files = {} }) {
           if (dir) dirs.add(dir); else if (tool === 'vite' || tool === 'rolldown') dirs.add(fs.realpathSync(tool === 'vite' ? path.join(own, 'vite') : path.join(fs.realpathSync(path.join(own, 'vite')), '../rolldown')));
         }
         // styles that were pulled in by another style are no module of their own
-        for (const f of this.getWatchFiles()) if (/\.css$/.test(f) && packageOf(f)) dirs.add(packageOf(f));
+        for (const id of this.getModuleIds()) if (/\.css(\?|$)/.test(id) && !id.startsWith('\0')) for (const d of styledBy(id.split('?')[0])) dirs.add(d);
         const gone = []; const fonts = [];
         for (const f of all.filter((x) => x.type === 'asset')) {
           const name = path.posix.basename(f.fileName);
