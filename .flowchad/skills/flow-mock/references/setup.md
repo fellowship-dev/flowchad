@@ -38,7 +38,7 @@ export const regions = { list: { 'list.shown': (see) => see.on() && see.sees('ma
 Each rule stands alone: exactly one of a region must be true at any moment, and
 the check says so when none or two are. Prefer what is on screen. `see` has
 `on()`, `sees(selector, text)`, `all(selector)`, `notices()` and, for what the
-screen does not say, `outcome(call)`, `waiting(call)` and `lastWrite()`. A state
+screen does not say, `outcome(call)`, `waiting(call)`, `tried(form)` and `lastWrite()`. A state
 that needs one of those is worth a look: a person cannot tell it either.
 
 ## entry.js
@@ -48,28 +48,47 @@ network are in place before the app's code runs. Start the app in memory (no
 address bar), then call `mock.start()`. When the app retries failed calls with a
 wait, skip the wait while `mock.hurry()` is true; keep the number of tries.
 
+### What no screen shows
+
+Two moments can look the same and go on differently: a write still waits for a list
+to load again in one, and not in the other. Give `installMock` a `hidden: () => …`
+that says what the app has going on, or the check takes the two for one. For an app
+on React Query, `runtime/react-query.js` does it:
+
+```js
+const read = unseen(queryClient, mock); // and hidden: () => read()
+```
+
 ## build.mjs
 
 `boundary({ root, entry, serverFunctions, routes, edits })` is a Vite plugin.
 `edits` are single replacements in the app's own files: use as few as possible.
 Build one classic script with relative addresses, so that the page works from a
 folder and in a sandboxed frame that has no origin. The result needs `app.html`.
+`notices({ root, app, texts })` from `scripts/notices.mjs` goes last: it writes
+`NOTICES.txt` and stops the build when a package brings no licence text. Copy a
+missing text from the place the package is made and pass it in `texts`.
 
 ## plan.mjs
 
 | Name | Holds |
 |---|---|
 | `title`, `intro`, `left` | The page's heading, one line under it, and what it says when the app went elsewhere |
+| `source` | One line: whose parts these are, and that this is not their site |
+| `search` | What the page is and what one does in it, under 600 characters, for whoever searches for it |
 | `calls` | What each call asks for, in words |
 | `order` | The flow files' names, in the order of the list |
 | `fills` | Texts to try: `{ name, values: { 'textbox:Name': 'x' } }` |
-| `explorations` | `{ name, scenario, start, skip, whatIf }` each; `skip` leaves controls out, `whatIf` marks answers the real server never gives |
+| `explorations` | `{ name, scenario, start, skip, whatIf, comeBack }` each; `skip` leaves controls out, `comeBack: false` leaves out going to another tab and back, `whatIf` marks answers the real server never gives |
 | `bounds` | Every limit, in words; the report repeats them |
 | `problems` | Optional words for a fault beside its state: `{ 'list.failed no way on': '…' }` |
 
 Two parts that change on their own multiply: ten moments of a dialog over twenty
 of the page are two hundred to try. Put a detail, such as a long picker, in an
 exploration of its own that starts from a quiet page, and say so in `bounds`.
+
+Besides the controls, the server and time, the check goes to another tab and back at
+every moment: many apps load again then, and a person does it without thinking.
 
 ## Running it
 
@@ -80,5 +99,6 @@ node <flow-mock>/scripts/page.mjs --page out/mockup --flows flows --plan plan.mj
 PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/photograph.mjs --page out/mockup --out out/pictures
 ```
 
-`out/mockup/index.html` opens from disk. `out/pictures` is a side for
+`out/mockup/index.html` opens from disk, and `index.html#archived-failed` on the state
+`archived.failed`: dots and underscores become hyphens. `out/pictures` is a side for
 `/flow-diff --builds`.

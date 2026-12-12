@@ -3,7 +3,7 @@
 // hold what was found against its flow files.
 //
 //   PLAYWRIGHT_DIR=<folder with playwright> node explore.mjs --page <built folder>
-//       --plan <plan.mjs> --flows <folder> --out <folder> [--workers 4] [--minutes 30]
+//       --plan <plan.mjs> --flows <folder> --out <folder> [--workers 8] [--minutes 30]
 //
 // The plan (references/plan.md) names the starting points, the texts to type and
 // what is left out. Writes report.json and report.md. Exit: 0 the drawing and
@@ -79,7 +79,7 @@ export async function check({ pages, url, drive = driver(pages, url), workers = 
   const { open, step, visit, restless, opened, old } = drive;
   let graph; const runs = [];
   for (const x of plan.explorations) {
-    const r = await explore({ open, step, old, scenario: x.scenario, start: x.start, options: { fills: x.fills || plan.fills, skip: x.skip }, workers, until, graph, log });
+    const r = await explore({ open, step, old, scenario: x.scenario, start: x.start, options: { fills: x.fills || plan.fills, skip: x.skip, comeBack: x.comeBack }, workers, until, graph, log });
     graph = r.graph; runs.push({ name: x.name, scenario: x.scenario, whatIf: !!x.whatIf, skip: x.skip || [], configurations: r.configurations, tried: r.tried, repeated: r.repeated, exhausted: r.exhausted, cut: r.cut });
   }
   const whatIf = new Set(plan.explorations.filter((x) => x.whatIf).map((x) => x.scenario));
@@ -158,14 +158,14 @@ export function inWords(r, calls) {
 async function main(argv) {
   const given = (name, or) => { const i = argv.indexOf(`--${name}`); if (i >= 0 && argv[i + 1] === undefined) throw new CheckError(`--${name} needs a value`); return i < 0 ? or : argv[i + 1]; };
   const [dir, planFile, flowDir, out] = ['page', 'plan', 'flows', 'out'].map((n) => given(n));
-  if (!dir || !planFile || !flowDir || !out) throw new CheckError('usage: explore.mjs --page <folder> --plan <plan.mjs> --flows <folder> --out <folder> [--workers 4] [--minutes 30]');
+  if (!dir || !planFile || !flowDir || !out) throw new CheckError('usage: explore.mjs --page <folder> --plan <plan.mjs> --flows <folder> --out <folder> [--workers 8] [--minutes 30]');
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
   const flows = readFlowFiles([flowDir]);
   const wrong = scoreFlows(flows).flatMap((f) => f.problems.map((p) => `${f.id}: ${p.text}`));
   if (wrong.length) throw new CheckError(`the flow files disagree with themselves:\n  ${wrong.join('\n  ')}`);
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
   const browser = await chromium.launch();
-  const pages = await Promise.all(Array.from({ length: Number(given('workers', 4)) }, async () => {
+  const pages = await Promise.all(Array.from({ length: Number(given('workers', 8)) }, async () => {
     const page = await (await browser.newContext({ viewport: plan.viewport || { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
     page.broken = []; page.on('pageerror', (e) => page.broken.push(e.message.split('\n')[0]));
     return page;

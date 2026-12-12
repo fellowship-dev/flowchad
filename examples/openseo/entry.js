@@ -14,7 +14,7 @@ router.update({ history });
 followPath(() => history.location.pathname);
 
 // Restore and Create wait for the lists to load again, which no screen shows.
-followQueries(unseen(queryClient, mock.lastWrite));
+followQueries(unseen(queryClient, mock));
 
 // React Query waits 1, 2 and 4 seconds between its tries. The tries stay; when
 // the page is being walked somewhere, the waits are skipped.

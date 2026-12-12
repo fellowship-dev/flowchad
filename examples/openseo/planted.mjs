@@ -16,10 +16,13 @@ import { fileURLToPath } from 'node:url';
 import { isCommand } from '../../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
 import { edit } from '../../.flowchad/skills/flow-mock/scripts/boundary.mjs';
 import { finished } from '../../.flowchad/skills/flow-mock/scripts/explore.mjs';
-import { explorations as real } from './plan.mjs';
+import { bounds as real_, explorations as real } from './plan.mjs';
 
-export { title, viewport, calls, fills, bounds } from './plan.mjs';
-export const explorations = real.slice(0, 3);
+export { title, viewport, calls, fills } from './plan.mjs';
+// Coming back from another tab is left to the real page: the planted dead end takes
+// half the page away while it is at work, and the two together are too many to try.
+export const explorations = real.slice(0, 3).map((x) => ({ ...x, comeBack: false }));
+export const bounds = [...real_.filter((b) => !b.startsWith('Going to another tab')), 'Not tried here: going to another tab and coming back.'];
 
 const PAGE = 'src/routes/_app/projects.tsx';
 const DIALOG = 'src/client/features/projects/CreateProjectModal.tsx';

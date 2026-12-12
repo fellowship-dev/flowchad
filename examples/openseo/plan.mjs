@@ -58,5 +58,6 @@ export const bounds = [
   'A call fails in one way only, as an internal error. The messages for other failures, such as being signed out or out of credits, were not seen.',
   'Nothing was typed into the search in the country list, and a name once typed was never taken out again.',
   'Going to another tab and coming back was tried at every moment, on a page open for less than five minutes. After five, OpenSEO loads the lists again on coming back even when all is well.',
+  'When the page asks for a list again before the last answer came, the answer to the first request is left out: React Query ignores it.',
   'Not tried: the keyboard other than Escape, a lost connection, two people at once.',
 ];

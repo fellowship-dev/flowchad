@@ -235,9 +235,8 @@ export function installMock(config) {
     const lost = pressed?.name ?? null; pressed = null;
     const { screen, texts } = snapshot();
     const waiting = pending.map((c) => c.name).sort(); const time = slow.size > 0;
-    // In the order they were made: what the app waits for with one call may differ
-    // from what it waits for with a later one, with nothing on screen to show it.
-    const asking = pending.map((c) => JSON.stringify([c.name, c.data]));
+    // Who waits for which of them is for `hidden` to say, not for their order.
+    const asking = pending.map((c) => JSON.stringify([c.name, c.data])).sort();
     // Where the keyboard is decides what Escape does, as soon as something is open.
     const open = see.sees('[role=dialog], [role=alertdialog], [role=listbox], [role=menu]'); const at = document.activeElement;
     const focus = open && at && at !== document.body ? `${at.getAttribute('role') || ROLES[at.tagName] || at.tagName}:${at.matches(CONTROLS) ? nameOf(at) : ''}` : null;
@@ -322,6 +321,9 @@ export function installMock(config) {
   const mock = {
     call, config, loud, hurry: () => asked.still || busy || failing.size > 0,
     configuration, controls, control, settled, perform, states, lastWrite: () => lastWrite,
+    // for runtime/react-query.js: how many calls were made, and letting go of some
+    made: () => calls,
+    forget: (ids) => { for (const id of ids) { const i = pending.findIndex((c) => c.id === id); if (i >= 0) { pending.splice(i, 1); changed(); } } },
     ready: false,
     // Called once the app is on its way: walks to the state that was asked for.
     async start() {

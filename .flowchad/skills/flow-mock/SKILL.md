@@ -57,12 +57,15 @@ state chart is right. It is not a test of the server.
 | two states at once | Two rules of `states.js` claim the same moment |
 | wrong cause | The table names the wrong one of person and server |
 | silent failure | A call failed and no word that such a failure ever brings is on screen |
-| lost press | A press goes down on a control, the page moves it away, and no click comes of it |
-| dead end | Nothing a person, the server or time can do changes anything |
+| lost press | A press goes down on a control, the page moves it away, and no click comes of it. One finding for each state, with every control it happens to |
+| dead end | Nothing the page offers, the server or time changes anything |
 | closed loop | Several moments that lead only to each other |
-| no way on | One part of the page stays as it is until the person leaves or reloads, and the chart does not say it may (`a --> [*]`) |
+| no way on | One part of the page stays as it is until the person leaves, reloads or comes back from another tab, and the chart does not say it may (`a --> [*]`) |
 
-The first four fail the command. The others are faults of the app: they are
+The first four fail the command. So does a check that did not finish: one cut short
+by time, a step that went wrong, a step that led to two places, or a sample that
+behaved otherwise. The report then opens with NOT FINISHED or lists it, and proves
+nothing. The others are faults of the app: they are
 reported with the clicks that lead there, and shown beside the state.
 
 ## Say what was not tried
@@ -70,6 +73,11 @@ reported with the clicks that lead there, and shown beside the state.
 The report says whether the search was exhausted and within what bounds. Repeat
 both whenever you quote it. "Exhausted" means that every step the plan allows was
 tried from every configuration found, not that the page has no other fault.
+A configuration is what is on screen plus what is known to lie behind it. When two
+moments share one and go on differently, something is missing from `hidden`
+([setup.md](references/setup.md)): find it, and never call the difference noise.
 
-The output holds the app's own code: check its licence before sharing it, and use
-made-up data only.
+The output holds the app's own code and its packages'. `scripts/notices.mjs` puts
+every licence into `NOTICES.txt`, which the page links to, and stops the build when
+one is missing. Check the app's own licence before sharing, say in `source` whose
+parts these are, and use made-up data only.

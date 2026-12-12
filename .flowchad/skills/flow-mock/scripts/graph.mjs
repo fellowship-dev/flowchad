@@ -15,7 +15,7 @@ export const byPerson = (step) => PERSON.has(step.do);
 
 // What can happen next: whatever a person can use, and whatever the server or
 // time can do. `fills` are the texts tried in fields; `skip` leaves controls out.
-export function nextSteps(config, { fills = [], skip = [] } = {}) {
+export function nextSteps(config, { fills = [], skip = [], comeBack = true } = {}) {
   if (!config.on) return []; // the flow ended
   const left = config.controls.filter((c) => !skip.includes(c.key));
   const has = new Set(left.map((c) => c.key));
@@ -25,7 +25,7 @@ export function nextSteps(config, { fills = [], skip = [] } = {}) {
     ...left.filter((c) => !c.typed || c.popup || c.role === 'combobox').map((c) => ({ do: 'click', control: c.key })),
     ...fills.filter((f) => Object.keys(f.values).every((k) => has.has(k))).map((f) => ({ do: 'fill', name: f.name, values: f.values })),
     ...(config.open ? [{ do: 'escape' }, { do: 'outside' }] : []),
-    { do: 'return' },
+    ...(comeBack ? [{ do: 'return' }] : []),
   ];
 }
 

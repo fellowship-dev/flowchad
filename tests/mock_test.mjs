@@ -178,22 +178,24 @@ await test('two moments that look the same and wait for different things have tw
 // As much of React Query as decides who waits for what: a reload asked for by a
 // write replaces one that is going on, and whoever waited for that one waits on.
 function library() {
+  let made = 0; const forgotten = [];
   class Query {
     constructor(hash) { this.queryHash = hash; this.state = { status: 'success', fetchStatus: 'idle', isInvalidated: false }; }
     fetch(replace = true) {
       if (this.now && !replace) return this.now.promise;
-      const old = this.now; const now = {}; now.promise = new Promise((ok, no) => Object.assign(now, { ok, no })); this.now = now; this.state.fetchStatus = 'fetching'; old?.no('replaced');
+      made++; const old = this.now; const now = {}; now.promise = new Promise((ok, no) => Object.assign(now, { ok, no })); this.now = now; this.state.fetchStatus = 'fetching'; old?.no('replaced');
       return now.promise.catch((e) => { if (e === 'replaced') return this.now.promise; throw e; });
     }
     end(how) { const { now } = this; this.now = null; this.state.fetchStatus = 'idle'; now[how](); }
   }
   const queries = ['projects', 'archived'].map((h) => new Query(h)); const mutations = [];
-  const client = { getQueryCache: () => ({ getAll: () => queries }), getMutationCache: () => ({ getAll: () => mutations }), refetchQueries: () => Promise.all(queries.map((q) => q.fetch().catch(() => {}))) };
+  const client = { getQueryCache: () => ({ getAll: () => queries, subscribe() {} }), getMutationCache: () => ({ getAll: () => mutations }), refetchQueries: () => Promise.all(queries.map((q) => q.fetch().catch(() => {}))) };
+  const mock = { made: () => made, forget: (ids) => forgotten.push(...ids), lastWrite: () => ({ name: 'restoreProject' }) };
   const restore = (id) => { const m = { state: { status: 'pending', variables: id } }; mutations.push(m); client.refetchQueries().then(() => { m.state.status = 'success'; }); };
-  return { client, restore, projects: queries[0], archived: queries[1], rest: () => new Promise((r) => setTimeout(r, 5)) };
+  return { client, mock, forgotten, restore, projects: queries[0], archived: queries[1], rest: () => new Promise((r) => setTimeout(r, 5)) };
 }
 await test('a write is seen to wait for its reloads, and no longer than it does', async () => {
-  const l = library(); const read = unseen(l.client, () => ({ name: 'restoreProject' }));
+  const l = library(); const read = unseen(l.client, l.mock);
   l.restore('one'); assert.deepEqual([read().writes, read().waits], [['one'], [['restoreProject', ['archived', 'projects']]]]);
   l.projects.end('no'); await l.rest(); assert.deepEqual(read().waits, [['restoreProject', ['archived']]]);
   l.projects.fetch(); const again = read(); // Try again: the same two calls are on their way, and the write waits for one
@@ -201,8 +203,8 @@ await test('a write is seen to wait for its reloads, and no longer than it does'
   l.archived.end('ok'); await l.rest(); assert.deepEqual([read().writes, read().waits], [[], []]);
 });
 await test('a reload that is replaced by another is still waited for', async () => {
-  const l = library(); const read = unseen(l.client); l.restore('one'); l.projects.fetch(); await l.rest();
-  assert.deepEqual(read().waits, [[null, ['archived', 'projects']]]);
+  const l = library(); const read = unseen(l.client, l.mock); l.restore('one'); l.projects.fetch(); await l.rest();
+  assert.deepEqual(read().waits, [['restoreProject', ['archived', 'projects']]]); assert.deepEqual(l.forgotten, [1]); // and the first request is let go
   l.archived.end('ok'); l.projects.end('ok'); await l.rest(); assert.deepEqual(read().waits, []);
 });
 
