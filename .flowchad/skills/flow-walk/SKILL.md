@@ -420,7 +420,7 @@ Create a dated snapshot directory:
 
 `kind` is `screens` (default), `docs`, `agent` or `map`; docs and agent walks record flow-level `measures` (`commands_to_install`, `unanswered_questions`, `wrong_turns`) directly. `steps[].measures` and `rule_results` are new in 0.5.0; older snapshots without them load, but the gate reports their blockers as not judged.
 
-`steps[].state` is there when the flow's step names a state: `{ "expected": "book.times", "seen": "book.times" }`. The gate fails a walk whose page was in another state, whatever the step's status says, and reports INCOMPLETE when the page names none.
+`steps[].state` is there when the flow's step names a state: `{ "expected": "book.times", "seen": "book.times" }`. The gate fails a walk whose page was in another state, whatever the step's status says, and reports INCOMPLETE when the page names none or the step's status is `error`.
 
 `steps[].screenshots` maps width to file. Snapshots written before this schema have a single `screenshot` string instead; downstream skills accept both.
 

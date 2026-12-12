@@ -2,7 +2,7 @@
 //
 //   import { landIn, stillIn, shotName } from './scripts/state.mjs';
 //   stepResult.state = await landIn(page, step.state);          // after the action
-//   await page.screenshot({ path: `${dir}/${shotName(step.state, { width })}` });
+//   await page.screenshot({ path: `${dir}/${shotName(step.state, { width })}` }); // when seen === expected
 //   stepResult.state = await stillIn(page, stepResult.state);   // after the last width
 //
 // The page names its state in an attribute, `data-flow-state="book.times"`, on
