@@ -92,7 +92,9 @@ function tableAfter(lines, i) {
   while (i < lines.length && !lines[i].startsWith('|')) { if (/^#{1,6} /.test(lines[i])) return []; i++; }
   const rows = [];
   for (; i < lines.length && lines[i].startsWith('|'); i++) rows.push(cells(lines[i]));
-  return rows.slice(2);
+  // a row as wide as its heading: "a || b" in the last cell is text, not two more
+  const width = rows[0]?.length;
+  return rows.slice(2).map((r) => [...r.slice(0, width - 1), r.slice(width - 1).join(' | '), ...Array(Math.max(0, width - r.length)).fill('')]);
 }
 
 const roleOf = (text) => {
@@ -201,7 +203,7 @@ export function parseFlowFile(text, id) {
       const moves = pick(tables.transitions, c.role);
       return {
         role: c.role, ...chart,
-        states: rows && rows.flatMap((r) => ticked(r[0] || '').map((sid) => ({ id: sid, shows: r[1] || '', code: r.length > 2 ? r.at(-1) : '' }))),
+        states: rows && rows.flatMap((r) => ticked(r[0] || '').map((sid) => ({ id: sid, shows: r[1] || '', code: r.at(-1) }))),
         moves: moves && transitions(moves),
       };
     }),
@@ -435,7 +437,7 @@ function main(argv) {
   if (check && scored.some((f) => f.problems.length)) process.exitCode = 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { main(process.argv.slice(2)); } catch (e) {
     if (e instanceof MapError) { process.stderr.write(`flowfile: ${e.message}\n`); process.exitCode = 2; } else throw e;
   }

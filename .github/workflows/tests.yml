@@ -37,6 +37,7 @@ jobs:
       - run: node tests/flowmap_test.mjs
       - run: node tests/flowfile_test.mjs
       - run: node tests/coverage_test.mjs
+      - run: node tests/linked_test.mjs
       - run: node tests/compare_test.mjs
 
   browser:

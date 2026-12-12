@@ -148,7 +148,7 @@ export function report(covered) {
     out.push('');
   }
   for (const u of covered.unknown) out.push(`! ${u.at} ${u.at === 'a walk' ? 'was in' : 'sets'} ${u.id}, which no flow file has`);
-  if (covered.flows.every((f) => f.states.every((s) => !s.at))) out.push('The code names no state at all: the page has to say which one it is in before this can tell built from not built.');
+  if (covered.flows.every((f) => f.states.every((s) => !s.at && s.answer !== 'walked'))) out.push('The code names no state at all: the page has to say which one it is in before this can tell built from not built.');
   const states = covered.flows.reduce((n, f) => n + f.states.length + f.unnamed.length, 0);
   out.push(`${covered.flows.length} flows · ${states} states · ${[...total].map(([a, n]) => `${n} ${a}`).join(' · ')}`);
   return out.join('\n') + '\n';
@@ -177,7 +177,7 @@ function main(argv) {
   if (check && gapsIn(covered)) process.exitCode = 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { main(process.argv.slice(2)); } catch (e) {
     if (e instanceof MapError) { process.stderr.write(`coverage: ${e.message}\n`); process.exitCode = 2; } else throw e;
   }
