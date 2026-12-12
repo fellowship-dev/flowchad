@@ -247,7 +247,7 @@ export function installMock(config) {
     return new Promise((done) => {
       const look = () => {
         calm = last === changes && !short.size && !failing.size ? calm + 1 : 0; last = changes;
-        if (calm >= 3) return done(true);
+        if (calm >= 5) return done(true);
         if (performance.now() - start > limit) return done(false);
         requestAnimationFrame(look);
       };
@@ -298,6 +298,9 @@ export function installMock(config) {
     if (config.notice) for (const el of all(config.notice)) if (!causes.has(el)) causes.set(el, { ...lastWrite, at: ++made });
     if (list.length) changed();
   }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+
+  // An opened list takes the focus and hands it on a moment later, with nothing else to see.
+  for (const moved of ['focusin', 'focusout']) document.addEventListener(moved, changed, true);
 
   const mock = {
     call, config, loud, hurry: () => asked.still || busy || failing.size > 0,
