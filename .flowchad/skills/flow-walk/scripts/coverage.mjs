@@ -27,32 +27,49 @@ import { MARKER } from './state.mjs';
 
 const SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'coverage']);
 
-function filesUnder(p) {
+function filesUnder(p, skip = SKIP) {
   if (!fs.existsSync(p)) throw new MapError(`not found: ${p}`);
   if (!fs.statSync(p).isDirectory()) return [p];
   return fs.readdirSync(p, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => {
-    if (e.name.startsWith('.') || (e.isDirectory() && SKIP.has(e.name))) return [];
-    return e.isDirectory() ? filesUnder(path.join(p, e.name)) : e.isFile() ? [path.join(p, e.name)] : [];
+    if (e.name.startsWith('.') || (e.isDirectory() && skip.has(e.name))) return [];
+    return e.isDirectory() ? filesUnder(path.join(p, e.name), skip) : e.isFile() ? [path.join(p, e.name)] : [];
   });
+}
+
+// The line of each place in a text, asked for in order: counts on from the last
+// answer, so a file with thousands of ids is read once and not once for each.
+function lineCounter(text) {
+  let line = 1; let nl = text.indexOf('\n');
+  return (at) => {
+    while (nl !== -1 && nl < at) { line++; nl = text.indexOf('\n', nl + 1); }
+    return line;
+  };
 }
 
 // What the code says: `named` has every state id written whole in quotes, `set`
 // those written straight into the marker, each with the first place it is found.
-// An id put together from parts is not found.
+// An id put together from parts is not found. A selector, [data-flow-state="..."],
+// looks for a state and does not build it.
 export function readSources(paths, { marker = MARKER } = {}) {
   if (!/^data-[a-z0-9-]+$/.test(marker)) throw new MapError(`not a marker attribute: ${marker} (write data-something)`);
   const key = marker.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
   const quoted = /(\\?["'`])([a-z][a-z0-9]*\.[a-z][a-z0-9_]*)\1/g;
-  const marked = new RegExp(`(?:${marker}["']?\\s*[=,]\\s*\\{?|dataset\\.${key}\\s*=\\s*)\\s*\\\\?["'\`]([a-z][a-z0-9]*\\.[a-z][a-z0-9_]*)\\\\?["'\`]`, 'g');
+  // No two runs of spaces side by side here: on a long run they try every split.
+  const marked = new RegExp(`(?:${marker}["']?\\s*[=,:]|dataset\\.${key}\\s*=)\\s*(?:\\{\\s*)?\\\\?["'\`]\\s*([a-z][a-z0-9]*\\.[a-z][a-z0-9_]*)\\s*\\\\?["'\`]`, 'g');
+  const bare = new RegExp(`(?<=\\s)${marker}=([a-z][a-z0-9]*\\.[a-z][a-z0-9_]*)(?=[\\s/>])`, 'g');
+  const selector = new RegExp(`\\[\\s*${marker}\\s*[~|^$*]?=[^\\]\\n]{0,200}\\]`, 'g');
   const named = new Map(); const set = new Map(); let read = 0;
-  for (const f of new Set(paths.flatMap(filesUnder))) {
+  for (const f of new Set(paths.flatMap((p) => filesUnder(p)))) {
     if (f.endsWith('.md')) continue; // prose about a state does not build it
-    const text = fs.readFileSync(f, 'utf8');
+    const text = fs.readFileSync(f, 'utf8').replace(selector, (m) => ' '.repeat(m.length));
     if (text.includes('\0')) continue;
     read++;
-    const note = (map, id, at) => { if (!map.has(id)) map.set(id, `${f}:${text.slice(0, at).split('\n').length}`); };
-    for (const m of text.matchAll(quoted)) note(named, m[2], m.index);
-    for (const m of text.matchAll(marked)) note(set, m[1], m.index);
+    const note = (map, pattern, group) => {
+      const lineAt = lineCounter(text);
+      for (const m of text.matchAll(pattern)) if (!map.has(m[group])) map.set(m[group], `${f}:${lineAt(m.index)}`);
+    };
+    note(named, quoted, 2);
+    for (const map of [named, set]) { note(map, marked, 1); note(map, bare, 1); }
   }
   if (!read) throw new MapError(`no code to read in ${paths.join(', ')}`);
   return { named, set };
@@ -61,7 +78,7 @@ export function readSources(paths, { marker = MARKER } = {}) {
 // The states a walk was in: the step passed, and the page named the state the
 // step expected.
 export function readWalks(paths) {
-  const files = paths.flatMap((p) => filesUnder(p).filter((f) => f === p || path.basename(f) === 'results.json'));
+  const files = paths.flatMap((p) => filesUnder(p, new Set()).filter((f) => f === p || path.basename(f) === 'results.json'));
   if (!files.length) throw new MapError(`no results.json in ${paths.join(', ')}`);
   const walked = new Set();
   for (const f of files) {

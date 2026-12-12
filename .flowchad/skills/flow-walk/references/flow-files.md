@@ -152,7 +152,11 @@ It also names the states the code sets in `data-flow-state` that no flow file
 has (`--marker` when the attribute has another name).
 
 Write ids whole and in quotes: `"join.splash"` is found, `` `join.${step}` ``
-is not. An id in the code is only a name; a walk is what shows the state can
+is not. A folder called `node_modules`, `vendor`, `dist`, `build` or `coverage` is
+not read as code, nor is a hidden one. An id in a comment counts; a selector,
+`[data-flow-state="join.splash"]`, does not.
+
+An id in the code is only a name; a walk is what shows the state can
 be reached.
 
 ## Judging one

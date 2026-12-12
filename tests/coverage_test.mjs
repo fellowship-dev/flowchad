@@ -94,6 +94,28 @@ test('a state the page sets and no flow file has is reported with its place', ({
   assert.deepEqual(answers().unknown, []);
   assert.deepEqual(answers('--marker', 'data-screen').unknown.map((u) => u.id).sort(), ['book.gone', 'book.lost']);
 });
+test('every way a page can write the marker counts, and a selector does not', ({ put, answers }) => {
+  put('flows/book.md', BUILT);
+  put('src/a.html', '<body\ndata-flow-state=book.gone>'); put('src/b.js', 'h("main", { "data-flow-state": "book.lost" })');
+  put('src/c.html', '<p data-flow-state=" book.times ">');
+  put('src/d.css', '[data-flow-state="book.saving"] { color: red }\nmain[ data-flow-state=book.old ] {}'); put('src/e.js', '$(\'[data-flow-state="book.moved"]\')');
+  const a = answers();
+  assert.equal(a['book.times'], 'in the code'); assert.equal(a['book.saving'], 'not named in the code');
+  assert.deepEqual(a.unknown.map((u) => `${u.id} ${u.at}`).sort(), ['book.gone src/a.html:2', 'book.lost src/b.js:1']);
+});
+test('a walk is found in a folder the code would skip', ({ put, answers }) => {
+  put('flows/book.md', BUILT); put('src/app.js', '"book.times" "book.saving"'); put('walks/build/results.json', { steps: [step('book.times')] });
+  assert.equal(answers('--walk', 'walks')['book.times'], 'walked');
+});
+test('a large file takes a moment, not minutes', ({ put, run }) => {
+  put('flows/book.md', BUILT);
+  const keys = Array.from({ length: 50000 }, (_, i) => `"page.key${i}": "some words to translate"`);
+  put('src/lines.json', keys.join(',\n')); put('src/one-line.json', `${keys.join(',')}${'x'.repeat(3e6)}`);
+  put('src/spaces.html', `<p data-flow-state=${' '.repeat(200000)}x ["${' '.repeat(200000)}`);
+  const began = Date.now();
+  assert.equal(run('flows', '--source', 'src').status, 0);
+  assert.ok(Date.now() - began < 5000, `${Date.now() - began} ms`);
+});
 test('--check fails on each kind of gap, and only with --check', ({ put, run }) => {
   const check = (...args) => run('flows', '--source', 'src', '--check', ...args).status;
   put('flows/book.md', BUILT); put('src/app.js', '"book.times"');
