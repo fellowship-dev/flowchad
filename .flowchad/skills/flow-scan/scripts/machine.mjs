@@ -415,7 +415,8 @@ export class Machine {
 
   attempt(node, env) {
     let c = null; let up = null;
-    try { c = this.stmt(node.block, env); } catch (e) { if (!(e instanceof Thrown)) throw e; up = e; }
+    const guard = this.guard || 0; if (node.handler) this.guard = guard + 1;
+    try { c = this.stmt(node.block, env); } catch (e) { if (!(e instanceof Thrown)) throw e; up = e; } finally { this.guard = guard; }
     if (up && node.handler) {
       const e = this.env(env); const h = node.handler; const was = up; up = null;
       if (h.param) this.bind(h.param, was.value, e);
@@ -490,7 +491,11 @@ export class Machine {
         const v = this.binary(op, was, this.eval(node.right, env)); this.assign(node.left, v, env); return v;
       }
       case 'SequenceExpression': return node.expressions.reduce((_, e) => this.eval(e, env), UNDEF);
-      case 'AwaitExpression': return this.wait(this.eval(node.argument, env));
+      case 'AwaitExpression': {
+        const v = this.eval(node.argument, env);
+        // Inside a write, a call to code not in the repository whose failure is caught right here is the request.
+        return this.wait(v.k === 'sym' && !v.full && this.writing && this.guard && node.argument.type === 'CallExpression' ? this.request({ node: node.argument, what: 'call', write: true }) : v);
+      }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;
       case 'NewExpression': return this.make(node, env);
       case 'CallExpression': return this.call(node, env);

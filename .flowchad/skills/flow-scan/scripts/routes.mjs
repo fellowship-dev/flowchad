@@ -62,10 +62,18 @@ export function findRoutes(repo) {
         return true;
       }
       if (n.callee.type === 'CallExpression' && /^createRootRoute/.test(n.callee.callee.name || '') || /^createRootRoute/.test(name || '')) add({ path: '/', id: '', root: true, mod, node: n, refs: n.arguments, layout: true, all: true });
-      else if (/^(?:create(?:Browser|Hash|Memory)Router|useRoutes|createRoutesFromElements)$/.test(name || '')) { const a = n.arguments[0]; const list = a?.type === 'Identifier' ? constant(mod, a.name) : a; if (list?.type === 'ArrayExpression') { table(list, '', []); } } else if (name === 'createRoute' && prop(n.arguments[0], 'path')) add({ path: tidy(text(prop(n.arguments[0], 'path').value) || ''), mod, node: n, refs: [prop(n.arguments[0], 'component')?.value].filter(Boolean) });
+      else if (/^(?:create(?:Browser|Hash|Memory)Router|useRoutes|createRoutesFromElements)$/.test(name || '')) { const a = n.arguments[0]; const list = a?.type === 'Identifier' ? constant(mod, a.name) : a; if (list?.type === 'ArrayExpression') { table(list, '', []); } } else if (name === 'createRoute' && n.arguments[0]?.type === 'ObjectExpression') {
+        const o = n.arguments[0]; let up = prop(o, 'getParentRoute'); up = up?.value ?? up; while (up?.body || up?.expression || up?.argument) up = up.type === 'BlockStatement' ? up.body.find((x) => x.type === 'ReturnStatement') : up.body ?? up.expression ?? up.argument;
+        add({ own: text(prop(o, 'path')?.value) ?? '', up: up?.type === 'Identifier' ? up.name : null, code: true, path: '/', mod, node: n, refs: ['component', 'errorComponent', 'notFoundComponent', 'pendingComponent'].map((x) => prop(o, x)?.value).filter(Boolean) });
+      }
       return true;
     });
   }
+  // Routes made one by one, each naming the one around it.
+  const coded = routes.filter((r) => r.code); const holds = (r, name) => r.mod.ast.program.body.some((x) => (x.declaration || x).declarations?.some((v) => v.id.name === name && v.start <= r.node.start && v.end >= r.node.end));
+  for (const r of coded) r.over = r.up && coded.find((x) => x !== r && holds(x, r.up) && (x.mod === r.mod || !coded.some((y) => y.mod === r.mod && holds(y, r.up)))) || null;
+  for (const r of coded) { r.parents = []; for (let x = r.over; x && !r.parents.includes(x); x = x.over) r.parents.unshift(x); r.path = tidy([...r.parents, r].map((x) => x.own).join('/')); }
+  for (const r of coded) r.inner = coded.some((x) => x.over === r);
   // A file route whose id starts another's is drawn around it.
   for (const r of routes) {
     if (r.id !== undefined && !r.root && routes.some((x) => x !== r && x.id?.startsWith(`${r.id.replace(/\/$/, '')}/`) && x.id !== r.id) && r.id !== '/') r.layout = /(?:^|\/)_[^/]*$/.test(r.id) || !r.id.endsWith('/');
@@ -90,6 +98,7 @@ export class Reach {
   constructor(repo, machine, found) {
     this.repo = repo; this.m = machine; this.edges = new Map(); this.to = new Map();
     this.instead = new Map(); // a piece shown in place of the page, and by whom
+    this.tables = new Set(found.routes.filter((r) => r.code || r.id !== undefined).flatMap((r) => this.named(r.node))); // a screen that names a route does not draw it
     for (const r of found.routes) {
       const seen = new Set(); const next = r.refs.flatMap((n) => this.refs(n, r.mod));
       if (r.id !== undefined || r.dir !== undefined) next.push(...[...r.mod.env?.vars.keys() || []].filter((k) => r.refs.length && /^[A-Z]/.test(k) && !r.mod.env.vars.get(k).from).filter(() => r.dir !== undefined).map((k) => `${r.mod.key}#${k}`));
@@ -102,7 +111,7 @@ export class Reach {
   }
   follow(next, screens, seen) {
     while (next.length) {
-      const id = next.pop(); if (seen.has(id)) continue; seen.add(id);
+      const id = next.pop(); if (seen.has(id) || this.tables.has(id)) continue; seen.add(id);
       if (!this.to.has(id)) this.to.set(id, new Set());
       for (const s of screens) this.to.get(id).add(s);
       next.push(...this.out(id));

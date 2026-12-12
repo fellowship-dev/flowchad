@@ -1,7 +1,7 @@
 // library.mjs — what the machine knows about code outside the repository: the
 // browser, React and Preact, the request libraries, the stores. A call nobody
 // here knows is noted as unknown and never taken for an answer.
-import { spot } from './source.mjs';
+import { spot, visit } from './source.mjs';
 import { ERROR, FALSE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, fail, isLit, lit, native, obj, ok, sym } from './machine.mjs';
 
 const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
@@ -212,6 +212,12 @@ export function query(m, o, node, more = {}) {
 
 function swr(m, a, node) { return query(m, options(a.filter((x) => x.k === 'obj' && !isLit(x, null))), node, { isValidating: bool(m.queries.get(spot(node)) === 'pending') }); }
 
+// An onSuccess that asks whether the answer is ok: the failure may come inside it.
+function answers(f) {
+  const name = f.node?.params?.[0]?.name; let yes = false;
+  if (name) visit(f.node.body, (n) => { if (n.type === 'MemberExpression' && n.object.name === name && /^(?:ok|error|success|failed)$/.test(n.property.name)) yes = true; return !yes; });
+  return yes;
+}
 export function mutation(m, o, node) {
   o = m.settle(o);
   const key = site(m, node); let slot = m.mutations.get(key);
@@ -224,10 +230,13 @@ export function mutation(m, o, node) {
     const call = (f, ...rest) => (isFn(f) ? m.callValue(f, rest, f.node || at, null) : UNDEF);
     const kept = call(opt(m, o, 'onMutate'), vars); const ctx = kept.k === 'promise' ? kept.v : kept;
     const fn = opt(m, o, 'mutationFn');
-    m.writing = (m.writing || 0) + 1;
+    m.writing = (m.writing || 0) + 1; const guard = m.guard; m.guard = 0;
     let p = isFn(fn) ? m.later(false, () => call(fn, vars)) : null;
-    if (!p || (p.s === 'ok' && !p.f && !m.log.slice(start).some((e) => e.type === 'request'))) p = m.request({ node: at, what: 'mutation', write: true });
-    m.writing--;
+    if (!p || (p.s === 'ok' && !p.f && !m.log.slice(start).some((e) => e.type === 'request'))) {
+      p = m.request({ node: at, what: 'mutation', write: true });
+      if (p.s === 'fail' && isFn(fn) && answers(opt(m, o, 'onSuccess'))) m.later(true, () => { m.note('unknown', { name: 'onSuccess', args: [p.v], node: at }); return UNDEF; });
+    }
+    m.writing--; m.guard = guard;
     if (p.s === 'pending') { m.write(slot, 'pending'); return p; }
     const err = p.s === 'fail'; m.write(slot, err ? 'error' : 'success');
     const all = m.clients.flatMap((c) => { const cache = opt(m, c, 'mutationCache'); const d = opt(m, opt(m, c, 'defaultOptions'), 'mutations'); return [[cache, true], [d, false]]; });
@@ -285,7 +294,10 @@ function hookForm(m, node) {
 
 // ---------- requests ----------
 
-const client = (kind, path) => ({ k: 'client', kind, path, t: true });
+const client = (kind, path) => ({ k: 'client', kind, path, t: true, hooks: [] });
+// What an app adds to every answer and every failure of a client.
+const hooked = (m, c, p) => (m.hooking ? p : c.hooks.reduce((was, [yes, no]) => { m.hooking = true; try { return m.then(was, yes, no); } finally { m.hooking = false; } }, p));
+const interceptors = (c) => obj({ request: obj({ use: native('use', () => UNDEF) }), response: obj({ use: native('use', ([yes = UNDEF, no = UNDEF], node) => { if (!c.hooks.some((h) => h[2] === node)) c.hooks.push([isFn(yes) ? yes : null, isFn(no) ? no : null, node]); return UNDEF; }), eject: native('eject', () => UNDEF) }) });
 const response = (good, full, node) => obj({
   ok: bool(good), status: lit(good ? 200 : 500), statusText: lit(''), redirected: FALSE, headers: sym('headers', { t: true }), body: sym('body', { t: true }), type: lit('basic'), url: sym('url', { t: true }),
   ...Object.fromEntries(['json', 'text', 'blob', 'arrayBuffer', 'formData'].map((n) => [n, native(n, () => ok(full))])), clone: native('clone', () => response(good, full, node)),
@@ -305,7 +317,7 @@ function clientCall(m, c, a, node) {
   const full = sym(`answer@${spot(node)}`, { t: true, full: true });
   const o = a.find((x) => x?.k === 'obj' && x.props.has('method')); const verb = o ? m.settle(opt(m, o, 'method')) : UNDEF;
   const write = /^\$?(?:post|put|patch|delete|mutate)$/i.test(name) || (verb.k === 'lit' && !/^(?:get|undefined)$/i.test(String(verb.v)));
-  if (c.kind === 'axios') return m.request({ node, what: c.path, write, value: obj({ data: full, status: lit(200), headers: sym('headers', { t: true }) }), none: obj({ data: { k: 'empty', id: full.id }, status: lit(200) }) });
+  if (c.kind === 'axios') return hooked(m, c, m.request({ node, what: c.path, write, value: obj({ data: full, status: lit(200), headers: sym('headers', { t: true }) }), none: obj({ data: { k: 'empty', id: full.id }, status: lit(200) }) }));
   if (c.kind === 'hono') return m.request({ node, what: c.path, write, value: response(true, full, node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: full.id }, node) });
   return m.request({ node, what: c.path, write });
 }
@@ -381,7 +393,8 @@ export function member(m, v, name, node) {
     case 'builder': return n === 'handler' ? native(n, (a, at) => native('server function', (b, use) => m.request({ node: use, what: 'server function', write: v.write }))) : native(n, () => v);
     case 'client': {
       if (v.path.endsWith('()') || v.kind === 'supabase') { if (n === 'then' || n === 'catch' || n === 'finally') return member(m, settleClient(m, v, node), n, node); }
-      if (n === 'defaults' || n === 'interceptors') return sym(`${v.path}.${n}`, { t: true });
+      if (n === 'interceptors') return interceptors(v);
+      if (n === 'defaults') return sym(`${v.path}.${n}`, { t: true });
       return { ...v, path: `${v.path}.${n}` };
     }
     case 'native': return v.props?.get(n)?.v ?? (n === 'call' || n === 'bind' ? native(n, (a, at) => (n === 'bind' ? v : v.call(a.slice(1), at))) : null);

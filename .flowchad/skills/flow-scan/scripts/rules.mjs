@@ -404,14 +404,14 @@ function judge(s, key) {
   if (only.some((w) => SORRY.test(w.s)) || e.some((w) => w.may && SORRY.test(w.s) && !has(f, w) && !has(p, w)) || sure(E.tree, (n) => n.t === 'el' && /error|fail|notfound|retry|alert/i.test(n.name) && !sure(F.tree, (y) => y.name === n.name))) return { kind: 'told' };
   const broke = E.tree.find((n) => n.t === 'crash') || (sure(E.tree, (n) => n.t === 'crash') && { name: '' });
   if (broke && !anyNode(F.tree, (n) => n.t === 'crash')) return { kind: 'crash', name: typeof broke.name === 'string' ? broke.name : '', sure: true };
-  const waits = sure(E.tree, busyNode) && !sure(F.tree, busyNode) && sure(P.tree, busyNode);
+  const waits = sure(E.tree, busyNode) && !anyNode(F.tree, busyNode) && sure(P.tree, busyNode);
   const wait = only.find((w) => BUSY_WORD.test(w.s) && has(p, w));
   if (waits || wait) return { kind: 'stuck', says: wait?.s, sure: E.text === P.text };
   const early = (w) => has(p.filter((x) => !x.may), w);
   const claim = only.filter((w) => !BUSY_WORD.test(w.s) && /[a-z]{3}/i.test(w.s)); // words, not a symbol
   const none = claim.find((w) => has(z.filter((x) => !x.may), w) && EMPTY.test(w.s)) || null;
   if (none) return { kind: 'none', says: none.s, early: early(none), sure: true };
-  const other = claim.find((w) => /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s));
+  const other = claim.find((w) => !has(f, w) && /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s));
   if (other) return { kind: 'other', says: other.s, early: early(other) };
   const lost = f.find((w) => !has(e, w) && w.s.length > 3);
   const gone = treeText(E.tree).length < treeText(F.tree).length;
