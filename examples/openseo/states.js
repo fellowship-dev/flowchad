@@ -1,0 +1,71 @@
+// states.js — how to tell, from the page itself, which state each part of it is
+// in. Every id here is a state of flows/*.md, and the checker holds them to
+// each other. `see` is described in flow-mock/runtime/mock.js.
+
+const PAGE = '[data-slot=sidebar-inset]';
+const ROWS = `${PAGE} a[href^="/p/"][href$="/settings"]`;
+const RESTORE = `${PAGE} section li button`;
+const LIST_ERROR = `${PAGE} [data-slot=alert]`;
+const DIALOG = '[data-slot=dialog-content]';
+const ERRORS = `${DIALOG} [data-slot=field-error]`;
+
+const list = (see) => {
+  const rows = see.sees(ROWS); const error = see.sees(LIST_ERROR); const again = see.sees(`${LIST_ERROR} button[aria-busy=true]`);
+  return { rows, error, again, waiting: see.sees(`${PAGE} [data-slot=skeleton]`) };
+};
+
+// The archived part shows nothing at all while it loads, when it failed and when
+// there is nothing: there, only the server's last answer tells the states apart.
+const archived = (see) => {
+  const buttons = see.all(RESTORE); const last = see.notices().filter((n) => n.after === 'restoreProject').at(-1);
+  return {
+    rows: buttons.length > 0,
+    busy: buttons.length > 0 && buttons.every((b) => b.disabled),
+    message: last?.outcome,
+    answer: see.outcome('getArchivedProjects'),
+  };
+};
+
+const dialog = (see) => {
+  const last = see.notices().filter((n) => n.after === 'createProject').at(-1);
+  return {
+    open: see.on() && see.sees(DIALOG),
+    busy: see.sees(`${DIALOG} button[type=submit][aria-busy=true]`),
+    countries: see.sees('[data-slot=combobox-content]'),
+    languages: see.sees('[data-slot=select-content]'),
+    error: see.all(ERRORS).map((e) => e.textContent).join(' '),
+    message: last?.outcome,
+  };
+};
+const quiet = (d) => d.open && !d.busy && !d.countries && !d.languages;
+
+export const regions = {
+  list: {
+    'list.loading': (see) => { const l = list(see); return see.on() && l.waiting && !l.rows && !l.error; },
+    'list.shown': (see) => { const l = list(see); return see.on() && l.rows && !l.error; },
+    'list.empty': (see) => { const l = list(see); return see.on() && !l.rows && !l.error && !l.waiting; },
+    'list.failed': (see) => { const l = list(see); return see.on() && !l.rows && l.error && !l.again; },
+    'list.retrying': (see) => { const l = list(see); return see.on() && !l.rows && l.error && l.again; },
+  },
+  archived: {
+    'archived.loading': (see) => { const a = archived(see); return see.on() && !a.rows && !a.message && !a.answer; },
+    'archived.none': (see) => { const a = archived(see); return see.on() && !a.rows && !a.message && a.answer === 'answered'; },
+    'archived.failed': (see) => { const a = archived(see); return see.on() && !a.rows && !a.message && a.answer === 'failed'; },
+    'archived.shown': (see) => { const a = archived(see); return see.on() && a.rows && !a.busy && !a.message; },
+    'archived.restoring': (see) => { const a = archived(see); return see.on() && a.rows && a.busy; },
+    'archived.restored': (see) => { const a = archived(see); return see.on() && !a.busy && a.message === 'answered'; },
+    'archived.not_restored': (see) => { const a = archived(see); return see.on() && !a.busy && a.message === 'failed'; },
+  },
+  create: {
+    'create.closed': (see) => see.on() && !dialog(see).open,
+    'create.open': (see) => { const d = dialog(see); return quiet(d) && !d.error && d.message !== 'failed'; },
+    'create.country': (see) => { const d = dialog(see); return d.open && d.countries; },
+    'create.language': (see) => { const d = dialog(see); return d.open && d.languages; },
+    'create.name_missing': (see) => { const d = dialog(see); return quiet(d) && d.error.includes('name is required'); },
+    'create.saving': (see) => { const d = dialog(see); return d.open && d.busy; },
+    'create.domain_refused': (see) => { const d = dialog(see); return quiet(d) && d.error.includes('valid domain'); },
+    'create.name_refused': (see) => { const d = dialog(see); return quiet(d) && d.error.includes('already exists'); },
+    'create.failed': (see) => { const d = dialog(see); return quiet(d) && !d.error && d.message === 'failed'; },
+    'create.created': (see) => !see.on() && see.lastWrite()?.name === 'createProject' && see.lastWrite().outcome === 'answered',
+  },
+};

@@ -1,0 +1,53 @@
+name: mockup
+
+# OpenSEO's Projects page as a mockup, built from its own components and checked
+# state by state. Nothing is sent to OpenSEO: it is cloned and left as it is.
+on:
+  push:
+    paths:
+      - .flowchad/skills/flow-mock/**
+      - .flowchad/skills/flow-walk/scripts/flowfile.mjs
+      - examples/openseo/**
+      - .github/workflows/mockup.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mockup-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OPENSEO: 236761ad848716077cd10d8503713bb690971b3b
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
+      APP: ${{ github.workspace }}/../open-seo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Get OpenSEO and its packages
+        run: |
+          git init -q "$APP" && cd "$APP"
+          git fetch -q --depth 1 https://github.com/every-app/open-seo "$OPENSEO" && git checkout -q FETCH_HEAD
+          npx --yes pnpm@10.30.1 install --frozen-lockfile --ignore-scripts
+      - name: Build the page around the made-up server
+        run: NODE_OPTIONS=--max-old-space-size=6144 node examples/openseo/build.mjs --app "$APP" --out out/mockup
+      - run: |
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
+      - run: node examples/openseo/look.mjs out/mockup out/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mockup
+          path: out
