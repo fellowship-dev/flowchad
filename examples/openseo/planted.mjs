@@ -8,13 +8,14 @@
 //   explore.mjs --page … --plan planted.mjs --flows <that folder> --out …
 //   node planted.mjs --judge <planted report.json> --real <real report.json>
 //
-// Exit of --judge: 0 all four caught and nothing false, 1 otherwise.
+// Exit of --judge: 0 both searches finished, all four caught and nothing false, 1 otherwise.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isCommand } from '../../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
 import { edit } from '../../.flowchad/skills/flow-mock/scripts/boundary.mjs';
+import { finished } from '../../.flowchad/skills/flow-mock/scripts/explore.mjs';
 import { explorations as real } from './plan.mjs';
 
 export { title, viewport, calls, fills, bounds } from './plan.mjs';
@@ -38,7 +39,7 @@ export const plants = [
 const DRAWN = [
   { find: '    [*] --> loading\n', replace: '    state "list.offline<br/>No connection" as offline\n    [*] --> loading\n    loading --> offline : no connection\n    offline --> loading : it is back\n' },
   { find: '| `list.refreshing` | The same, with', replace: '| `list.offline` | There is no connection | nowhere |\n| `list.refreshing` | The same, with' },
-  { find: '| `list.failed` | `list.loading` | you: Try again |\n', replace: '| `list.failed` | `list.loading` | you: Try again |\n| `list.loading` | `list.offline` | server: gone |\n| `list.offline` | `list.loading` | server: back |\n' },
+  { find: '| `list.failed` | `list.loading` | you: Try again, or come back from another tab |\n', replace: '| `list.failed` | `list.loading` | you: Try again, or come back from another tab |\n| `list.loading` | `list.offline` | server: gone |\n| `list.offline` | `list.loading` | server: back |\n' },
 ];
 
 const EXPECTED = [
@@ -52,11 +53,9 @@ const KNOWN = [
   // the archived part shows nothing when it fails, and its old rows when it fails later
   'silent failure archived.failed',
   'silent failure archived.outdated',
-  'silent failure "load the archived projects" fails and no word on the page says so, while something else is still going on; it looks as if it were still waiting',
   'no way on archived.failed',
   // a name is refused: its message goes as a button is pressed, and the button with it
-  'lost press create.name_refused', // Cancel
-  'lost press create.name_refused', // Create project
+  'lost press create.name_refused',
 ];
 
 function main(argv) {
@@ -70,6 +69,10 @@ function main(argv) {
   if (!given('judge') || !given('real')) { process.stderr.write('usage: planted.mjs --flows <folder> | --judge <report.json> --real <report.json>\n'); process.exitCode = 2; return; }
   const [planted, true_] = [given('judge'), given('real')].map((f) => JSON.parse(fs.readFileSync(f, 'utf8')));
   let wrong = 0; const say = (ok, text) => { if (!ok) wrong++; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'} ${text}\n`); };
+  for (const [name, r] of [['planted', planted], ['real', true_]]) {
+    say(finished(r), `the search of the ${name} page was finished`);
+    say(!r.troubles.length && !r.merges.differ.length, `every step on the ${name} page led to the same place each time: ${r.troubles.length} went wrong, ${r.merges.differ.length} of ${r.merges.tried} sampled differed`);
+  }
   for (const [name, find] of EXPECTED) { say(!!find(planted), `${name} that was planted is caught`); say(!find(true_), `${name} is not seen on the real page`); }
   const found = true_.findings.map((x) => `${x.kind} ${x.state || x.text}`).sort();
   say(JSON.stringify(found) === JSON.stringify([...KNOWN].sort()), `the real page raises what is known of it: ${found.join('; ') || 'nothing'}`);

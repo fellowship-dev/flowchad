@@ -1,6 +1,7 @@
 // entry.js — OpenSEO's own router, root and providers, opened on the Projects
 // page. Their root renders <html>, so the whole document is theirs.
-import { followPath, mock } from './mock.js';
+import { followPath, followQueries, mock } from './mock.js';
+import { unseen } from '../../.flowchad/skills/flow-mock/runtime/react-query.js';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
@@ -11,6 +12,9 @@ const router = getRouter();
 const history = createMemoryHistory({ initialEntries: ['/projects'] });
 router.update({ history });
 followPath(() => history.location.pathname);
+
+// Restore and Create wait for the lists to load again, which no screen shows.
+followQueries(unseen(queryClient, mock.lastWrite));
 
 // React Query waits 1, 2 and 4 seconds between its tries. The tries stay; when
 // the page is being walked somewhere, the waits are skipped.

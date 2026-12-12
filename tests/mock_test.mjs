@@ -2,9 +2,16 @@
 // search and its verdicts on a small made-up page, with a fault planted for each.
 // Node built-ins only: node tests/mock_test.mjs
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { BoundaryError, edit, stubRoute, stubServerFunctions } from '../.flowchad/skills/flow-mock/scripts/boundary.mjs';
 import { checkMerges, closedLoops, compareWithFlows, deadEnds, difference, explore, lostPresses, nextSteps, plainest, sayPath, silentFailures } from '../.flowchad/skills/flow-mock/scripts/graph.mjs';
 import { parseFlowFile } from '../.flowchad/skills/flow-walk/scripts/flowfile.mjs';
+import { agrees, check, inWords } from '../.flowchad/skills/flow-mock/scripts/explore.mjs';
+import { noticeOf, notices, packageOf } from '../.flowchad/skills/flow-mock/scripts/notices.mjs';
+import { keyOf } from '../.flowchad/skills/flow-mock/runtime/mock.js';
+import { unseen } from '../.flowchad/skills/flow-mock/runtime/react-query.js';
 import { pageData } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
@@ -121,10 +128,10 @@ await test('a failure without a word', async () => {
   assert.deepEqual(found.map((s) => [s.call, s.state, s.node.steps.length]), [['load', 'list.failed', 1], ['load', 'list.failed', 1]]);
   assert.equal(found[0].looks, 'as if it were still waiting');
 });
-await test('a press that was lost, once for each control and state', async () => {
+await test('presses that were lost in one state are one fault, with a way for each control', async () => {
   const p = page(); const step = async (x) => ({ ...(await p.step(x)), lost: x.control === 'button:Try again' ? 'Try again' : null });
   const [found, ...others] = lostPresses((await explore({ ...p, step, scenario: 'one' })).graph);
-  assert.equal(others.length, 0); assert.deepEqual([found.control, found.state, found.steps.length], ['Try again', 'list.failed', 2]);
+  assert.equal(others.length, 0); assert.deepEqual([found.state, found.ways.map((w) => [w.control, w.steps.length])], ['list.failed', [['Try again', 2]]]);
 });
 await test('a control that was left out may be the way on, so nothing is judged there', async () => {
   const r = await look(null, FLOW(), { options: { skip: ['button:Try again'] } });
@@ -148,7 +155,7 @@ await test('two ways to one moment are tried onward, and one that behaves otherw
 await test('what can be done next: the server, time, the person, and nothing once the flow ended', () => {
   const c = { on: true, waiting: ['save'], time: true, open: true, controls: [{ key: 'textbox:Name', role: 'textbox', typed: true }, { key: 'button:Save', role: 'button' }, { key: 'button:', role: 'button' }] };
   const fills = [{ name: 'a name', values: { 'textbox:Name': 'x' } }, { name: 'a price', values: { 'textbox:Price': '1' } }];
-  assert.deepEqual(nextSteps(c, { fills, skip: ['button:'] }).map((s) => s.control || s.name || s.do), ['answer', 'fail', 'time', 'button:Save', 'a name', 'escape', 'outside']);
+  assert.deepEqual(nextSteps(c, { fills, skip: ['button:'] }).map((s) => s.control || s.name || s.do), ['answer', 'fail', 'time', 'button:Save', 'a name', 'escape', 'outside', 'return']);
   assert.deepEqual(nextSteps({ ...c, on: false }), []);
 });
 await test('the page gets every state, its plainest path, and what is wrong with it', async () => {
@@ -156,7 +163,105 @@ await test('the page gets every state, its plainest path, and what is wrong with
   const d = pageData([FLOW()], { title: 'T', calls: {} }, { paths, findings: r.stuck });
   const by = Object.fromEntries(d.groups[0].states.map((s) => [s.id, s]));
   assert.deepEqual(by['list.shown'].path.steps, [{ do: 'answer', call: 'load' }]); assert.equal(by['list.retrying'].path, null);
-  assert.equal(by['list.failed'].problems.length, 1); assert.ok(by['list.loading'].rest); assert.equal(by['list.shown'].name, 'Shown');
+  assert.equal(by['list.failed'].hash, 'list-failed'); assert.equal(by['list.failed'].problems.length, 1); assert.ok(by['list.loading'].rest); assert.equal(by['list.shown'].name, 'Shown');
+});
+
+// ---------- what no screen shows ----------
+
+await test('two moments that look the same and wait for different things have two keys', () => {
+  const look = { on: true, screen: 'Projects', asking: ['getProjects'], time: false, reads: [], data: {}, focus: null };
+  const [a, b] = [{ writes: ['spring-fair'], waits: [['restoreProject', ['projects']]] }, { writes: [], waits: [] }];
+  assert.notEqual(keyOf({ ...look, hidden: a }), keyOf({ ...look, hidden: b }));
+  for (const [k, v] of Object.entries({ on: false, screen: 'x', asking: [], time: true, reads: [1], data: { a: 1 }, focus: 'x' })) assert.notEqual(keyOf({ ...look, [k]: v }), keyOf(look), k);
+});
+
+// As much of React Query as decides who waits for what: a reload asked for by a
+// write replaces one that is going on, and whoever waited for that one waits on.
+function library() {
+  class Query {
+    constructor(hash) { this.queryHash = hash; this.state = { status: 'success', fetchStatus: 'idle', isInvalidated: false }; }
+    fetch(replace = true) {
+      if (this.now && !replace) return this.now.promise;
+      const old = this.now; const now = {}; now.promise = new Promise((ok, no) => Object.assign(now, { ok, no })); this.now = now; this.state.fetchStatus = 'fetching'; old?.no('replaced');
+      return now.promise.catch((e) => { if (e === 'replaced') return this.now.promise; throw e; });
+    }
+    end(how) { const { now } = this; this.now = null; this.state.fetchStatus = 'idle'; now[how](); }
+  }
+  const queries = ['projects', 'archived'].map((h) => new Query(h)); const mutations = [];
+  const client = { getQueryCache: () => ({ getAll: () => queries }), getMutationCache: () => ({ getAll: () => mutations }), refetchQueries: () => Promise.all(queries.map((q) => q.fetch().catch(() => {}))) };
+  const restore = (id) => { const m = { state: { status: 'pending', variables: id } }; mutations.push(m); client.refetchQueries().then(() => { m.state.status = 'success'; }); };
+  return { client, restore, projects: queries[0], archived: queries[1], rest: () => new Promise((r) => setTimeout(r, 5)) };
+}
+await test('a write is seen to wait for its reloads, and no longer than it does', async () => {
+  const l = library(); const read = unseen(l.client, () => ({ name: 'restoreProject' }));
+  l.restore('one'); assert.deepEqual([read().writes, read().waits], [['one'], [['restoreProject', ['archived', 'projects']]]]);
+  l.projects.end('no'); await l.rest(); assert.deepEqual(read().waits, [['restoreProject', ['archived']]]);
+  l.projects.fetch(); const again = read(); // Try again: the same two calls are on their way, and the write waits for one
+  assert.deepEqual(again.queries.map((q) => q[2]), ['fetching', 'fetching']); assert.deepEqual(again.waits, [['restoreProject', ['archived']]]);
+  l.archived.end('ok'); await l.rest(); assert.deepEqual([read().writes, read().waits], [[], []]);
+});
+await test('a reload that is replaced by another is still waited for', async () => {
+  const l = library(); const read = unseen(l.client); l.restore('one'); l.projects.fetch(); await l.rest();
+  assert.deepEqual(read().waits, [[null, ['archived', 'projects']]]);
+  l.archived.end('ok'); l.projects.end('ok'); await l.rest(); assert.deepEqual(read().waits, []);
+});
+
+// ---------- the verdict ----------
+
+const PLAN = { title: 'T', calls: { load: 'load the list' }, bounds: ['One window.'], explorations: [{ name: 'all of it', scenario: 'one' }] };
+// A whole check of the made-up page; `bend` changes its steps or visits.
+const judge = async (fault, bend = (d) => d, more = {}) => { const p = page(fault); return check({ drive: bend({ ...p, restless: [], opened: () => 1, old: () => false }), workers: 1, plan: PLAN, flows: [FLOW()], ...more }); };
+
+await test('a page that is as drawn passes, and the report says it was finished', async () => {
+  const r = await judge(); assert.deepEqual([r.exhausted, r.merges.sampled, agrees(r)], [true, r.merges.picked, true]);
+  const words = inWords(r, PLAN.calls); assert.doesNotMatch(words, /NOT FINISHED|NOT exhausted/); assert.match(words, /Nowhere\./);
+});
+await test('a search that ran out of time fails, and the report says so first', async () => {
+  const r = await judge(null, (d) => d, { minutes: -10 });
+  assert.equal(r.exhausted, false); assert.equal(agrees({ ...r, disagreements: [], troubles: [], merges: { ...r.merges, differ: [] } }), false);
+  const lines = inWords(r, PLAN.calls).split('\n'); assert.match(lines[2], /^\*\*NOT FINISHED.*"all of it" stopped: out of time/);
+  assert.ok(!lines.some((l) => /^(Nowhere|Nothing|Nothing found)\.$/.test(l)));
+});
+await test('a step that goes wrong leaves the search unfinished', async () => {
+  const r = await judge(null, (d) => ({ ...d, step: async (s) => (s.control === 'button:Try again' ? { kind: 'cannot be done', error: 'it fell over' } : d.step(s)) }));
+  assert.deepEqual([r.exhausted, agrees(r)], [false, false]); assert.match(r.runs[0].cut, /steps went wrong/);
+});
+await test('a sample that differs fails, and one that was cut short is not counted', async () => {
+  const bend = (d) => ({ ...d, visit: async (scenario, steps) => { const c = await d.visit(scenario, steps); return steps.length > 3 ? { ...c, key: 'elsewhere' } : c; } });
+  const r = await judge(null, bend); assert.ok(r.merges.differ.length); assert.equal(agrees({ ...r, troubles: [], disagreements: [] }), false);
+  const g = (await look()).graph; const none = await checkMerges({ graph: g, visit: page().visit, until: 0 });
+  assert.ok(none.picked > 0); assert.equal(none.sampled, 0);
+  assert.equal(agrees({ exhausted: true, disagreements: [], troubles: [], merges: none }), false);
+});
+await test('a lost press is walked once more, and told when it was not lost again', async () => {
+  const losing = (d, always) => ({ ...d, step: async (s) => ({ ...(await d.step(s)), lost: s.control === 'button:Try again' ? 'Try again' : null }), visit: async (sc, steps) => ({ ...(await d.visit(sc, steps)), lost: always && steps.at(-1)?.control === 'button:Try again' ? 'Try again' : null }) });
+  const yes = await judge(null, (d) => losing(d, true)); assert.deepEqual(yes.findings.map((f) => [f.kind, f.state, f.controls]), [['lost press', 'list.failed', ['Try again']]]); assert.ok(agrees(yes));
+  const no = await judge(null, (d) => losing(d, false)); assert.ok(no.troubles.some((t) => /was not lost this time/.test(t.text))); assert.ok(!agrees(no));
+});
+await test('a list that is cut says how long it was', async () => {
+  const r = await judge(null, (d) => ({ ...d, restless: Array.from({ length: 8 }, (_, i) => i) }));
+  assert.equal(r.troubles.length, 6); assert.equal(r.troubles.at(-1).text, 'and 3 more of these, 8 in all');
+});
+await test('coming back to the tab is tried, and is no way out that the page offers', async () => {
+  const p = page('dead end'); const step = async (x) => (x.do === 'return' && (await p.step({ do: 'look' })).screen === 'Broken' ? p.step({ control: 'button:Try again' }) : p.step(x));
+  const r = await explore({ ...p, step, scenario: 'one' }); const c = compareWithFlows(r.graph, [FLOW()]);
+  assert.deepEqual(deadEnds(r.graph).map((n) => n.steps), [[{ do: 'fail', call: 'load' }]]);
+  assert.equal(c.stuck[0].text, 'list.failed: nothing on the page moves it on; only leaving it, reloading it or going to another tab and back does');
+});
+
+// ---------- licences ----------
+
+await test('every bundled package brings its licence, and one without stops the build', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'notices-'))); const put = (f, text) => { const to = path.join(root, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, text); return to; };
+  put('LICENSE', 'The app, MIT'); const a = put('node_modules/@x/a/dist/i.js', ''); put('node_modules/@x/a/package.json', '{"name":"@x/a","version":"1.0.0","license":"MIT"}'); put('node_modules/@x/a/LICENSE.md', 'Copyright A');
+  const b = put('node_modules/b/i.js', ''); put('node_modules/b/package.json', '{"name":"b","version":"2.0.0","license":"ISC"}');
+  assert.equal(packageOf(`${a}?v=1`), path.join(root, 'node_modules/@x/a')); assert.equal(packageOf(path.join(root, 'src/i.js')), null);
+  assert.equal(noticeOf(path.join(root, 'node_modules/@x/a')).text, 'Copyright A');
+  const run = (modules, opts = {}, more = {}) => { const bundle = { 'app.js': { type: 'chunk', fileName: 'app.js', code: 'x pic.svg', modules: Object.fromEntries(modules.map((m) => [m, { renderedLength: 1 }])) }, 'assets/pic.svg': { type: 'asset', fileName: 'assets/pic.svg', source: '' }, 'assets/f.woff2': { type: 'asset', fileName: 'assets/f.woff2', source: '' }, ...more }; let out; notices({ root, app: 'App', ...opts }).generateBundle.handler.call({ getWatchFiles: () => [], info() {}, emitFile: (f) => { out = f.source; } }, {}, bundle); return { out, left: Object.keys(bundle) }; };
+  const { out, left } = run([a]); assert.match(out, /The app, MIT[\s\S]*@x\/a 1\.0\.0 \(MIT\)[\s\S]*Copyright A/); assert.deepEqual(left, ['app.js', 'assets/pic.svg']); // the font nobody uses is gone
+  assert.throws(() => run([a, b]), /b 2\.0\.0 \(ISC, no author\) brings no text/); assert.match(run([a, b], { texts: { b: 'Copyright B' } }).out, /Copyright B/);
+  const css = { 'a.css': { type: 'asset', fileName: 'a.css', source: 'url(f.woff2) app.js' } }; css['b.css'] = { type: 'asset', fileName: 'b.css', source: 'a.css' }; css['a.css'].source += ' b.css';
+  assert.throws(() => run([a], {}, css), /the font f\.woff2 has no licence text/); assert.match(run([a], { files: { f: 'OFL' } }, css).out, /OFL/);
 });
 
 console.log(failures ? `\n${failures} mock test(s) failed` : '\nall mock tests passed');

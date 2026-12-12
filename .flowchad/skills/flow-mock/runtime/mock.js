@@ -9,6 +9,8 @@
 //   data             () => the store, part of what tells two configurations apart
 //   scenarios        { id: () => void } sets the store up
 //   onPage           () => is the flow's page on screen?
+//   hidden           () => what the app has going on that no screen shows and the
+//                    next step depends on: writes that still wait for a reload
 //   chrome           selector: around the flow, not part of it
 //   notice           selector: one passing message, such as a toast
 //   gone             selector: on its way out, so not on screen
@@ -20,6 +22,10 @@
 // shared origin; on its own the page reads it from its address, after the "?".
 
 export const fault = (code) => new Error(code);
+
+// All that is known to tell one configuration from another. Whatever decides what
+// the next step does has to be in here: two moments with one key count as one.
+export const keyOf = ({ on, screen, asking, time, reads, data, focus, hidden }) => JSON.stringify([on, screen, asking, time, reads, data, focus, hidden]);
 
 const FAIL_WINDOW = 60; // ms without a new try before a failing call counts as given up
 const SLOW = 1500; // timers from here on are passing time, not work in progress
@@ -73,7 +79,7 @@ export function installMock(config) {
   const short = new Set(); const slow = new Map(); let made = 0;
   // The clock stands still while time is held: an app that takes the time of day
   // into account, as a message does that was pointed at, would differ by the second.
-  const RealDate = window.Date; let clock = holdTime ? RealDate.now() : null; let behind = 0;
+  const RealDate = window.Date; let clock = holdTime ? RealDate.now() : null; let behind = 0; const began = clock;
   const now = () => clock ?? RealDate.now() - behind;
   window.Date = new Proxy(RealDate, { construct: (d, args, as) => Reflect.construct(d, args.length ? args : [now()], as), apply: () => new RealDate(now()).toString(), get: (d, key) => (key === 'now' ? now : Reflect.get(d, key)) });
   window.setTimeout = (fn, ms = 0, ...args) => {
@@ -100,6 +106,7 @@ export function installMock(config) {
     if (kind === 'always') return Promise.resolve(copy(config.always[name](data)));
     return new Promise((resolve, reject) => {
       const c = { id: ++calls, name, kind, data: copy(data), resolve, reject };
+      if (kind === 'write' && sending) { tries.set(sending, c); c.outcome = 'waiting'; }
       if (!kind) {
         // Off the flow's page the app may ask for anything: it just waits.
         if (config.onPage()) complain(`The page called ${name}, which nothing answers`);
@@ -117,7 +124,10 @@ export function installMock(config) {
     if (i < 0) throw new Error(`no call to ${which} is waiting`);
     return pending.splice(i, 1)[0];
   };
-  const note = (c, outcome) => { outcomes[c.name] = outcome; failed ||= outcome === 'failed'; if (c.kind === 'write') { lastWrite = { name: c.name, outcome, id: c.id }; latest[c.name] = c.id; } changed(); };
+  // the form a write was sent from, and how that last try went
+  const tries = new WeakMap(); let sending = null;
+  document.addEventListener('submit', (e) => { const form = e.target; sending = form; if (!tries.has(form)) tries.set(form, { outcome: 'not sent' }); native.set(() => { if (sending === form) sending = null; }, 1000); }, true);
+  const note = (c, outcome) => { c.outcome = outcome; outcomes[c.name] = outcome; failed ||= outcome === 'failed'; if (c.kind === 'write') { lastWrite = { name: c.name, outcome, id: c.id }; latest[c.name] = c.id; } changed(); };
   function answer(which) {
     const c = take(which);
     try { const r = copy(config[`${c.kind}s`][c.name](c.data)); note(c, 'answered'); c.resolve(r); } catch (e) { note(c, 'failed'); c.reject(e); }
@@ -150,6 +160,7 @@ export function installMock(config) {
     all: (selector) => all(selector).filter(drawn),
     sees: (selector, text) => all(selector).some((el) => drawn(el) && (text === undefined || words(el).includes(text))),
     outcome: (name) => outcomes[name],
+    tried: (selector) => tries.get(all(selector).find(drawn))?.outcome, // how the last try of this very form went
     waiting: (name) => pending.some((c) => c.name === name),
     lastWrite: () => lastWrite,
     // passing messages that came after a write, newest last; `old` once the same was tried again
@@ -203,7 +214,7 @@ export function installMock(config) {
       const s = getComputedStyle(node);
       if (s.display === 'none' || s.visibility === 'hidden' || (config.gone && node.matches(config.gone))) return;
       const role = node.getAttribute('role');
-      const marks = [(role !== 'presentation' && role !== 'none' && role) || (/^(A|BUTTON|INPUT|UL|H\d)$/.test(node.tagName) ? node.tagName.toLowerCase() : ''), node.disabled && 'off', node.getAttribute('aria-busy') === 'true' && 'busy', node.getAttribute('aria-invalid') === 'true' && 'invalid', node.getAttribute('aria-expanded') === 'true' && 'open', node.getAttribute('data-slot') === 'skeleton' && 'skeleton', node.tagName === 'INPUT' && `=${node.value}`].filter(Boolean);
+      const marks = [(role !== 'presentation' && role !== 'none' && role) || (/^(A|BUTTON|INPUT|UL|H\d)$/.test(node.tagName) ? node.tagName.toLowerCase() : ''), node.disabled && 'off', node.getAttribute('aria-busy') === 'true' && 'busy', node.getAttribute('aria-invalid') === 'true' && 'invalid', node.getAttribute('aria-expanded') === 'true' && 'open', node.getAttribute('data-slot') === 'skeleton' && 'skeleton', node.tagName === 'INPUT' && `=${node.value}`, node.tagName === 'FORM' && tries.has(node) && `form, ${tries.get(node).outcome}`].filter(Boolean);
       if (marks.length) seen.push(`<${marks.join(' ')}>`);
       for (const child of node.childNodes) walk(child);
     };
@@ -230,14 +241,15 @@ export function installMock(config) {
     // Where the keyboard is decides what Escape does, as soon as something is open.
     const open = see.sees('[role=dialog], [role=alertdialog], [role=listbox], [role=menu]'); const at = document.activeElement;
     const focus = open && at && at !== document.body ? `${at.getAttribute('role') || ROLES[at.tagName] || at.tagName}:${at.matches(CONTROLS) ? nameOf(at) : ''}` : null;
+    const hidden = config.onPage() && config.hidden ? config.hidden() : null;
     const reads = Object.entries(outcomes).filter(([name]) => config.reads[name]).sort();
     return {
       on: config.onPage(), states: states(), screen, texts, waiting, time, outcomes: { ...outcomes }, failed, lost, loud: [...loud],
       controls: controls().map(({ key, role, popup, typed }) => ({ key, role, popup, typed })),
-      open, focus,
-      // All that is known to tell this configuration from another. What a write led
-      // to is on screen or it is not; keeping it here would hide that it is not.
-      key: JSON.stringify([config.onPage(), screen, asking, time, reads, config.data(), focus]),
+      open, focus, hidden,
+      // How a write ended is on screen or it is not; keeping it here would hide that it is not.
+      key: keyOf({ on: config.onPage(), screen, asking, time, reads, data: config.data(), focus, hidden }),
+      aged: clock === null ? 0 : clock - began, // how long the page has been open, by its own clock
     };
   }
 
@@ -266,9 +278,14 @@ export function installMock(config) {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, text);
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }
+  // Off to another tab and back, as the page is told of it. Many apps load again then.
+  function comeBack() {
+    const told = (hidden) => { Object.defineProperty(document, 'hidden', { value: hidden, configurable: true }); Object.defineProperty(document, 'visibilityState', { value: hidden ? 'hidden' : 'visible', configurable: true }); window.dispatchEvent(new Event(hidden ? 'blur' : 'focus')); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); };
+    told(true); told(false); delete document.hidden; delete document.visibilityState;
+  }
   const need = (key) => { const el = control(key); if (!el) throw new Error(`"${key}" cannot be used here`); return el; };
   // The steps that need no real mouse or keyboard, for the checker too.
-  const server = { answer: (s) => answer(s.call), fail: (s) => fail(s.call), time: passTime };
+  const server = { answer: (s) => answer(s.call), fail: (s) => fail(s.call), time: passTime, return: comeBack };
   async function perform(step) {
     if (server[step.do]) server[step.do](step);
     else if (step.do === 'click') click(need(step.control));
@@ -304,7 +321,7 @@ export function installMock(config) {
 
   const mock = {
     call, config, loud, hurry: () => asked.still || busy || failing.size > 0,
-    configuration, controls, control, settled, perform, states,
+    configuration, controls, control, settled, perform, states, lastWrite: () => lastWrite,
     ready: false,
     // Called once the app is on its way: walks to the state that was asked for.
     async start() {

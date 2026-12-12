@@ -10,7 +10,7 @@
 import { END, START, proposal, stateEdges } from '../../flow-walk/scripts/flowfile.mjs';
 
 export const stepKey = (step) => JSON.stringify(step);
-const PERSON = new Set(['click', 'fill', 'escape', 'outside']);
+const PERSON = new Set(['click', 'fill', 'escape', 'outside', 'return']);
 export const byPerson = (step) => PERSON.has(step.do);
 
 // What can happen next: whatever a person can use, and whatever the server or
@@ -25,6 +25,7 @@ export function nextSteps(config, { fills = [], skip = [] } = {}) {
     ...left.filter((c) => !c.typed || c.popup || c.role === 'combobox').map((c) => ({ do: 'click', control: c.key })),
     ...fills.filter((f) => Object.keys(f.values).every((k) => has.has(k))).map((f) => ({ do: 'fill', name: f.name, values: f.values })),
     ...(config.open ? [{ do: 'escape' }, { do: 'outside' }] : []),
+    { do: 'return' },
   ];
 }
 
@@ -37,17 +38,17 @@ const FRESH = 12; // what starting over costs, in steps
 export async function explore({ open, step: take, scenario, start = [], options = {}, limit = Infinity, until = Infinity, workers = 1, old = () => false, graph = { nodes: new Map(), edges: new Map(), starts: [], troubles: [] }, log = () => {} }) {
   const at = (node, step) => `${node.key}${stepKey(step)}`;
   const here = new Map(); // key -> node of this search, with the steps nobody took yet
-  let tried = 0; let repeated = 0; let cut = null; let working = 0; let told = 0;
+  const before = graph.troubles.length; let tried = 0; let repeated = 0; let cut = null; let working = 0; let told = 0;
   const meet = (config) => {
     if (!graph.nodes.has(config.key)) graph.nodes.set(config.key, { key: config.key, config, out: new Map() });
-    const node = graph.nodes.get(config.key);
-    if (!here.has(node.key)) {
+    for (const queue = [graph.nodes.get(config.key)]; queue.length;) {
+      const node = queue.pop(); if (here.has(node.key)) continue;
       here.set(node.key, node);
-      const steps = nextSteps(config, options);
+      const steps = nextSteps(node.config, options);
       node.left = steps.filter((s) => !graph.edges.has(at(node, s)));
-      for (const s of steps) { const e = graph.edges.get(at(node, s)); if (e?.to) meet(graph.nodes.get(e.to).config); } // known from an earlier search
+      for (const s of steps) { const e = graph.edges.get(at(node, s)); if (e?.to) queue.push(graph.nodes.get(e.to)); } // known from an earlier search
     }
-    return node;
+    return graph.nodes.get(config.key);
   };
   const trouble = (found, node, step) => graph.troubles.push({ kind: found.kind || 'cannot be done', text: found.error, key: node?.key, step });
   const arrive = async (w) => {
@@ -108,7 +109,10 @@ export async function explore({ open, step: take, scenario, start = [], options 
   // A configuration is judged only when everything on it was tried: a control that
   // was left out may be the way on.
   const untried = (n) => n.config.controls.some((c) => options.skip?.includes(c.key) && !graph.edges.has(at(n, { do: 'click', control: c.key })));
-  for (const n of here.values()) n.done = !n.left.length && !untried(n);
+  // A step that went wrong leaves a place nobody looked into.
+  const wrong = graph.troubles.length - before; if (!cut && wrong) cut = `${wrong} steps went wrong`;
+  const broken = new Set([...graph.edges.values()].filter((e) => !e.to).map((e) => e.from));
+  for (const n of here.values()) n.done = !n.left.length && !untried(n) && !broken.has(n.key);
   shortest(graph);
   log(`${scenario}: ${here.size} configurations, ${tried} steps tried${cut ? `, stopped: ${cut}` : ', none left'}`);
   return { graph, scenario, configurations: here.size, tried, repeated, exhausted: !cut, cut };
@@ -118,7 +122,7 @@ export async function explore({ open, step: take, scenario, start = [], options 
 export function difference(a, b) {
   const [x, y] = [a, b].map((c) => (c.screen || '').split('\n')); const i = x.findIndex((t, n) => t !== y[n]);
   if (i >= 0 || x.length !== y.length) { const n = i < 0 ? x.length : i; return `"${x[n] ?? 'nothing more'}" one time and "${y[n] ?? 'nothing more'}" another`; }
-  const part = ['waiting', 'time', 'focus', 'outcomes', 'states'].find((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  const part = ['waiting', 'time', 'focus', 'hidden', 'outcomes', 'states'].find((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
   return part ? `${part}: ${JSON.stringify(a[part])} one time and ${JSON.stringify(b[part])} another` : 'the screen is the same, what lies behind it is not';
 }
 
@@ -144,9 +148,14 @@ export const placed = (graph) => graph.troubles.map(({ key, step, ...t }) => { c
 
 const changeOf = (graph) => [...graph.edges.values()].filter((e) => e.to && e.to !== e.from).map((e) => ({ ...e, a: graph.nodes.get(e.from).config, b: graph.nodes.get(e.to).config }));
 
+// Going to another tab and back may load the page again, but the page offers no
+// such thing: a moment that only this leads out of is a dead end all the same.
+const offered = (graph) => changeOf(graph).filter((e) => e.step.do !== 'return');
+export const onlyReturn = (graph, node) => changeOf(graph).some((e) => e.from === node.key && e.step.do === 'return');
+
 // Configurations that nothing leads out of, though the flow has not ended.
 export function deadEnds(graph) {
-  const left = new Set(changeOf(graph).map((e) => e.from));
+  const left = new Set(offered(graph).map((e) => e.from));
   return [...graph.nodes.values()].filter((n) => n.done && n.config.on && !left.has(n.key));
 }
 
@@ -154,7 +163,7 @@ export function deadEnds(graph) {
 // A group with a configuration that was not looked into is not judged.
 export function closedLoops(graph) {
   const out = new Map([...graph.nodes.keys()].map((k) => [k, []]));
-  for (const e of changeOf(graph)) out.get(e.from).push(e.to);
+  for (const e of offered(graph)) out.get(e.from).push(e.to);
   // Tarjan's strongly connected components, without recursion
   const index = new Map(); const low = new Map(); const stack = []; const on = new Set(); const groups = [];
   for (const root of out.keys()) {
@@ -179,14 +188,17 @@ export function closedLoops(graph) {
   }).map((g) => g.map((k) => graph.nodes.get(k)).sort((a, b) => a.steps.length - b.steps.length));
 }
 
-// Presses that were lost: one for each control and the state it happened in.
+// Presses that were lost, by the state it happened in: whatever moves there moves
+// every control with it, so several controls are one fault.
 export function lostPresses(graph) {
   const found = new Map();
   for (const e of graph.edges.values()) {
     if (!e.lost || !e.to) continue;
     const a = graph.nodes.get(e.from); const ids = Object.values(a.config.states).flat(); const region = Object.keys(a.config.states).find((r) => a.config.states[r].join() !== graph.nodes.get(e.to).config.states[r].join());
-    const state = a.config.states[region]?.join() || ids.join(', '); const k = `${e.lost} ${state}`; const steps = [...a.steps, e.step];
-    if (!found.has(k) || steps.length < found.get(k).steps.length) found.set(k, { control: e.lost, state, scenario: a.scenario, steps, node: graph.nodes.get(e.to), times: (found.get(k)?.times || 0) + 1 }); else found.get(k).times++;
+    const state = a.config.states[region]?.join() || ids.join(', '); const steps = [...a.steps, e.step]; const way = { control: e.lost, scenario: a.scenario, steps, key: e.to };
+    if (!found.has(state)) found.set(state, { state, ways: [] });
+    const { ways } = found.get(state); const i = ways.findIndex((w) => w.control === e.lost);
+    if (i < 0) ways.push(way); else if (steps.length < ways[i].steps.length) ways[i] = way;
   }
   return [...found.values()];
 }
@@ -197,7 +209,10 @@ export function lostPresses(graph) {
 // those words is on screen.
 export function silentFailures(graph) {
   const failed = []; const said = new Map();
-  const usual = new Set([...graph.nodes.values()].filter((n) => !n.config.failed).flatMap((n) => n.config.texts));
+  // Words that can be read without any failure: on whatever is reached without one.
+  const well = new Set(graph.starts.filter((s) => !graph.nodes.get(s.key).config.failed).map((s) => s.key));
+  for (const k of well) for (const e of graph.nodes.get(k).out.values()) if (e.outcome !== 'failed') well.add(e.to);
+  const usual = new Set([...well].flatMap((k) => graph.nodes.get(k).config.texts));
   for (const e of graph.edges.values()) {
     if (!e.to || !(e.step.do === 'fail' || e.step.do === 'answer')) continue;
     const b = graph.nodes.get(e.to); const call = e.step.call;
@@ -256,7 +271,7 @@ export function compareWithFlows(graph, flows) {
       const arrow = drawn.get(`${START} → ${at(graph.nodes.get(s.key).config)}`);
       if (arrow) arrow.seen = true; else add('arrow not drawn', `the page starts in ${at(graph.nodes.get(s.key).config)}`, graph.nodes.get(s.key));
     }
-    const missing = new Map(); const moved = new Set();
+    const missing = new Map(); const moved = new Set(); const returns = new Set();
     for (const e of changes) {
       const [from, to] = [at(e.a), at(e.b)];
       if (!from || !to) continue; // already said: not drawn
@@ -264,7 +279,7 @@ export function compareWithFlows(graph, flows) {
       if (from === to) continue;
       const arrow = drawn.get(`${from} → ${to}`);
       if (to === END) { e.leaves = true; if (arrow && !arrow.rest) { arrow.seen = true; graph.edges.get(`${e.from}${stepKey(e.step)}`).drawn = true; } continue; }
-      moved.add(from);
+      (e.step.do === 'return' ? returns : moved).add(from);
       if (!arrow) { const k = `${from} → ${to}`; if (!missing.has(k)) missing.set(k, e); continue; }
       arrow.seen = true; arrow[byPerson(e.step) ? 'person' : 'other'] ||= e;
     }
@@ -278,7 +293,7 @@ export function compareWithFlows(graph, flows) {
     arrows.push(...[...drawn.values()].filter((a) => !a.rest));
     const rests = new Set([...drawn.values()].filter((a) => a.ends).map((a) => a.from));
     const searched = (id) => nodes.every((n) => !n.left?.length || !Object.values(n.config.states).flat().includes(id)); // else the way on may be what was still to try
-    for (const id of states) if (visits.has(id) && visits.get(id).config.on && searched(id) && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only leaving or reloading does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps });
+    for (const id of states) if (visits.has(id) && visits.get(id).config.on && searched(id) && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only leaving it, reloading it${returns.has(id) ? ' or going to another tab and back' : ''} does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps, key: visits.get(id).key });
   }
   // the page was left from a place where no flow says it can be
   const left = changes.find((e) => e.leaves && !graph.edges.get(`${e.from}${stepKey(e.step)}`).drawn && !Object.values(e.b.states).flat().length);
@@ -294,6 +309,7 @@ const CALLS = { answer: 'the server answers', fail: 'the server fails at' };
 export function sayStep(step, calls = {}) {
   if (CALLS[step.do]) return `${CALLS[step.do]} "${calls[step.call] || step.call}"`;
   if (step.do === 'time') return 'a few seconds pass';
+  if (step.do === 'return') return 'go to another tab and come back';
   if (step.do === 'fill') return `fill in ${step.name}`;
   if (step.do === 'escape') return 'press Escape';
   if (step.do === 'outside') return 'click outside';
@@ -316,22 +332,23 @@ export async function checkMerges({ graph, visit, sample = 50, workers = 1, unti
   const onward = new Map();
   for (const e of graph.edges.values()) if (e.to) (onward.get(e.from) || onward.set(e.from, []).get(e.from)).push(e);
   const tasks = picked.flatMap((o) => (onward.get(o.to.key) || []).map((e) => ({ o, e })));
-  const differ = []; let next = 0; let tried = 0;
+  const differ = []; let next = 0; let tried = 0; const open = new Map(picked.map((o) => [o, 0])); for (const { o } of tasks) open.set(o, open.get(o) + 1);
   await Promise.all(Array.from({ length: workers }, async (_, w) => {
     while (next < tasks.length && Date.now() < until) {
       const { o, e } = tasks[next++]; tried++;
       const found = await visit(o.scenario, [...o.steps, e.step], w, o.to.key);
+      open.set(o, open.get(o) - 1);
       if (found.error || found.key !== e.to) differ.push({ kind: 'same screen, another behaviour', text: found.error || `the next step leads somewhere else: ${difference(graph.nodes.get(e.to).config, found)}`, scenario: o.scenario, steps: [...o.steps, e.step], instead: [...o.to.steps, e.step] });
     }
   }));
-  return { ways: others.length, sampled: picked.length, tried, differ };
+  return { ways: others.length, picked: picked.length, sampled: [...open.values()].filter((n) => !n).length, tried, differ };
 }
 
 // The plainest way to show a state: little going on around it, then few steps.
 export function plainest(graph, plain = () => true) {
   const best = new Map();
   for (const n of graph.nodes.values()) {
-    const cost = (plain(n) ? 0 : 1000) + n.config.waiting.length * 10 + n.steps.filter((s) => s.do === 'fail').length * 3 + n.steps.length;
+    const cost = (plain(n) ? 0 : 1000) + n.config.waiting.length * 10 + n.steps.filter((s) => s.do === 'fail' || s.do === 'return').length * 3 + n.steps.length;
     for (const id of Object.values(n.config.states).filter((ids) => ids.length === 1).flat()) if (!best.has(id) || cost < best.get(id).cost) best.set(id, { cost, node: n });
   }
   return new Map([...best].map(([id, { node }]) => [id, node]));

@@ -17,9 +17,9 @@ stateDiagram-v2
     loading --> shown : the server answers
     loading --> empty : the server has none
     loading --> failed : four tries failed
-    failed --> loading : Try again
+    failed --> loading : Try again, back from another tab
     shown --> outdated : loading it again failed
-    outdated --> refreshing : Try again
+    outdated --> refreshing : Try again, back from another tab
     refreshing --> shown : the server answers
     refreshing --> outdated : failed again
     shown --> [*] : open a project
@@ -44,8 +44,8 @@ stateDiagram-v2
 | From | To | Caused by |
 | --- | --- | --- |
 | `list.loading` | `list.shown` / `list.empty` / `list.failed` | server: answers / has none / fails |
-| `list.failed` | `list.loading` | you: Try again |
+| `list.failed` | `list.loading` | you: Try again, or come back from another tab |
 | `list.shown` | `list.outdated` | server: fails when the list is loaded again |
-| `list.outdated` | `list.refreshing` | you: Try again |
+| `list.outdated` | `list.refreshing` | you: Try again, or come back from another tab |
 | `list.refreshing` | `list.shown` / `list.outdated` | server: answers / fails |
 | `list.empty` | `create.open` | you: New project |

@@ -38,10 +38,25 @@ async function byHand(host, app, step, id, touch) {
     await use(row.locator(`[data-server=${step.do}]`).first());
   } else if (step.do === 'click') await use(await control(step.control));
   else if (step.do === 'fill') for (const [key, text] of Object.entries(step.values)) await (await control(key)).fill(text);
+  else if (step.do === 'return') await app.evaluate(() => globalThis.flowMock.perform({ do: 'return' }));
   else if (step.do === 'time') await use(app.locator('h1').first());
   else if (step.do === 'escape') await (await app.locator('body').elementHandle()).press('Escape');
   else await app.locator('body').click({ position: { x: 3, y: 3 }, force: true });
   await host.waitForFunction((s) => globalThis.lit.has(s), id, { timeout: 9000 });
+}
+
+// On a phone, what is wrong with a state stands above the bar, whole, and leaves the
+// app and the controls it talks about in sight.
+async function flawShown(page, id, viewport) {
+  const { problems, controls } = await page.evaluate((i) => { const s = states.get(i); return { problems: s.problems, controls: s.controls }; }, id);
+  const card = page.locator('#flaw'); if (!problems.length) return (await card.isVisible()) ? 'shows a problem that is not its own' : null;
+  if (!(await card.isVisible())) return 'does not show its problem';
+  if ((await card.locator('p').textContent()) !== problems.join(' ')) return 'shows another problem';
+  const box = await card.boundingBox(); const frame = await page.locator('iframe').boundingBox(); const bar = await page.locator('#bar').boundingBox();
+  if (frame.y + frame.height > box.y + 1 || box.y + box.height > bar.y + 1 || box.x < 0 || box.x + box.width > viewport.width) return 'shows its problem over something else';
+  const app = await (await page.waitForSelector('iframe')).contentFrame();
+  for (const name of controls) { const b = await app.getByRole('button', { name, exact: true }).boundingBox(); if (!b || b.y < 0 || b.y + b.height > box.y) return `has "${name}", which its problem is about, out of sight`; }
+  return null;
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
@@ -113,8 +128,18 @@ async function main(argv) {
       if (!lit.includes(id)) { missed++; state.notes[size] = `Not reached: the page is in ${lit.join(', ')}.`; process.stdout.write(`  ! ${size}: ${id} was picked, the page is in ${lit.join(', ')}\n`); }
       const share = (await page.locator('iframe').boundingBox()).height / viewport.height;
       if (share < 0.75) { missed++; process.stdout.write(`  ! ${size}: the app has only ${Math.round(share * 100)}% of the height in ${id}\n`); }
+      const bad = size === 'phone' ? await flawShown(page, id, viewport) : null; if (bad) { missed++; process.stdout.write(`  ! ${size}: ${id} ${bad}\n`); }
       state.shots[size] = `${id}-${size}.png`;
       await page.screenshot({ path: path.join(out, state.shots[size]) });
+    }
+    // the problem can be closed, and an address with a state's name opens on it
+    const told = await page.evaluate(() => [...states.values()].filter((s) => s.path && s.problems.length).map((s) => [s.id, s.hash]));
+    if (size === 'phone' && told.length) { await pick(page, told[0][0]); await page.locator('#flaw button').click(); if (await page.locator('#flaw').isVisible()) { missed++; process.stdout.write('  ! the problem does not close\n'); } }
+    const away = await page.evaluate(() => [...states.values()].filter((s) => s.path && s.path.steps.length).map((s) => [s.id, s.hash]));
+    for (const [i, [id, hash]] of [away[0], ...told].entries()) {
+      if (i) await page.evaluate((h) => { location.hash = h; }, hash); else { await page.goto('about:blank'); await page.goto(`${pathToFileURL(path.resolve(dir, 'index.html')).href}#${hash}`); }
+      const there = await page.waitForFunction((s) => document.body.dataset.busy === 'no' && document.body.dataset.states.split(' ').includes(s), id, { timeout: 20000 }).then(() => true, () => false);
+      if (!there) missed++; process.stdout.write(`${there ? '' : '  ! '}${size}: #${hash}${i ? ', written there later,' : ''} ${there ? 'opens' : 'does not open'} on ${id}\n`);
     }
     await page.close();
   }

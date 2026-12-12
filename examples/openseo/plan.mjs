@@ -3,6 +3,8 @@
 
 export const title = "OpenSEO's Projects page";
 export const intro = "Made from OpenSEO's own components. Tap anything, or pick a state.";
+export const source = "This is a mockup made from OpenSEO's MIT-licensed components. It is not OpenSEO's own site.";
+export const search = "A working mockup of OpenSEO's Projects page, made from its own components around a made-up server. Pick any of its 24 states from the list, such as a failed load, an archived project being restored or a refused name, or tap through the page itself. States where the page has a problem say what is wrong. It is not OpenSEO's own site.";
 export const left = 'OpenSEO went on to another page. This mockup covers the Projects page only.';
 export const order = ['list', 'archived', 'create'];
 export const viewport = { width: 1200, height: 900 };
@@ -38,7 +40,7 @@ export const explorations = [
 // what the check found, in words for whoever looks at the state
 export const problems = {
   'archived.failed silent failure': 'The archived projects did not load, and nothing on the page says so.',
-  'archived.failed no way on': 'There is no Try again: only leaving the page or reloading it helps.',
+  'archived.failed no way on': 'There is no Try again: the list comes back only by leaving the page, reloading it, or going to another tab and back.',
   'archived.outdated silent failure': 'The archived list did not load again, and nothing says that these rows are old.',
   'create.name_refused lost press': 'Press Cancel or Create project in the middle and nothing happens: the message goes, the button moves up, and it takes a second press.',
 };
@@ -52,5 +54,9 @@ export const bounds = [
   'The country and language lists were opened only in an empty dialog over a loaded page.',
   'Several messages that say the same count as one, and a few seconds passing removes all of them.',
   'Buttons that only a screen reader finds were not used.',
-  'Not tried: the keyboard other than Escape, a lost connection, coming back to a tab after five minutes, two people at once.',
+  'A press lands on the middle of a control, once the page is at rest, and animations are off. No double clicks, and no press while something still moves.',
+  'A call fails in one way only, as an internal error. The messages for other failures, such as being signed out or out of credits, were not seen.',
+  'Nothing was typed into the search in the country list, and a name once typed was never taken out again.',
+  'Going to another tab and coming back was tried at every moment, on a page open for less than five minutes. After five, OpenSEO loads the lists again on coming back even when all is well.',
+  'Not tried: the keyboard other than Escape, a lost connection, two people at once.',
 ];

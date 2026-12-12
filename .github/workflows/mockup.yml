@@ -52,13 +52,13 @@ jobs:
   check:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 160
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { which: real, plan: examples/openseo/plan.mjs, minutes: 45 }
-          - { which: planted, plan: examples/openseo/planted.mjs, minutes: 20 }
+          - { which: real, plan: examples/openseo/plan.mjs, minutes: 110 }
+          - { which: planted, plan: examples/openseo/planted.mjs, minutes: 45 }
     env:
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
     steps:

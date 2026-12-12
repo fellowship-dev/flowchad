@@ -4,12 +4,14 @@
 //
 //   node build.mjs --app <checkout of every-app/open-seo> --out <folder> [--plants plants.mjs]
 //
-// It writes app.html, app.js and their assets. The checkout is not changed.
+// It writes app.html, app.js, their assets and NOTICES.txt. The checkout is not changed.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { boundary } from '../../.flowchad/skills/flow-mock/scripts/boundary.mjs';
+import { notices } from '../../.flowchad/skills/flow-mock/scripts/notices.mjs';
+import { texts } from './licences.mjs';
 
 // The sign-in client refuses to start without an http address, and a page opened
 // from a folder has none. Its requests are answered in the page anyway.
@@ -38,7 +40,7 @@ await build({
   root, configFile: false, envFile: false, base: './', mode: 'production', publicDir: false,
   envPrefix: ['VITE_', 'AUTH_MODE'],
   resolve: { tsconfigPaths: true },
-  plugins: [boundary({ root, entry: 'src/router.tsx', serverFunctions: 'src/serverFunctions', routes: 'src/routes', edits: [...EDITS, ...plants] }), react(), tailwind()],
+  plugins: [boundary({ root, entry: 'src/router.tsx', serverFunctions: 'src/serverFunctions', routes: 'src/routes', edits: [...EDITS, ...plants] }), react(), tailwind(), notices({ root, app: 'OpenSEO (MIT)', texts })],
   build: {
     outDir, emptyOutDir: true, sourcemap: false, chunkSizeWarningLimit: 1e6,
     // one classic script: a sandboxed frame without an origin may not load modules
@@ -60,5 +62,3 @@ fs.writeFileSync(path.join(outDir, 'app.html'), `<!doctype html>
 <body><script src="app.js"></script></body>
 </html>
 `);
-// OpenSEO's licence goes with its code.
-fs.copyFileSync(path.join(root, 'LICENSE'), path.join(outDir, 'LICENSE.openseo.txt'));

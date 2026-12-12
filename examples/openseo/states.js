@@ -23,6 +23,7 @@ const archived = (see) => {
     busy: buttons.length > 0 && buttons.every((b) => b.disabled),
     message: last?.outcome,
     answer: see.outcome('getArchivedProjects'),
+    asking: see.waiting('getArchivedProjects'),
   };
 };
 
@@ -34,7 +35,8 @@ const dialog = (see) => {
     countries: see.sees('[data-slot=combobox-content]'),
     languages: see.sees('[data-slot=select-content]'),
     error: see.all(ERRORS).map((e) => e.textContent).join(' '),
-    message: last?.outcome,
+    // this dialog's own try: a message may still be there from one that was closed
+    failed: last?.outcome === 'failed' && see.tried(`${DIALOG} form`) === 'failed',
   };
 };
 const quiet = (d) => d.open && !d.busy && !d.countries && !d.languages;
@@ -49,9 +51,9 @@ export const regions = {
     'list.refreshing': (see) => { const l = list(see); return see.on() && l.rows && l.error && l.again; },
   },
   archived: {
-    'archived.loading': (see) => { const a = archived(see); return see.on() && !a.rows && !a.message && !a.answer; },
+    'archived.loading': (see) => { const a = archived(see); return see.on() && !a.rows && !a.message && (!a.answer || (a.answer === 'failed' && a.asking)); },
     'archived.none': (see) => { const a = archived(see); return see.on() && !a.rows && !a.message && a.answer === 'answered'; },
-    'archived.failed': (see) => { const a = archived(see); return see.on() && !a.rows && !a.message && a.answer === 'failed'; },
+    'archived.failed': (see) => { const a = archived(see); return see.on() && !a.rows && !a.message && a.answer === 'failed' && !a.asking; },
     'archived.shown': (see) => { const a = archived(see); return see.on() && a.rows && !a.busy && !a.message && a.answer === 'answered'; },
     'archived.restoring': (see) => { const a = archived(see); return see.on() && a.rows && a.busy; },
     'archived.restored': (see) => { const a = archived(see); return see.on() && !a.busy && a.message === 'answered' && a.answer === 'answered'; },
@@ -60,14 +62,14 @@ export const regions = {
   },
   create: {
     'create.closed': (see) => see.on() && !dialog(see).open,
-    'create.open': (see) => { const d = dialog(see); return quiet(d) && !d.error && d.message !== 'failed'; },
+    'create.open': (see) => { const d = dialog(see); return quiet(d) && !d.error && !d.failed; },
     'create.country': (see) => { const d = dialog(see); return d.open && d.countries; },
     'create.language': (see) => { const d = dialog(see); return d.open && d.languages; },
     'create.name_missing': (see) => { const d = dialog(see); return quiet(d) && d.error.includes('name is required'); },
     'create.saving': (see) => { const d = dialog(see); return d.open && d.busy; },
     'create.domain_refused': (see) => { const d = dialog(see); return quiet(d) && d.error.includes('valid domain'); },
     'create.name_refused': (see) => { const d = dialog(see); return quiet(d) && d.error.includes('already exists'); },
-    'create.failed': (see) => { const d = dialog(see); return quiet(d) && !d.error && d.message === 'failed'; },
+    'create.failed': (see) => { const d = dialog(see); return quiet(d) && !d.error && d.failed; },
     'create.created': (see) => !see.on() && see.lastWrite()?.name === 'createProject' && see.lastWrite().outcome === 'answered',
   },
 };

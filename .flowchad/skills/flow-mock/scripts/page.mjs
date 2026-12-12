@@ -17,18 +17,24 @@ import { fillTemplate } from '../../flow-diff/scripts/compare.mjs';
 export class PageError extends Error {}
 const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), '../templates/mock.html');
 
+// A state's name in an address: some hosts pass on letters, digits and hyphens only.
+export const slug = (id) => id.replace(/[^a-z0-9]+/gi, '-');
+
 export function pageData(flows, plan, report) {
   const order = (f) => (plan.order || []).indexOf(f.id) >>> 0; // a flow nobody placed comes last
+  const ids = flows.flatMap((f) => [...proposal(f.charts).nodes.values()].filter((n) => n.sid).map((n) => n.sid));
+  if (new Set(ids.map(slug)).size !== new Set(ids).size) throw new PageError('two states have one name in the address');
   return {
-    title: plan.title, intro: plan.intro, left: plan.left, calls: plan.calls,
+    title: plan.title, intro: plan.intro, left: plan.left, calls: plan.calls, source: plan.source,
     groups: [...flows].sort((a, b) => order(a) - order(b)).map((f) => {
       const { nodes, edges, states } = proposal(f.charts);
       const rest = new Set(edges.filter(([a]) => a === START).map(([, b]) => b));
       return {
         name: f.name,
         states: [...nodes.values()].filter((n) => n.sid).map((n) => ({
-          id: n.sid, name: n.text, shows: (states?.find((s) => s.id === n.sid)?.shows || '').replace(/`/g, ''), rest: rest.has(n.id),
+          id: n.sid, hash: slug(n.sid), name: n.text, shows: (states?.find((s) => s.id === n.sid)?.shows || '').replace(/`/g, ''), rest: rest.has(n.id),
           path: report.paths[n.sid] || null,
+          controls: [...new Set(report.findings.filter((x) => x.state === n.sid).flatMap((x) => x.controls || []))],
           problems: [...new Set(report.findings.filter((x) => x.state === n.sid).map((x) => plan.problems?.[`${n.sid} ${x.kind}`] || x.text))],
         })),
       };
@@ -42,8 +48,10 @@ async function main(argv) {
   if (!dir || !flowDir || !planFile || !reportFile) throw new PageError('usage: page.mjs --page <folder> --flows <folder> --plan <plan.mjs> --report <report.json>');
   if (!fs.existsSync(path.join(dir, 'app.html'))) throw new PageError(`${dir} has no app.html: build the mockup first`);
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
+  if (!fs.existsSync(path.join(dir, 'NOTICES.txt'))) throw new PageError(`${dir} has no NOTICES.txt: the licences of what it holds go with it`);
+  if (!plan.search || plan.search.length > 600) throw new PageError('the plan needs `search`: what the page is, in two to four sentences and under 600 characters');
   const data = pageData(readFlowFiles([flowDir]), plan, JSON.parse(fs.readFileSync(reportFile, 'utf8')));
-  fs.writeFileSync(path.join(dir, 'index.html'), fillTemplate(TEMPLATE, data.title, data));
+  fs.writeFileSync(path.join(dir, 'index.html'), fillTemplate(TEMPLATE, data.title, data).replace('name="claude:search" content=""', () => `name="claude:search" content="${plan.search.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`));
   const all = data.groups.flatMap((g) => g.states);
   process.stdout.write(`${path.join(dir, 'index.html')}: ${all.length} states, ${all.filter((s) => s.path).length} to go to\n`);
 }

@@ -42,12 +42,9 @@ stateDiagram-v2
     domainrefused --> open : type another
     domainrefused --> saving : Create project
     domainrefused --> closed : Cancel, Escape, outside
-    namerefused --> open : type another, the first press of a button
+    namerefused --> open : type another. FAULT, the first press of a button is lost
     namerefused --> closed : Cancel, Escape, outside
     failed --> open : the message leaves
-    closed --> failed : New project, the message is still there
-    failed --> namemissing : Create project, no name
-    namemissing --> failed : type a name, the message is still there
     failed --> saving : Create project
     failed --> closed : Cancel, Escape, outside
 ```
@@ -57,14 +54,14 @@ stateDiagram-v2
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
 | `create.closed` | The Projects page, with New project at the top | `creating` is false |
-| `create.open` | Name, website, country and language | `CreateProjectModal` |
+| `create.open` | Name, website, country and language. A message about an earlier try, in a dialog that was closed, may still be there for a few seconds | `CreateProjectModal` |
 | `create.country` | The list of countries, open over the dialog | `CountryCombobox` |
 | `create.language` | The languages of that country, open over the dialog | `ProjectMarketFields` |
 | `create.name_missing` | "Project name is required" under the name | `createProjectSchema` |
 | `create.saving` | Create project is busy, and nothing closes the dialog | `createMutation.isPending` |
 | `create.domain_refused` | "Enter a valid domain, like acme.com." under the website | `SERVER_FIELD_ERRORS`, `VALIDATION_ERROR` |
 | `create.name_refused` | The name Default is taken as long as it has no website | `SERVER_FIELD_ERRORS`, `CONFLICT` |
-| `create.failed` | The reason, for a few seconds. The dialog stays, with everything typed | `toast.error` |
+| `create.failed` | The reason, for a few seconds. This dialog stays, with everything typed | `toast.error` |
 | `create.created` | The new project's dashboard, with "Project created" | `navigate` to `/p/$projectId` |
 
 ## Transitions
@@ -82,10 +79,7 @@ stateDiagram-v2
 | `create.failed` | `create.saving` / `create.closed` | you: Create project / Cancel |
 | `create.failed` | `create.open` | time: the message leaves |
 | `create.domain_refused` | `create.open` | you: type another website |
-| `create.name_refused` | `create.open` | you: type another name, or press Cancel or Create project in its middle: the message goes, the button moves up, and the press is lost |
-| `create.closed` | `create.failed` | you: New project, while the message is still there |
-| `create.failed` | `create.name_missing` | you: Create project, no name |
-| `create.name_missing` | `create.failed` | you: type a name, while the message is still there |
+| `create.name_refused` | `create.open` | you: type another name. **Fault:** pressing Cancel or Create project in its middle leads here too, because the message goes, the button moves up, and the press is lost |
 | `create.country` | `create.name_missing` / `create.closed` | you: choose, Escape / outside |
 | `create.language` | `create.country` / `create.name_missing` / `create.closed` | you: Country / Create project / Cancel |
 | `create.name_missing` | `create.country` / `create.language` | you: Country / Language |

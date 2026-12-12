@@ -20,6 +20,7 @@ stateDiagram-v2
     loading --> shown : the server has some
     loading --> failed : four tries failed
     none --> [*]
+    failed --> loading : back from another tab
     none --> restored : both lists are loaded again
     shown --> restoring : Restore
     shown --> outdated : loading it again failed, after a project was created
@@ -28,6 +29,9 @@ stateDiagram-v2
     restoring --> notrestored : the server refuses or fails
     restoring --> outdated : done, loading the lists again failed
     outdated --> restoring : Restore
+    outdated --> shown : loaded again, back from another tab
+    outdated --> none : the same, none are left
+    outdated --> restored : the same, the message is still there
     notrestored --> outdated : the message leaves
     restored --> restoring : Restore another
     restored --> shown : the message leaves
@@ -40,9 +44,9 @@ stateDiagram-v2
 
 | ID | What the screen shows | Code today |
 | --- | --- | --- |
-| `archived.loading` | Nothing: the page does not say that it is still asking | `if (archived.length === 0) return null` |
+| `archived.loading` | Nothing: the page does not say that it is still asking, the first time or again | `if (archived.length === 0) return null` |
 | `archived.none` | Nothing, which is right: there is nothing archived | the same line |
-| `archived.failed` | Nothing, as if there were no archived projects. No message and no Try again | the same line |
+| `archived.failed` | Nothing, as if there were no archived projects. No message and no Try again; going to another tab and back asks again | the same line |
 | `archived.shown` | A row for each archived project, each with Restore | `ArchivedProjects` |
 | `archived.restoring` | Every Restore is off until the server is done and both lists are loaded again | `restoreMutation.isPending` |
 | `archived.restored` | "Project restored" for a few seconds; the project has moved up to the list | `toast.success` |
@@ -55,6 +59,8 @@ stateDiagram-v2
 | --- | --- | --- |
 | `archived.loading` | `archived.none` / `archived.shown` / `archived.failed` | server: has none / has some / fails |
 | `archived.shown` | `archived.restoring` | you: Restore |
+| `archived.failed` | `archived.loading` | you: come back from another tab |
+| `archived.outdated` | `archived.shown` / `archived.none` / `archived.restored` | server: answers, after coming back from another tab / has none left / answers while the message is still there |
 | `archived.restoring` | `archived.restored` / `archived.not_restored` | server: done / refuses or fails |
 | `archived.restored` | `archived.restoring` | you: Restore another |
 | `archived.restored` | `archived.shown` / `archived.none` | time: the message leaves / and none are left |
