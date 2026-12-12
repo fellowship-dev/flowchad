@@ -21,9 +21,9 @@
 
 export const fault = (code) => new Error(code);
 
-const FAIL_WINDOW = 120; // ms without a new try before a failing call counts as given up
+const FAIL_WINDOW = 60; // ms without a new try before a failing call counts as given up
 const SLOW = 1500; // timers from here on are passing time, not work in progress
-const TOO_LONG = 60_000; // and past here nobody waits for them
+const TOO_LONG = 30_001; // and past here nobody waits for them
 
 export function installMock(config) {
   let asked = {};
@@ -64,7 +64,7 @@ export function installMock(config) {
   const short = new Set(); const slow = new Map(); let made = 0;
   window.setTimeout = (fn, ms = 0, ...args) => {
     if (typeof fn !== 'function' || ms > TOO_LONG) return native.set(fn, ms, ...args);
-    if (ms >= SLOW && holdTime) { const id = `slow-${++made}`; slow.set(id, { run: () => fn(...args), ms, from: new Error().stack }); changed(); return id; }
+    if (ms >= SLOW && holdTime) { const id = `slow-${++made}`; slow.set(id, { run: () => fn(...args), ms }); changed(); return id; }
     const id = native.set(() => { short.delete(id); fn(...args); }, ms);
     if (ms < SLOW) short.add(id);
     return id;
@@ -77,7 +77,7 @@ export function installMock(config) {
   // ---------- the made-up server ----------
 
   let auto = false; let calls = 0;
-  const pending = []; const outcomes = {}; let lastWrite = null;
+  const pending = []; const outcomes = {}; let lastWrite = null; let failed = false;
   const failing = new Map(); // name -> { error, until }
   const copy = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 
@@ -103,7 +103,7 @@ export function installMock(config) {
     if (i < 0) throw new Error(`no call to ${which} is waiting`);
     return pending.splice(i, 1)[0];
   };
-  const note = (c, outcome) => { outcomes[c.name] = outcome; if (c.kind === 'write') lastWrite = { name: c.name, outcome }; changed(); };
+  const note = (c, outcome) => { outcomes[c.name] = outcome; failed ||= outcome === 'failed'; if (c.kind === 'write') lastWrite = { name: c.name, outcome }; changed(); };
   function answer(which) {
     const c = take(which);
     try { const r = copy(config[`${c.kind}s`][c.name](c.data)); note(c, 'answered'); c.resolve(r); } catch (e) { note(c, 'failed'); c.reject(e); }
@@ -201,12 +201,15 @@ export function installMock(config) {
   function configuration() {
     const { screen, texts } = snapshot();
     const waiting = pending.map((c) => c.name).sort(); const time = slow.size > 0;
+    const asking = pending.map((c) => JSON.stringify([c.name, c.data])).sort();
+    const reads = Object.entries(outcomes).filter(([name]) => config.reads[name]).sort();
     return {
-      on: config.onPage(), states: states(), screen, texts, waiting, time, outcomes: { ...outcomes }, loud: [...loud],
+      on: config.onPage(), states: states(), screen, texts, waiting, time, outcomes: { ...outcomes }, failed, loud: [...loud],
       controls: controls().map(({ key, role, popup, typed }) => ({ key, role, popup, typed })),
       open: see.sees('[role=dialog], [role=alertdialog], [role=listbox], [role=menu]'),
-      // all that is known to tell this configuration from another
-      key: JSON.stringify([config.onPage(), screen, waiting, time, outcomes, config.data()]),
+      // All that is known to tell this configuration from another. What a write led
+      // to is on screen or it is not; keeping it here would hide that it is not.
+      key: JSON.stringify([config.onPage(), screen, asking, time, reads, config.data()]),
     };
   }
 
@@ -279,7 +282,6 @@ export function installMock(config) {
         (document.head || document.documentElement).append(s);
       }
       await settled();
-      mock.early = [...slow.values()].map((t) => `${t.ms} ${t.from}`);
       // What the app put off while it started is no part of the flow: let it run.
       passTime(); await settled();
       try { for (const step of asked.steps) await perform(step); } catch (e) { trouble = e.message; }

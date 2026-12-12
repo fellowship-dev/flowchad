@@ -13,11 +13,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { readFlowFiles, scoreFlows } from '../../flow-walk/scripts/flowfile.mjs';
-import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, plainest, sayPath, silentFailures } from './graph.mjs';
+import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, placed, plainest, sayPath, silentFailures } from './graph.mjs';
 
 export class CheckError extends Error {}
 
@@ -36,59 +37,77 @@ async function act(page, step) {
   else throw new CheckError(`unknown step "${step.do}"`);
 }
 
-export function visitor(pages, url) {
-  let count = 0; const restless = new Set();
-  const look = (page) => page.evaluate(async () => { const calm = await globalThis.flowMock.settled(); return { calm, ...globalThis.flowMock.configuration() }; });
-  const visit = async (scenario, steps, w = 0, expected = null) => {
-    const page = pages[w]; page.broken.length = 0;
-    const last = steps.at(-1);
-    try {
-      await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario, still: true, n: ++count }))}`, { waitUntil: 'commit' });
-      await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 15000, polling: 20 });
-      for (const step of steps.slice(0, -1)) { await act(page, step); await page.evaluate(() => globalThis.flowMock.settled()); }
-      if (expected !== null && (await look(page)).key !== expected) return { kind: 'not the same twice', error: 'the same steps led to another configuration' };
-      if (last) await act(page, last);
-      const { calm, ...config } = await look(page);
-      if (!calm) restless.add(JSON.stringify([scenario, steps]));
-      if (page.broken.length) return { kind: 'script error', error: page.broken[0] };
-      if (config.loud.length) return { kind: 'gap in the mockup', error: config.loud[0] };
-      return config;
-    } catch (e) { return { kind: e instanceof CheckError ? 'lost its way' : 'cannot be done', error: e.message.split('\n')[0] }; }
+const LIFE = 120_000; // a page open for longer would ask the server again by itself
+
+// The page as the search wants it: open one, take a step, or do both from afresh.
+export function driver(pages, url) {
+  let opened = 0; const restless = [];
+  const look = async (page, why) => {
+    const { calm, key, ...config } = await page.evaluate(async () => { const calm = await globalThis.flowMock.settled(); return { calm, ...globalThis.flowMock.configuration() }; });
+    if (!calm) restless.push(why);
+    if (page.broken.length) return { kind: 'script error', error: page.broken[0] };
+    if (config.loud.length) return { kind: 'gap in the mockup', error: config.loud[0] };
+    return { ...config, key: createHash('sha1').update(key).digest('hex') };
   };
-  return { visit, restless, visits: () => count };
+  const safe = async (fn) => { try { return await fn(); } catch (e) { return { kind: e instanceof CheckError ? 'lost its way' : 'cannot be done', error: e.message.split('\n')[0] }; } };
+  const open = (scenario, w = 0) => safe(async () => {
+    const page = pages[w]; page.broken.length = 0; page.born = Date.now();
+    await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario, still: true, n: ++opened }))}`, { waitUntil: 'commit' });
+    await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 15000, polling: 20 });
+    return look(page, scenario);
+  });
+  const step = (s, w = 0) => safe(async () => { await act(pages[w], s); return look(pages[w], s); });
+  const visit = async (scenario, steps, w = 0, expected = null) => {
+    let config = await open(scenario, w);
+    for (const [i, s] of steps.entries()) {
+      if (config.error) return config;
+      if (i === steps.length - 1 && expected !== null && config.key !== expected) return { kind: 'not the same twice', error: 'the same steps led to another configuration' };
+      config = await step(s, w);
+    }
+    return config;
+  };
+  return { open, step, visit, restless, opened: () => opened, old: (w) => Date.now() - pages[w].born > LIFE };
 }
 
 export async function check({ pages, url, plan, flows, minutes = 30, sample = 60, log = () => {} }) {
   const began = Date.now(); const until = began + minutes * 60_000;
-  const { visit, restless, visits } = visitor(pages, url); const workers = pages.length;
+  const { open, step, visit, restless, opened, old } = driver(pages, url); const workers = pages.length;
   let graph; const runs = [];
   for (const x of plan.explorations) {
-    const r = await explore({ visit, scenario: x.scenario, start: x.start, options: { fills: plan.fills, skip: x.skip }, workers, until, graph, log });
-    graph = r.graph; runs.push({ name: x.name, scenario: x.scenario, whatIf: !!x.whatIf, skip: x.skip || [], configurations: r.configurations, tried: r.tried, exhausted: r.exhausted, cut: r.cut });
+    const r = await explore({ open, step, old, scenario: x.scenario, start: x.start, options: { fills: plan.fills, skip: x.skip }, workers, until, graph, log });
+    graph = r.graph; runs.push({ name: x.name, scenario: x.scenario, whatIf: !!x.whatIf, skip: x.skip || [], configurations: r.configurations, tried: r.tried, repeated: r.repeated, exhausted: r.exhausted, cut: r.cut });
   }
   const whatIf = new Set(plan.explorations.filter((x) => x.whatIf).map((x) => x.scenario));
   const merges = await checkMerges({ graph, visit, sample, workers, until: until + 5 * 60_000 });
   const compared = compareWithFlows(graph, flows);
+  const paths = plainest(graph, (n) => !whatIf.has(n.scenario));
+  // The way to each state and fault was put together from many walks: walk it once more.
+  const lost = []; let confirmed = 0;
+  const confirm = async (nodes) => {
+    const all = [...new Set(nodes)]; let next = 0;
+    await Promise.all(pages.map(async (_, w) => { while (next < all.length) { const n = all[next++]; const c = await visit(n.scenario, n.steps, w); if (c.key === n.key) confirmed++; else lost.push({ kind: 'not the same twice', text: c.error || 'the whole way on a fresh page led elsewhere', scenario: n.scenario, steps: n.steps }); } }));
+  };
   const at = (node) => ({ scenario: node.scenario, steps: node.steps, states: Object.values(node.config.states).flat() });
   const silent = new Map();
-  for (const s of silentFailures(graph)) {
+  const silences = silentFailures(graph); const ends = deadEnds(graph).slice(0, 10); const loops = closedLoops(graph);
+  for (const s of silences) {
     const k = at(s.node).states.join();
-    const here = { call: s.call, looks: s.looks, state: s.state, ...at(s.node) };
+    const here = { call: s.call, looks: s.looks, state: s.state, node: s.node, ...at(s.node) };
     const old = silent.get(`${s.call} ${s.state}`) || { ...here, where: new Set() };
     if (s.node.steps.length < old.steps.length) Object.assign(old, here);
     old.where.add(k); silent.set(`${s.call} ${s.state}`, old);
   }
-  const paths = plainest(graph, (n) => !whatIf.has(n.scenario));
+  await confirm([...paths.values(), ...ends, ...loops.map((g) => g[0]), ...[...silent.values()].map((s) => s.node)]);
   return {
-    page: plan.title, minutes: Math.round((Date.now() - began) / 6000) / 10, visits: visits(), runs, bounds: plan.bounds,
+    page: plan.title, minutes: Math.round((Date.now() - began) / 6000) / 10, opened: opened(), runs, bounds: plan.bounds,
     exhausted: runs.every((r) => r.exhausted), configurations: graph.nodes.size, steps: graph.edges.size,
-    states: { drawn: compared.drawn, reached: compared.reached.size }, arrows: compared.arrows, merges,
+    states: { drawn: compared.drawn, reached: compared.reached.size }, confirmed, arrows: compared.arrows, merges,
     disagreements: compared.disagreements,
-    troubles: [...graph.troubles, ...[...restless].slice(0, 5).map((k) => { const [scenario, steps] = JSON.parse(k); return { kind: 'never came to rest', text: 'the page kept changing', scenario, steps }; })],
+    troubles: [...lost, ...placed(graph), ...restless.slice(0, 5).map((s) => ({ kind: 'never came to rest', text: `the page kept changing after ${JSON.stringify(s)}` }))],
     findings: [
-      ...[...silent.values()].map(({ where, ...s }) => ({ kind: 'silent failure', text: `"${plan.calls?.[s.call] || s.call}" fails and no word on the page says so (${s.state}); it looks ${s.looks}`, times: where.size, ...s })),
-      ...deadEnds(graph).slice(0, 10).map((n) => ({ kind: 'dead end', text: 'nothing that can be done changes anything', ...at(n) })),
-      ...closedLoops(graph).map((g) => ({ kind: 'closed loop', text: `${g.length} configurations lead only to each other`, ...at(g[0]) })),
+      ...[...silent.values()].map(({ where, node, ...s }) => ({ kind: 'silent failure', text: `"${plan.calls?.[s.call] || s.call}" fails and no word on the page says so (${s.state}); it looks ${s.looks}`, times: where.size, ...s })),
+      ...ends.map((n) => ({ kind: 'dead end', text: 'nothing that can be done changes anything', ...at(n) })),
+      ...loops.map((g) => ({ kind: 'closed loop', text: `${g.length} configurations lead only to each other`, ...at(g[0]) })),
       ...compared.stuck,
     ],
     paths: Object.fromEntries([...paths].map(([id, n]) => [id, { scenario: n.scenario, steps: n.steps, whatIf: whatIf.has(n.scenario) }])),
@@ -102,7 +121,7 @@ export function inWords(r, calls) {
   const path = (x) => (x.steps ? `  Path (${x.scenario}): ${sayPath(x.steps, calls)}` : null);
   const list = (title, items, none) => { out.push(`## ${title}`, ''); if (!items.length) out.push(none, ''); for (const x of items) out.push(`- **${x.kind}**: ${x.text}${x.times > 1 ? ` (${x.times} kinds of moment)` : ''}`, ...[path(x)].filter(Boolean)); if (items.length) out.push(''); };
   out.push(`${r.states.reached} of ${r.states.drawn} drawn states reached, ${r.arrows.taken} of ${r.arrows.drawn} drawn arrows taken.`,
-    `${r.configurations} configurations, ${r.steps} steps tried from them, ${r.visits} visits, ${r.minutes} minutes.`, '');
+    `${r.configurations} configurations and ${r.steps} steps from them, each new step tried once and walked again on the way to others (${r.runs.reduce((n, x) => n + x.repeated, 0)} times in all). ${r.opened} fresh pages, ${r.minutes} minutes. ${r.confirmed} ways, to every state and fault below, were walked once more from the start.`, '');
   out.push(r.exhausted ? 'The search was exhausted: nothing new was left to try, within these bounds.' : 'The search was NOT exhausted: there was more to try when it was stopped.', '');
   for (const b of r.bounds) out.push(`- ${b}`);
   out.push('', '| Started from | Configurations | Steps tried | Exhausted |', '| --- | --- | --- | --- |', ...r.runs.map((x) => `| ${x.name} | ${x.configurations} | ${x.tried} | ${x.exhausted ? 'yes' : `no: ${x.cut}`} |`), '');

@@ -57,8 +57,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { which: real, plan: examples/openseo/plan.mjs, minutes: 8 }
-          - { which: planted, plan: examples/openseo/planted.mjs, minutes: 8 }
+          - { which: real, plan: examples/openseo/plan.mjs, minutes: 12 }
+          - { which: planted, plan: examples/openseo/planted.mjs, minutes: 12 }
     env:
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
     steps:

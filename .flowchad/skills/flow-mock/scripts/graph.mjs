@@ -28,50 +28,106 @@ export function nextSteps(config, { fills = [], skip = [] } = {}) {
   ];
 }
 
-// Breadth first, so the first path to anything is a shortest one. `visit(start,
-// steps)` gives the configuration after those steps on a fresh page, or { error }.
-// `graph` may be one already explored: the same step is never tried twice.
-export async function explore({ visit, scenario, start = [], options = {}, limit = Infinity, until = Infinity, workers = 1, graph = { nodes: new Map(), edges: new Map(), starts: [], troubles: [] }, log = () => {} }) {
-  const seen = new Set(); let tried = 0; let cut = null;
-  const meet = (config, at) => { if (!graph.nodes.has(config.key)) graph.nodes.set(config.key, { key: config.key, config, ...at, tried: new Set() }); return graph.nodes.get(config.key); };
-  const all = async (tasks, fn) => {
-    const out = new Array(tasks.length); let next = 0;
-    await Promise.all(Array.from({ length: workers }, async (_, w) => { while (next < tasks.length) { const i = next++; out[i] = await fn(tasks[i], w); } }));
-    return out;
-  };
-  const first = await visit(scenario, start, 0);
-  if (first.error) throw new Error(`the page did not start: ${first.error}`);
-  const root = meet(first, { scenario, steps: start });
-  graph.starts.push({ key: root.key, fresh: start.length === 0 });
-  seen.add(root.key);
-  let level = [root];
-  for (let depth = 0; level.length && !cut; depth++) {
-    const tasks = level.flatMap((node) => nextSteps(node.config, options).map((step) => ({ node, step })));
-    const fresh = tasks.filter(({ node, step }) => !graph.edges.has(`${node.key}${stepKey(step)}`));
-    const results = await all(fresh, async ({ node, step }, w) => {
-      if (tried >= limit) { cut ||= `${limit} steps tried`; return null; }
-      if (Date.now() > until) { cut ||= 'out of time'; return null; }
-      tried++;
-      return visit(node.scenario, [...node.steps, step], w, node.key);
-    });
-    fresh.forEach(({ node, step }, i) => {
-      const found = results[i];
-      if (!found) return;
-      if (found.error) { graph.troubles.push({ kind: found.kind || 'cannot be done', text: found.error, scenario: node.scenario, steps: [...node.steps, step] }); graph.edges.set(`${node.key}${stepKey(step)}`, { from: node.key, step, to: null }); return; }
-      const to = meet(found, { scenario: node.scenario, steps: [...node.steps, step] });
-      graph.edges.set(`${node.key}${stepKey(step)}`, { from: node.key, step, to: to.key });
-    });
-    const next = [];
-    for (const { node, step } of tasks) {
-      const edge = graph.edges.get(`${node.key}${stepKey(step)}`);
-      if (edge?.to && !seen.has(edge.to)) { seen.add(edge.to); next.push(graph.nodes.get(edge.to)); }
+// Tries every next step of every configuration, until none is left. `open(scenario,
+// worker)` gives the first configuration on a fresh page, `step(step, worker)` the
+// one after a step, or { error, kind }. A worker goes on from where its page is as
+// long as that is shorter than starting over, so most steps are walked many times
+// over; each time must lead to the same place, and where it does not is told.
+const FRESH = 12; // what starting over costs, in steps
+export async function explore({ open, step: take, scenario, start = [], options = {}, limit = Infinity, until = Infinity, workers = 1, old = () => false, graph = { nodes: new Map(), edges: new Map(), starts: [], troubles: [] }, log = () => {} }) {
+  const at = (node, step) => `${node.key}${stepKey(step)}`;
+  const here = new Map(); // key -> node of this search, with the steps nobody took yet
+  let tried = 0; let repeated = 0; let cut = null; let working = 0; let told = 0;
+  const meet = (config) => {
+    if (!graph.nodes.has(config.key)) graph.nodes.set(config.key, { key: config.key, config, out: new Map() });
+    const node = graph.nodes.get(config.key);
+    if (!here.has(node.key)) {
+      here.set(node.key, node);
+      const steps = nextSteps(config, options);
+      node.left = steps.filter((s) => !graph.edges.has(at(node, s)));
+      for (const s of steps) { const e = graph.edges.get(at(node, s)); if (e?.to) meet(graph.nodes.get(e.to).config); } // known from an earlier search
     }
-    for (const node of level) node.done = node.done || nextSteps(node.config, options).every((s) => graph.edges.has(`${node.key}${stepKey(s)}`));
-    log(`${scenario}: ${depth + 1} steps deep, ${seen.size} configurations, ${tried} tried, ${next.length} to look into`);
-    level = next;
+    return node;
+  };
+  const trouble = (found, node, step) => graph.troubles.push({ kind: found.kind || 'cannot be done', text: found.error, key: node?.key, step });
+  const arrive = async (w) => {
+    let config = await open(scenario, w);
+    for (const s of start) if (!config.error) config = await take(s, w);
+    return config;
+  };
+  const first = await arrive(0);
+  if (first.error) throw new Error(`the page did not start: ${first.error}`);
+  const root = meet(first); graph.starts.push({ key: root.key, scenario, steps: start, fresh: start.length === 0 });
+
+  // the nearest configuration with a step left, from one or the other end
+  const nearest = (from, most) => {
+    const back = new Map([[from.key, null]]); let edge = [from];
+    for (let d = 0; edge.length && d <= most; d++) {
+      const next = [];
+      for (const node of edge) {
+        if (node.left?.length) { const path = []; for (let k = node.key; back.get(k); k = back.get(k).from) path.unshift(back.get(k)); return { node, path }; }
+        for (const e of node.out.values()) if (e.to !== node.key && !e.unsure && !back.has(e.to) && here.has(e.to)) { back.set(e.to, e); next.push(graph.nodes.get(e.to)); }
+      }
+      edge = next;
+    }
+    return null;
+  };
+  async function work(w) {
+    let node = w ? null : root; // where this worker's page is
+    while (!cut) {
+      if (tried >= limit) { cut = `${limit} steps tried`; break; }
+      if (Date.now() > until) { cut = 'out of time'; break; }
+      const afresh = nearest(root, Infinity); const near = node && node.config.on && !old(w) ? nearest(node, FRESH + (afresh?.path.length ?? 0)) : null;
+      const go = near || afresh;
+      if (graph.troubles.length > 200) { cut = 'too much went wrong'; break; }
+      if (!go) { if (!working) break; await new Promise((r) => setTimeout(r, 20)); continue; } // another worker may still find something
+      const step = go.node.left.shift(); working++;
+      if (!near) { const c = await arrive(w); if (c.error) { trouble(c); node = null; } else node = meet(c); if (node && node !== root) { trouble({ kind: 'not the same twice', error: 'the page did not start the same way' }, root); node = null; } }
+      for (const e of go.path) {
+        if (!node) break;
+        const found = await take(e.step, w); repeated++;
+        if (!found.error && found.key === e.to) { node = graph.nodes.get(e.to); continue; }
+        e.unsure = true; // do not count on this way again
+        trouble(found.error ? found : { kind: 'same screen, another behaviour', error: 'the same step from the same screen led elsewhere' }, graph.nodes.get(e.from), e.step);
+        node = found.error ? null : meet(found); break;
+      }
+      if (node !== go.node) { go.node.left.unshift(step); working--; continue; }
+      const found = await take(step, w); tried++;
+      const edge = { from: node.key, step, to: null };
+      if (found.error) { trouble(found, node, step); node = null; } else {
+        edge.to = found.key; edge.outcome = found.outcomes[step.call]; const to = meet(found);
+        node.out.set(stepKey(step), edge); node = to;
+      }
+      graph.edges.set(`${edge.from}${stepKey(step)}`, edge); working--;
+      if (tried >= told + 250) { told = tried; log(`${scenario}: ${here.size} configurations, ${tried} steps tried, ${[...here.values()].reduce((n, x) => n + x.left.length, 0)} left`); }
+    }
   }
-  return { graph, scenario, configurations: seen.size, tried, exhausted: !cut, cut };
+  await Promise.all(Array.from({ length: workers }, (_, w) => work(w)));
+  const unreached = [...here.values()].filter((n) => n.left.length).length;
+  if (!cut && unreached) cut = `${unreached} configurations could not be come back to`;
+  for (const n of here.values()) n.done = !n.left.length;
+  shortest(graph);
+  log(`${scenario}: ${here.size} configurations, ${tried} steps tried${cut ? `, stopped: ${cut}` : ', none left'}`);
+  return { graph, scenario, configurations: here.size, tried, repeated, exhausted: !cut, cut };
 }
+
+// Gives every configuration its shortest way from a start, earlier starts first.
+function shortest(graph) {
+  for (const n of graph.nodes.values()) n.steps = undefined;
+  for (const s of graph.starts) {
+    const root = graph.nodes.get(s.key); if (root.steps) continue;
+    Object.assign(root, { scenario: s.scenario, steps: s.steps });
+    for (let edge = [root]; edge.length;) {
+      const next = [];
+      for (const n of edge) for (const e of n.out.values()) { const to = graph.nodes.get(e.to); if (!to.steps) { Object.assign(to, { scenario: n.scenario, steps: [...n.steps, e.step] }); next.push(to); } }
+      edge = next;
+    }
+  }
+  // Come upon once, where a known step led elsewhere: told as a trouble, not judged.
+  for (const [k, n] of graph.nodes) if (!n.steps) { graph.nodes.delete(k); for (const [id, e] of graph.edges) if (e.from === k || e.to === k) graph.edges.delete(id); }
+}
+// A trouble happened at a place: say the way there.
+export const placed = (graph) => graph.troubles.map(({ key, step, ...t }) => { const n = graph.nodes.get(key); return { ...t, scenario: n?.scenario, steps: n?.steps && [...n.steps, ...(step ? [step] : [])] }; });
 
 // ---------- what the search found ----------
 
@@ -118,13 +174,14 @@ export function closedLoops(graph) {
 // those words is on screen.
 export function silentFailures(graph) {
   const failed = []; const said = new Map();
-  const usual = new Set([...graph.nodes.values()].filter((n) => !Object.values(n.config.outcomes).includes('failed')).flatMap((n) => n.config.texts));
+  const usual = new Set([...graph.nodes.values()].filter((n) => !n.config.failed).flatMap((n) => n.config.texts));
   for (const e of graph.edges.values()) {
     if (!e.to || !(e.step.do === 'fail' || e.step.do === 'answer')) continue;
     const b = graph.nodes.get(e.to); const call = e.step.call;
-    if (b.config.outcomes[call] !== 'failed') continue;
-    const a = graph.nodes.get(e.from); const good = graph.nodes.get(graph.edges.get(`${e.from}${stepKey({ do: 'answer', call })}`)?.to)?.config;
-    const known = new Set([...usual, ...a.config.texts, ...(good && good.outcomes[call] === 'answered' ? good.texts : [])]);
+    if (e.outcome !== 'failed') continue;
+    const a = graph.nodes.get(e.from); const answered = graph.edges.get(`${e.from}${stepKey({ do: 'answer', call })}`);
+    const good = answered?.outcome === 'answered' ? graph.nodes.get(answered.to).config : null;
+    const known = new Set([...usual, ...a.config.texts, ...(good ? good.texts : [])]);
     if (!said.has(call)) said.set(call, new Set());
     for (const t of b.config.texts) if (!known.has(t)) said.get(call).add(t);
     failed.push({ call, a, b, good });
@@ -224,7 +281,7 @@ export const sayPath = (steps, calls) => (steps?.length ? steps.map((s) => saySt
 
 // Two ways to the same configuration should behave the same from there on. The
 // search takes that on trust when it stops at something already seen; here it is
-// tried: arrive by the other way, take each next step, and compare.
+// tried on fresh pages: arrive by the other way, take each next step, and compare.
 export async function checkMerges({ graph, visit, sample = 50, workers = 1, until = Infinity }) {
   const others = [...graph.edges.values()].filter((e) => e.to && e.to !== e.from).map((e) => {
     const from = graph.nodes.get(e.from); const to = graph.nodes.get(e.to); const steps = [...from.steps, e.step];

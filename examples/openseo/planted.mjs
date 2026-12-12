@@ -37,8 +37,8 @@ export const plants = [
 // a state that is drawn well and that nothing leads to in the app
 const DRAWN = [
   { find: '    [*] --> loading\n', replace: '    state "list.offline<br/>No connection" as offline\n    [*] --> loading\n    loading --> offline : no connection\n    offline --> loading : it is back\n' },
-  { find: '| `list.retrying` | The same message', replace: '| `list.offline` | There is no connection | nowhere |\n| `list.retrying` | The same message' },
-  { find: '| `list.failed` | `list.retrying` | you: Try again |\n', replace: '| `list.failed` | `list.retrying` | you: Try again |\n| `list.loading` | `list.offline` | server: gone |\n| `list.offline` | `list.loading` | server: back |\n' },
+  { find: '| `list.refreshing` | The same, with', replace: '| `list.offline` | There is no connection | nowhere |\n| `list.refreshing` | The same, with' },
+  { find: '| `list.failed` | `list.loading` | you: Try again |\n', replace: '| `list.failed` | `list.loading` | you: Try again |\n| `list.loading` | `list.offline` | server: gone |\n| `list.offline` | `list.loading` | server: back |\n' },
 ];
 
 const EXPECTED = [

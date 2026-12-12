@@ -14,6 +14,7 @@ stateDiagram-v2
     state "archived.restoring<br/>Restoring one" as restoring
     state "archived.restored<br/>Project restored" as restored
     state "archived.not_restored<br/>Could not restore" as notrestored
+    state "archived.outdated<br/>The old list, unsaid" as outdated
     [*] --> loading
     loading --> none : the server has none
     loading --> shown : the server has some
@@ -22,6 +23,9 @@ stateDiagram-v2
     shown --> restoring : Restore
     restoring --> restored : done, lists loaded again
     restoring --> notrestored : the server refuses or fails
+    restoring --> outdated : done, loading the lists again failed
+    outdated --> restoring : Restore
+    notrestored --> outdated : the message leaves
     restored --> restoring : Restore another
     restored --> shown : the message leaves
     restored --> none : the message leaves, none are left
@@ -39,6 +43,7 @@ stateDiagram-v2
 | `archived.shown` | A row for each archived project, each with Restore | `ArchivedProjects` |
 | `archived.restoring` | Every Restore is off until the server is done and both lists are loaded again | `restoreMutation.isPending` |
 | `archived.restored` | "Project restored" for a few seconds; the project has moved up to the list | `toast.success` |
+| `archived.outdated` | The project that was just restored is still here, with Restore. Nothing says that the list is old | `archivedQuery.data` after a failed refetch |
 | `archived.not_restored` | The reason, for a few seconds; the project is still archived | `queryClient.ts`, `toast.error` |
 
 ## Transitions
@@ -52,3 +57,6 @@ stateDiagram-v2
 | `archived.restored` | `archived.shown` / `archived.none` | time: the message leaves / and none are left |
 | `archived.not_restored` | `archived.restoring` | you: Restore again |
 | `archived.not_restored` | `archived.shown` | time: the message leaves |
+| `archived.restoring` | `archived.outdated` | server: done, then fails to load the list again |
+| `archived.outdated` | `archived.restoring` | you: Restore |
+| `archived.not_restored` | `archived.outdated` | time: the message leaves |

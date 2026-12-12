@@ -37,19 +37,20 @@ function page(fault) {
   const fresh = () => ({ list: 'loading', waiting: ['load'], outcome: {}, on: true, trap: 0 });
   const apply = (s, step) => {
     if (step.do === 'answer') { s.waiting = []; s.outcome.load = 'answered'; s.list = 'shown'; }
-    if (step.do === 'fail') { s.waiting = []; s.outcome.load = 'failed'; s.list = fault === 'loop' ? 'trap' : 'failed'; }
+    if (step.do === 'fail') { s.waiting = []; s.outcome.load = 'failed'; s.ever = true; s.list = fault === 'loop' ? 'trap' : 'failed'; }
     if (step.control === 'button:Try again') { s.list = 'retrying'; s.waiting = ['load']; }
     if (step.control === 'button:Continue') s.trap = 1 - s.trap;
     if (step.control === 'link:An item') s.on = false;
   };
   const texts = (s) => ({ loading: ['Wait'], shown: ['An item'], failed: fault === 'silent' ? ['Wait'] : fault === 'dead end' ? ['Broken'] : ['Broken', 'Try again'], retrying: ['Broken', 'Trying'], trap: [`Trap ${s.trap}`, 'Continue'] })[s.list];
   const controls = (s) => ({ shown: ['link:An item'], failed: fault === 'dead end' ? [] : ['button:Try again'], trap: ['button:Continue'] })[s.list] || [];
-  return async (scenario, steps) => {
-    const s = fresh(); for (const step of steps) apply(s, step);
+  const show = (s) => {
     const states = !s.on ? { list: [] } : fault === 'undrawn' && s.list === 'retrying' ? { list: [] } : fault === 'twice' && s.list === 'shown' ? { list: ['list.shown', 'list.failed'] } : { list: [`list.${s.list}`] };
     const c = { on: s.on, states, screen: texts(s).join('\n'), texts: texts(s), waiting: s.waiting, time: false, outcomes: s.outcome, controls: controls(s).map((key) => ({ key, role: key.split(':')[0], popup: false, typed: false })), open: false };
-    return { ...c, key: JSON.stringify([s, fault === 'nervous' ? Math.random() : 0]) };
+    return structuredClone({ ...c, outcomes: s.outcome, failed: !!s.ever, key: JSON.stringify([s.list, s.waiting, s.on, s.trap]) });
   };
+  let now; const open = async () => show(now = fresh()); const step = async (x) => { apply(now, x); return show(now); };
+  return { open, step, visit: async (_, steps) => { let c = await open(); for (const x of steps) c = await step(x); return c; } };
 }
 const FLOW = (more = '', rows = '', moves = '') => parseFlowFile(`# List
 - **Value moment:** Shown (\`list.shown\`).
@@ -79,7 +80,7 @@ ${rows}
 | \`list.failed\` | \`list.retrying\` | you: Try again |
 | \`list.retrying\` | \`list.shown\` / \`list.failed\` | server: answers / fails |
 ${moves}`, 'list');
-const look = async (fault, flow = FLOW(), more = {}) => { const visit = page(fault); const r = await explore({ visit, scenario: 'one', ...more }); return { ...r, visit, ...compareWithFlows(r.graph, [flow]) }; };
+const look = async (fault, flow = FLOW(), more = {}) => { const p = page(fault); const r = await explore({ ...p, scenario: 'one', ...more }); return { ...r, visit: p.visit, ...compareWithFlows(r.graph, [flow]) }; };
 const said = (items) => items.map((x) => `${x.kind}: ${x.text}`);
 
 await test('a page that is as drawn raises nothing, and the search ends by itself', async () => {
