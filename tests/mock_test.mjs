@@ -251,6 +251,21 @@ await test('coming back to the tab is tried, and is no way out that the page off
   assert.equal(c.stuck[0].text, 'list.failed: nothing on the page moves it on; only leaving it, reloading it or going to another tab and back does');
 });
 
+await test('a dead button is not proved by coming back to the tab', async () => {
+  const p = page(); const was = () => p.step({ do: 'look' });
+  const step = async (x) => (x.control === 'button:Try again' ? was() : x.do === 'return' && (await was()).states.list[0] === 'list.failed' ? p.step({ control: 'button:Try again' }) : p.step(x));
+  const told = async (label) => { const f = FLOW(); const r = await explore({ ...p, step, scenario: 'one' }); f.charts.forEach((c) => c.edges.forEach((e) => { if (e.label === 'Try again') e.label = label; if (e[2] === 'Try again') e[2] = label; })); return said(compareWithFlows(r.graph, [f]).disagreements); };
+  for (const label of ['Try again', 'Try again, back from another tab']) assert.deepEqual(await told(label), ['cause never seen: list.failed → list.retrying: the drawing says "Try again", and only going to another tab and back did it'], label);
+  assert.deepEqual(await told('back from another tab'), []);
+});
+await test('what was not tried is not called tried', async () => {
+  const stuck = async (more) => said((await look('dead end', FLOW(), more)).stuck);
+  assert.match((await stuck({ options: { comeBack: false } }))[0], /only leaving or reloading it does\. Going to another tab and back was not tried$/);
+  assert.match((await stuck())[0], /only leaving or reloading it does$/);
+  assert.deepEqual(said((await look(null, FLOW(), { options: { skip: ['button:Try again'] } })).stuck), []);
+  const r = await judge(null); assert.ok(r.bounds.some((b) => /the mouse/.test(b)));
+});
+
 // ---------- licences ----------
 
 await test('every bundled package brings its licence, and one without stops the build', () => {

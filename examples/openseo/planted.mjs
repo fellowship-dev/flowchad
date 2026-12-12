@@ -22,7 +22,7 @@ export { title, viewport, calls, fills } from './plan.mjs';
 // Coming back from another tab is left to the real page: the planted dead end takes
 // half the page away while it is at work, and the two together are too many to try.
 export const explorations = real.slice(0, 3).map((x) => ({ ...x, comeBack: false }));
-export const bounds = [...real_.filter((b) => !b.startsWith('Going to another tab')), 'Not tried here: going to another tab and coming back.'];
+export const bounds = real_.filter((b) => !b.startsWith('Going to another tab'));
 
 const PAGE = 'src/routes/_app/projects.tsx';
 const DIALOG = 'src/client/features/projects/CreateProjectModal.tsx';

@@ -18,12 +18,14 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { readFlowFiles, scoreFlows } from '../../flow-walk/scripts/flowfile.mjs';
-import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, lostPresses, onlyReturn, placed, plainest, sayPath, silentFailures } from './graph.mjs';
+import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, lostPresses, onlyReturn, placed, plainest, sayPath, sayStep, silentFailures } from './graph.mjs';
 
 export class CheckError extends Error {}
 
 // Real mouse and keyboard; only the server and the clock are worked from inside.
+// Says whether the page came to rest on the way.
 async function act(page, step) {
+  let calm = true;
   const control = async (key) => {
     const el = (await page.evaluateHandle((k) => globalThis.flowMock.control(k), key)).asElement();
     if (!el) throw new CheckError(`"${key}" is not there to use`);
@@ -35,13 +37,14 @@ async function act(page, step) {
     await el.click({ timeout: 3000 });
     // What opened may lie under the mouse. A hand moves over it on its way out; a
     // mouse that jumps away may have been over it or not, as luck has it.
-    const rest = () => page.evaluate(() => globalThis.flowMock?.settled()).catch(() => {});
+    const rest = async () => { if (await page.evaluate(() => globalThis.flowMock?.settled()).catch(() => null) === false) calm = false; };
     await rest(); if (b) { await page.mouse.move(b.x + b.width / 2 + 2, b.y + b.height / 2 + 1); await rest(); } await page.mouse.move(0, 0);
   }
   else if (step.do === 'fill') for (const [key, text] of Object.entries(step.values)) await (await control(key)).fill(text, { timeout: 3000 });
   else if (step.do === 'escape') await page.keyboard.press('Escape');
   else if (step.do === 'outside') await page.mouse.click(3, 3);
   else throw new CheckError(`unknown step "${step.do}"`);
+  return calm;
 }
 
 // A page open for longer, by a real clock or by its own, might ask the server again
@@ -65,7 +68,7 @@ export function driver(pages, url) {
     await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 15000, polling: 20 });
     return look(page, scenario);
   });
-  const step = (s, w = 0) => safe(async () => { await act(pages[w], s); return look(pages[w], s); });
+  const step = (s, w = 0) => safe(async () => { if (!await act(pages[w], s)) restless.push(s); return look(pages[w], s); });
   const visit = async (scenario, steps, w = 0, expected = null) => {
     let config = await open(scenario, w);
     for (const [i, s] of steps.entries()) {
@@ -77,6 +80,15 @@ export function driver(pages, url) {
   };
   return { open, step, visit, restless, opened: () => opened, old: (w) => Date.now() - pages[w].born > LIFE || pages[w].aged > AGE };
 }
+
+// What every check leaves out, whatever the app: it comes with how the steps are done.
+const bounds = (plan) => [
+  ...plan.bounds,
+  'After a press the mouse goes a little way over whatever opened, and then off the page. What the page does while the mouse stays where it pressed was not looked at.',
+  plan.explorations.every((x) => x.comeBack === false) ? 'Not tried here: going to another tab and coming back.'
+    : 'Going to another tab and back: the page is told that it was hidden and is shown again, at once. The field being typed in is not told that it lost the keyboard, so what an app does then was not seen.',
+  'When two requests of the same name wait, the first is answered first, with the data as it is at that moment. Answers out of order, or with older data, were not tried.',
+];
 
 // A list that is cut says how long it was.
 const atMost = (list, most, kind) => (list.length <= most ? list : [...list.slice(0, most), { kind, text: `and ${list.length - most} more of these, ${list.length} in all` }]);
@@ -111,7 +123,7 @@ export async function check({ pages, url, drive = driver(pages, url), workers = 
     }
   }));
   return {
-    page: plan.title, minutes: Math.round((Date.now() - began) / 6000) / 10, opened: opened(), runs, bounds: plan.bounds,
+    page: plan.title, minutes: Math.round((Date.now() - began) / 6000) / 10, opened: opened(), runs, bounds: bounds(plan),
     exhausted: runs.every((r) => r.exhausted), configurations: graph.nodes.size, steps: graph.edges.size,
     states: { drawn: compared.drawn, reached: compared.reached.size }, confirmed, ways: all.length, arrows: compared.arrows, merges,
     disagreements: compared.disagreements,
@@ -144,6 +156,8 @@ function silent(found, calls, at) {
 export const finished = (r) => r.exhausted && r.merges.sampled === r.merges.picked;
 export const agrees = (r) => finished(r) && !r.disagreements.length && !r.troubles.length && !r.merges.differ.length;
 
+const leftOut = (skip) => skip.map((c) => (c.endsWith(':') ? `a ${c.slice(0, -1)} with no name` : sayStep({ do: 'click', control: c }).slice('click '.length))).join(', ') || 'nothing';
+
 export function inWords(r, calls) {
   const out = [`# ${r.page}: what the check found`, ''];
   const path = (x) => (x.steps ? `  Path (${x.scenario}): ${sayPath(x.steps, calls)}` : null);
@@ -154,7 +168,7 @@ export function inWords(r, calls) {
     `${r.configurations} configurations and ${r.steps} steps from them, each new step tried once and walked again on the way to others (${r.runs.reduce((n, x) => n + x.repeated, 0)} times in all). ${r.opened} fresh pages, ${r.minutes} minutes. ${r.confirmed} of ${r.ways} ways, to every state and fault below, were walked once more from the start and led there again.`, '');
   out.push(r.exhausted ? 'The search was exhausted: nothing new was left to try, within these bounds.' : 'The search was NOT exhausted: there was more to try when it was stopped.', '');
   for (const b of r.bounds) out.push(`- ${b}`);
-  out.push('', '| Started from | Configurations | Steps tried | Exhausted |', '| --- | --- | --- | --- |', ...r.runs.map((x) => `| ${x.name} | ${x.configurations} | ${x.tried} | ${x.exhausted ? 'yes' : `no: ${x.cut}`} |`), '');
+  out.push('', '| Started from | Configurations | Steps tried | Left out | Exhausted |', '| --- | --- | --- | --- | --- |', ...r.runs.map((x) => `| ${x.name} | ${x.configurations} | ${x.tried} | ${leftOut(x.skip)} | ${x.exhausted ? 'yes' : `no: ${x.cut}`} |`), '');
   out.push(`Sampled ${r.merges.sampled} of ${r.merges.ways} other ways to a configuration already seen${r.merges.sampled < r.merges.picked ? `, ${r.merges.picked} were meant to be` : ''}, ${r.merges.tried} steps: ${r.merges.differ.length ? `${r.merges.differ.length} behaved differently` : 'all behaved the same'}.`, '');
   list('Where the drawing and the page disagree', r.disagreements, none('Nowhere.'));
   list('What the check could not do', [...r.troubles, ...r.merges.differ], none('Nothing.'));

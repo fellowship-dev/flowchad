@@ -59,6 +59,9 @@ on React Query, `runtime/react-query.js` does it:
 const read = unseen(queryClient, mock); // and hidden: () => read()
 ```
 
+It tells what is asked, waiting and failed, not the data an app keeps and does not
+show. Where that matters, add it to `hidden` yourself.
+
 ## build.mjs
 
 `boundary({ root, entry, serverFunctions, routes, edits })` is a Vite plugin.
@@ -88,16 +91,23 @@ of the page are two hundred to try. Put a detail, such as a long picker, in an
 exploration of its own that starts from a quiet page, and say so in `bounds`.
 
 Besides the controls, the server and time, the check goes to another tab and back at
-every moment: many apps load again then, and a person does it without thinking.
+every moment: many apps load again then, and a person does it without thinking. Where
+that moves the flow on, the arrow says `back from another tab`, after a comma when a
+button does the same: `Try again, back from another tab`. Each is then held to its own.
+
+The report adds the bounds that hold for every app. `bounds` is for this one's.
 
 ## Running it
 
 ```bash
 node build.mjs --app <checkout> --out out/mockup
-PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/explore.mjs --page out/mockup --plan plan.mjs --flows flows --out out/check
+PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/explore.mjs --page out/mockup --plan plan.mjs --flows flows --out out/check --minutes 90
 node <flow-mock>/scripts/page.mjs --page out/mockup --flows flows --plan plan.mjs --report out/check/report.json
 PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/photograph.mjs --page out/mockup --out out/pictures
 ```
+
+The time is the search's own: give it enough to finish, or it proves nothing.
+OpenSEO's one page takes about 45 minutes with eight pages at once.
 
 `out/mockup/index.html` opens from disk, and `index.html#archived-failed` on the state
 `archived.failed`: dots and underscores become hyphens. `out/pictures` is a side for

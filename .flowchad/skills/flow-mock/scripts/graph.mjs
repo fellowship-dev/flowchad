@@ -235,7 +235,10 @@ export function silentFailures(graph) {
 // ---------- against the drawing ----------
 
 // `flows` as flowfile.mjs reads them, one per region; a region's name is the
-// first part of its states' ids.
+// first part of its states' ids. These words on an arrow stand for the step `return`.
+const BACK = /^(or )?back from another tab$/i;
+const others = (label) => label.split(',').map((x) => x.trim()).filter((x) => !BACK.test(x)).join(', ');
+
 export function compareWithFlows(graph, flows) {
   const nodes = [...graph.nodes.values()]; const changes = changeOf(graph); const out = [];
   const add = (kind, text, node, more = {}) => out.push({ kind, text, scenario: node?.scenario, steps: node?.steps, ...more });
@@ -261,7 +264,7 @@ export function compareWithFlows(graph, flows) {
     const drawn = new Map();
     for (const [a, b, label] of stateEdges(chart)) {
       const exit = b === END ? label.match(/(?:^|,\s*)([a-z][a-z0-9]*\.[a-z][a-z0-9_]*)$/)?.[1] : null;
-      drawn.set(`${sid(a)} → ${exit || sid(b)}`, { from: sid(a), to: exit || sid(b), ends: b === END, rest: b === END && !label, seen: false });
+      drawn.set(`${sid(a)} → ${exit || sid(b)}`, { from: sid(a), to: exit || sid(b), ends: b === END, rest: b === END && !label, seen: false, label, by: new Set() });
     }
     const states = [...chart.nodes.values()].filter((n) => n.sid).map((n) => n.sid);
     for (const id of states) if (!visits.has(id)) out.push({ kind: 'never reached', text: `${id} is drawn, and the search never came to it` });
@@ -275,17 +278,19 @@ export function compareWithFlows(graph, flows) {
     for (const e of changes) {
       const [from, to] = [at(e.a), at(e.b)];
       if (!from || !to) continue; // already said: not drawn
-      for (const arrow of drawn.values()) if (arrow.from === from && everywhere(e.b).includes(arrow.to) && !everywhere(e.a).includes(arrow.to)) arrow.seen = true;
+      for (const arrow of drawn.values()) if (arrow.from === from && everywhere(e.b).includes(arrow.to) && !everywhere(e.a).includes(arrow.to)) { arrow.seen = true; arrow.by.add(e.step.do); }
       if (from === to) continue;
       const arrow = drawn.get(`${from} → ${to}`);
-      if (to === END) { e.leaves = true; if (arrow && !arrow.rest) { arrow.seen = true; graph.edges.get(`${e.from}${stepKey(e.step)}`).drawn = true; } continue; }
+      if (to === END) { e.leaves = true; if (arrow && !arrow.rest) { arrow.seen = true; arrow.by.add(e.step.do); graph.edges.get(`${e.from}${stepKey(e.step)}`).drawn = true; } continue; }
       (e.step.do === 'return' ? returns : moved).add(from);
       if (!arrow) { const k = `${from} → ${to}`; if (!missing.has(k)) missing.set(k, e); continue; }
-      arrow.seen = true; arrow[byPerson(e.step) ? 'person' : 'other'] ||= e;
+      arrow.seen = true; arrow.by.add(e.step.do); arrow[byPerson(e.step) ? 'person' : 'other'] ||= e;
     }
     for (const [k, e] of missing) add('arrow not drawn', k, { scenario: graph.nodes.get(e.from).scenario, steps: [...graph.nodes.get(e.from).steps, e.step] });
     for (const [k, arrow] of drawn) {
       if (!arrow.seen && !arrow.rest && arrow.from !== arrow.to) out.push({ kind: 'arrow never taken', text: `${k} is drawn, and the search never took it` });
+      // Coming back to the tab loads again what a dead button should have: it proves only itself.
+      if (arrow.by.size === 1 && arrow.by.has('return') && others(arrow.label)) out.push({ kind: 'cause never seen', text: `${k}: the drawing says "${others(arrow.label)}", and only going to another tab and back did it` });
       const row = chart.moves?.list.filter((m) => m.from === arrow.from && m.to === arrow.to) || [];
       const wrong = row.length && (arrow.person && !row.some((m) => m.person) ? arrow.person : !arrow.person && arrow.other && row.every((m) => m.person) ? arrow.other : null);
       if (wrong) add('wrong cause', `${k}: the table says ${row.some((m) => m.person) ? 'the person' : 'not the person'}, the search saw ${wrong.step.do}`, graph.nodes.get(wrong.to));
@@ -293,7 +298,13 @@ export function compareWithFlows(graph, flows) {
     arrows.push(...[...drawn.values()].filter((a) => !a.rest));
     const rests = new Set([...drawn.values()].filter((a) => a.ends).map((a) => a.from));
     const searched = (id) => nodes.every((n) => !n.left?.length || !Object.values(n.config.states).flat().includes(id)); // else the way on may be what was still to try
-    for (const id of states) if (visits.has(id) && visits.get(id).config.on && searched(id) && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only ${returns.has(id) ? 'leaving it, reloading it or going to another tab and back' : 'leaving or reloading it'} does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps, key: visits.get(id).key });
+    for (const id of states) {
+      if (!visits.has(id) || !visits.get(id).config.on || !searched(id) || moved.has(id) || rests.has(id)) continue;
+      const inIt = nodes.filter((n) => Object.values(n.config.states).flat().includes(id));
+      if (inIt.every((n) => n.done === false)) continue; // a control that was left out everywhere may be the way on
+      const only = returns.has(id) ? 'leaving it, reloading it or going to another tab and back does' : `leaving or reloading it does${inIt.some((n) => n.out.has(stepKey({ do: 'return' }))) ? '' : '. Going to another tab and back was not tried'}`;
+      stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only ${only}`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps, key: visits.get(id).key });
+    }
   }
   // the page was left from a place where no flow says it can be
   const left = changes.find((e) => e.leaves && !graph.edges.get(`${e.from}${stepKey(e.step)}`).drawn && !Object.values(e.b.states).flat().length);

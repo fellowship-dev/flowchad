@@ -56,13 +56,14 @@ state chart is right. It is not a test of the server.
 | not drawn, arrow not drawn | Found on the page, and the flow file does not have it |
 | two states at once | Two rules of `states.js` claim the same moment |
 | wrong cause | The table names the wrong one of person and server |
+| cause never seen | The arrow was taken only by going to another tab and back, and the drawing names something else, such as a button |
 | silent failure | A call failed and no word that such a failure ever brings is on screen |
 | lost press | A press goes down on a control, the page moves it away, and no click comes of it. One finding for each state, with every control it happens to |
 | dead end | Nothing the page offers, the server or time changes anything |
 | closed loop | Several moments that lead only to each other |
 | no way on | One part of the page stays as it is until the person leaves, reloads or comes back from another tab, and the chart does not say it may (`a --> [*]`) |
 
-The first four fail the command. So does a check that did not finish: one cut short
+The first five fail the command. So does a check that did not finish: one cut short
 by time, a step that went wrong, a step that led to two places, or a sample that
 behaved otherwise. The report then opens with NOT FINISHED or lists it, and proves
 nothing. The others are faults of the app: they are
