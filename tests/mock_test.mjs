@@ -266,6 +266,44 @@ await test('what was not tried is not called tried', async () => {
   const r = await judge(null); assert.ok(r.bounds.some((b) => /the mouse/.test(b)));
 });
 
+// The made-up page with a dead Try again, where coming back and `also` do its work.
+const deadButton = (also) => {
+  const p = page(); const asks = (c) => (also && c.states.list?.[0] === 'list.failed' ? { ...c, waiting: ['other'] } : c);
+  return { ...p, scenario: 'one', open: async () => asks(await p.open()), step: async (x) => {
+    const was = await p.step({ do: 'look' });
+    if (was.states.list[0] !== 'list.failed') return asks(await p.step(x));
+    return asks(await (x.do === 'return' || x.do === also ? p.step({ control: 'button:Try again' }) : p.step({ do: 'look' })));
+  } };
+};
+const drawnAs = (label, more) => { const f = FLOW(more); f.charts.forEach((c) => c.edges.forEach((e) => { if (e[2] === 'Try again') e[2] = label; })); return f; };
+const against = async (p, flow) => { const r = await explore({ scenario: 'one', ...p }); assert.ok(r.exhausted); return said(compareWithFlows(r.graph, [flow]).disagreements); };
+const BOTH = 'Try again, back from another tab';
+await test('a dead button is told though an answer does its work too', async () => {
+  const dead = ['cause never seen: list.failed → list.retrying: the drawing says "Try again", and the search never saw that do it'];
+  const told = await against(deadButton('answer'), drawnAs(BOTH)); assert.deepEqual(told.filter((x) => x.startsWith('cause')), dead);
+  // words nothing can be held to: then the table's "you" is what the answer contradicts
+  assert.ok((await against(deadButton('answer'), drawnAs('ask once more, back from another tab'))).some((x) => /^wrong cause: list\.failed → list\.retrying: the table says the person, the search saw answer/.test(x)));
+});
+await test('each cause on an arrow is held to its own step', async () => {
+  const back = ['cause never seen: list.failed → list.retrying: the drawing says "back from another tab", and the search never saw that do it'];
+  for (const label of [BOTH, 'back from another tab']) assert.deepEqual(await against(page(), drawnAs(label)), back, label);
+  assert.deepEqual(await against({ ...page(), options: { comeBack: false } }, drawnAs(BOTH)), []); // not tried, so not said
+  for (const turn of [false, true]) { // two arrows between the same states
+    const f = FLOW('    failed --> retrying : back from another tab\n'); if (turn) f.charts.forEach((c) => c.edges.reverse());
+    assert.match((await against(deadButton(), f)).join(), /"Try again", and only going to another tab and back did it/);
+  }
+  const r = await judge(); assert.ok(r.bounds.some((b) => /words for people.*"answers", "fails", "open an item"/.test(b)) && !r.bounds.some((b) => /"Try again"/.test(b)));
+});
+await test('what was left out somewhere is said where it matters', async () => {
+  const plan = { ...PLAN, explorations: [{ name: 'A', scenario: 'one', comeBack: false }, { name: 'B', scenario: 'one', start: [{ do: 'answer', call: 'load' }] }] };
+  const words = inWords(await judge(null, (d) => d, { plan }), PLAN.calls);
+  assert.match(words, /was not tried in: A\./); assert.match(words, /\| A \|.*\| going to another tab and back \|/); assert.match(words, /\| B \|.*\| nothing \|/);
+  // Help is there in one moment of the state and was left out; a second later it is gone
+  const p = page('dead end'); let late = false; const dress = (c) => (c.states.list[0] !== 'list.failed' ? c : late ? { ...c, key: `${c.key} late` } : { ...c, time: true, controls: [{ key: 'button:Help', role: 'button' }] });
+  const r = await explore({ open: async () => { late = false; return dress(await p.open()); }, step: async (x) => { if (x.do === 'time') late = true; return dress(await p.step(x)); }, scenario: 'one', options: { skip: ['button:Help'] } });
+  assert.match(said(compareWithFlows(r.graph, [FLOW()]).stuck)[0], /Left out in some of its moments: "Help"$/);
+});
+
 // ---------- licences ----------
 
 await test('every bundled package brings its licence, and one without stops the build', () => {
@@ -276,7 +314,7 @@ await test('every bundled package brings its licence, and one without stops the 
   assert.equal(noticeOf(path.join(root, 'node_modules/@x/a')).text, 'Copyright A');
   const run = (modules, opts = {}, more = {}) => { const bundle = { 'app.js': { type: 'chunk', fileName: 'app.js', code: 'x pic.svg', modules: Object.fromEntries(modules.map((m) => [m, { renderedLength: 1 }])) }, 'assets/pic.svg': { type: 'asset', fileName: 'assets/pic.svg', source: '' }, 'assets/f.woff2': { type: 'asset', fileName: 'assets/f.woff2', source: '' }, ...more }; let out; notices({ root, app: 'App', ...opts }).generateBundle.handler.call({ getModuleIds: () => modules, info() {}, emitFile: (f) => { out = f.source; } }, {}, bundle); return { out, left: Object.keys(bundle) }; };
   const { out, left } = run([a]); assert.match(out, /The app, MIT[\s\S]*@x\/a 1\.0\.0 \(MIT\)[\s\S]*Copyright A/); assert.deepEqual(left, ['app.js', 'assets/pic.svg']); // the font nobody uses is gone
-  assert.throws(() => run([a, b]), /b 2\.0\.0 \(ISC, no author\) brings no text/); assert.match(run([a, b], { texts: { b: 'Copyright B' } }).out, /Copyright B/);
+  assert.throws(() => run([a, '\0oxc/helper.js']), /oxc\/helper\.js was put in by a tool/); assert.throws(() => run([a, b]), /b 2\.0\.0 \(ISC, no author\) brings no text/); assert.match(run([a, b], { texts: { b: 'Copyright B' } }).out, /Copyright B/);
   const sheet = put('src/app.css', '@import "b/theme.css";\n@import "./own.css";\n@import url("x.css");'); assert.throws(() => run([a, sheet]), /b 2\.0\.0 .* brings no text/);
   const css = { 'a.css': { type: 'asset', fileName: 'a.css', source: 'url(f.woff2) app.js' } }; css['b.css'] = { type: 'asset', fileName: 'b.css', source: 'a.css' }; css['a.css'].source += ' b.css';
   assert.throws(() => run([a], {}, css), /the font f\.woff2 has no licence text/); assert.match(run([a], { files: { f: 'OFL' } }, css).out, /OFL/);

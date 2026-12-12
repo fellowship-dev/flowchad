@@ -93,7 +93,10 @@ exploration of its own that starts from a quiet page, and say so in `bounds`.
 Besides the controls, the server and time, the check goes to another tab and back at
 every moment: many apps load again then, and a person does it without thinking. Where
 that moves the flow on, the arrow says `back from another tab`, after a comma when a
-button does the same: `Try again, back from another tab`. Each is then held to its own.
+button does the same: `Try again, back from another tab`. A cause that is a control's
+name, `Escape`, `outside` or `back from another tab` is held to its own step: a dead
+button is told even when something else has the same effect. Other words are for
+people, and the report lists them: name the control where there is one.
 
 The report adds the bounds that hold for every app. `bounds` is for this one's.
 

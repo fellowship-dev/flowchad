@@ -246,8 +246,8 @@ compares changed flows. Findings are annotations; systematic testing stays in
 **A mockup from the app's own components.** `/flow-mock` puts a real page of your
 app around a made-up server, with every state of its flow one tap away: the
 failed load, the refused form, the empty list. A checker clicks through it and
-holds it against the flow file's state chart, so the chart is known to be true,
-and it reports failures nobody is told about, dead ends and loops with the clicks
+holds it against the flow file's state chart. It says where the two disagree and
+what it did not try, and it reports failures nobody is told about, dead ends and loops with the clicks
 that lead there. `examples/openseo/` is one of an app that is not ours.
 
 **Map first.** A flow can be saved as a plain Mermaid flow chart with its

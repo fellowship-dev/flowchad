@@ -54,9 +54,9 @@ const LIFE = 120_000; const AGE = 200_000;
 // The page as the search wants it: open one, take a step, or do both from afresh.
 export function driver(pages, url) {
   let opened = 0; const restless = [];
-  const look = async (page, why) => {
+  const look = async (page, why, before = true) => {
     const { calm, key, aged, ...config } = await page.evaluate(async () => { const calm = await globalThis.flowMock.settled(); return { calm, ...globalThis.flowMock.configuration() }; });
-    page.aged = aged; if (!calm) restless.push(why);
+    page.aged = aged; if (!calm || !before) restless.push(why);
     if (page.broken.length) return { kind: 'script error', error: page.broken[0] };
     if (config.loud.length) return { kind: 'gap in the mockup', error: config.loud[0] };
     return { ...config, key: createHash('sha1').update(key).digest('hex') };
@@ -68,7 +68,7 @@ export function driver(pages, url) {
     await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 15000, polling: 20 });
     return look(page, scenario);
   });
-  const step = (s, w = 0) => safe(async () => { if (!await act(pages[w], s)) restless.push(s); return look(pages[w], s); });
+  const step = (s, w = 0) => safe(async () => { const calm = await act(pages[w], s); return look(pages[w], s, calm); });
   const visit = async (scenario, steps, w = 0, expected = null) => {
     let config = await open(scenario, w);
     for (const [i, s] of steps.entries()) {
@@ -82,11 +82,12 @@ export function driver(pages, url) {
 }
 
 // What every check leaves out, whatever the app: it comes with how the steps are done.
-const bounds = (plan) => [
+const bounds = (plan, loose) => [
   ...plan.bounds,
-  'After a press the mouse goes a little way over whatever opened, and then off the page. What the page does while the mouse stays where it pressed was not looked at.',
-  plan.explorations.every((x) => x.comeBack === false) ? 'Not tried here: going to another tab and coming back.'
-    : 'Going to another tab and back: the page is told that it was hidden and is shown again, at once. The field being typed in is not told that it lost the keyboard, so what an app does then was not seen.',
+  'After a press the mouse goes a little way over whatever opened, and then to the top left corner, or stays near it after a click outside. What an app shows for a mouse there would be seen, and what the page does while the mouse stays where it pressed was not looked at.',
+  ...(plan.explorations.some((x) => x.comeBack === false) ? [`Going to another tab and coming back was not tried in: ${plan.explorations.filter((x) => x.comeBack === false).map((x) => x.name).join('; ')}.`] : []),
+  ...(plan.explorations.every((x) => x.comeBack === false) ? [] : ['Going to another tab and back: the page is told that it was hidden and is shown again, at once. The field being typed in is not told that it lost the keyboard, so what an app does then was not seen.']),
+  `A cause on an arrow is held to its own step when it is the name of a control, Escape, outside or back from another tab. ${loose.length ? `These are words for people, and only the arrow itself was checked: ${loose.map((x) => `"${x}"`).join(', ')}.` : 'Every cause drawn is one of these.'}`,
   'When two requests of the same name wait, the first is answered first, with the data as it is at that moment. Answers out of order, or with older data, were not tried.',
 ];
 
@@ -99,7 +100,7 @@ export async function check({ pages, url, drive = driver(pages, url), workers = 
   let graph; const runs = [];
   for (const x of plan.explorations) {
     const r = await explore({ open, step, old, scenario: x.scenario, start: x.start, options: { fills: x.fills || plan.fills, skip: x.skip, comeBack: x.comeBack }, workers, until, graph, log });
-    graph = r.graph; runs.push({ name: x.name, scenario: x.scenario, whatIf: !!x.whatIf, skip: x.skip || [], configurations: r.configurations, tried: r.tried, repeated: r.repeated, exhausted: r.exhausted, cut: r.cut });
+    graph = r.graph; runs.push({ name: x.name, scenario: x.scenario, whatIf: !!x.whatIf, skip: x.skip || [], comeBack: x.comeBack !== false, configurations: r.configurations, tried: r.tried, repeated: r.repeated, exhausted: r.exhausted, cut: r.cut });
   }
   const whatIf = new Set(plan.explorations.filter((x) => x.whatIf).map((x) => x.scenario));
   const merges = await checkMerges({ graph, visit, sample, workers, until: until + 5 * 60_000 });
@@ -123,7 +124,7 @@ export async function check({ pages, url, drive = driver(pages, url), workers = 
     }
   }));
   return {
-    page: plan.title, minutes: Math.round((Date.now() - began) / 6000) / 10, opened: opened(), runs, bounds: bounds(plan),
+    page: plan.title, minutes: Math.round((Date.now() - began) / 6000) / 10, opened: opened(), runs, bounds: bounds(plan, compared.loose),
     exhausted: runs.every((r) => r.exhausted), configurations: graph.nodes.size, steps: graph.edges.size,
     states: { drawn: compared.drawn, reached: compared.reached.size }, confirmed, ways: all.length, arrows: compared.arrows, merges,
     disagreements: compared.disagreements,
@@ -156,7 +157,7 @@ function silent(found, calls, at) {
 export const finished = (r) => r.exhausted && r.merges.sampled === r.merges.picked;
 export const agrees = (r) => finished(r) && !r.disagreements.length && !r.troubles.length && !r.merges.differ.length;
 
-const leftOut = (skip) => skip.map((c) => (c.endsWith(':') ? `a ${c.slice(0, -1)} with no name` : sayStep({ do: 'click', control: c }).slice('click '.length))).join(', ') || 'nothing';
+const leftOut = ({ skip, comeBack }) => [...skip.map((c) => (c.endsWith(':') ? `a ${c.slice(0, -1)} with no name` : sayStep({ do: 'click', control: c }).slice('click '.length))), ...(comeBack ? [] : ['going to another tab and back'])].join(', ') || 'nothing';
 
 export function inWords(r, calls) {
   const out = [`# ${r.page}: what the check found`, ''];
@@ -168,7 +169,7 @@ export function inWords(r, calls) {
     `${r.configurations} configurations and ${r.steps} steps from them, each new step tried once and walked again on the way to others (${r.runs.reduce((n, x) => n + x.repeated, 0)} times in all). ${r.opened} fresh pages, ${r.minutes} minutes. ${r.confirmed} of ${r.ways} ways, to every state and fault below, were walked once more from the start and led there again.`, '');
   out.push(r.exhausted ? 'The search was exhausted: nothing new was left to try, within these bounds.' : 'The search was NOT exhausted: there was more to try when it was stopped.', '');
   for (const b of r.bounds) out.push(`- ${b}`);
-  out.push('', '| Started from | Configurations | Steps tried | Left out | Exhausted |', '| --- | --- | --- | --- | --- |', ...r.runs.map((x) => `| ${x.name} | ${x.configurations} | ${x.tried} | ${leftOut(x.skip)} | ${x.exhausted ? 'yes' : `no: ${x.cut}`} |`), '');
+  out.push('', '| Started from | Configurations | Steps tried | Left out | Exhausted |', '| --- | --- | --- | --- | --- |', ...r.runs.map((x) => `| ${x.name} | ${x.configurations} | ${x.tried} | ${leftOut(x)} | ${x.exhausted ? 'yes' : `no: ${x.cut}`} |`), '');
   out.push(`Sampled ${r.merges.sampled} of ${r.merges.ways} other ways to a configuration already seen${r.merges.sampled < r.merges.picked ? `, ${r.merges.picked} were meant to be` : ''}, ${r.merges.tried} steps: ${r.merges.differ.length ? `${r.merges.differ.length} behaved differently` : 'all behaved the same'}.`, '');
   list('Where the drawing and the page disagree', r.disagreements, none('Nowhere.'));
   list('What the check could not do', [...r.troubles, ...r.merges.differ], none('Nothing.'));

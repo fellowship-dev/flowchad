@@ -52,17 +52,18 @@ export function notices({ root, app, texts = {}, files = {} }) {
     generateBundle: {
       order: 'post',
       handler(_, bundle) {
-        const all = Object.values(bundle); const dirs = new Set(); const inner = new Map();
+        const all = Object.values(bundle); const dirs = new Set(); const strangers = new Set(); const inner = new Map();
         const own = path.join(root, 'node_modules');
         const code = all.filter((f) => f.type === 'chunk');
         for (const c of code) for (const [id, m] of Object.entries(c.modules)) {
           if (!m.renderedLength) continue;
-          const tool = id.match(/^\0(vite|rolldown|oxc)\b/)?.[1]; const dir = packageOf(id);
+          const tool = id.match(/^\0(vite|rolldown)\b/)?.[1]; const dir = packageOf(id);
           if (dir) {
             dirs.add(dir);
             // code of somebody else inside a package has its licence beside it
             for (let d = path.dirname(id.split('?')[0]); d.length > dir.length; d = path.dirname(d)) for (const f of fs.existsSync(d) ? fs.readdirSync(d) : []) if (TEXT.test(f) && fs.statSync(path.join(d, f)).isFile()) inner.set(path.join(d, f), `${path.basename(dir)}, ${path.relative(dir, d)}`);
           } else if (tool === 'vite' || tool === 'rolldown') dirs.add(fs.realpathSync(tool === 'vite' ? path.join(own, 'vite') : path.join(fs.realpathSync(path.join(own, 'vite')), '../rolldown')));
+          else if (id.startsWith('\0')) strangers.add(id.slice(1)); // made by a tool, so somebody's: nobody can say whose
         }
         // styles that were pulled in by another style are no module of their own
         for (const id of this.getModuleIds()) if (/\.css(\?|$)/.test(id) && !id.startsWith('\0')) for (const d of styledBy(id.split('?')[0])) dirs.add(d);
@@ -73,7 +74,7 @@ export function notices({ root, app, texts = {}, files = {} }) {
           if (!used) { gone.push(f.fileName); delete bundle[f.fileName]; } else if (/\.(woff2?|ttf|otf)$/.test(name)) fonts.push(name);
         }
         const found = [...dirs].map((d) => noticeOf(d, texts)).sort((a, b) => (`${a.name} ${a.version}` < `${b.name} ${b.version}` ? -1 : 1));
-        const bad = [...found.filter((n) => !n.kind).map((n) => `${n.name} ${n.version} declares no licence`), ...found.filter((n) => n.kind && !n.text).map((n) => `${n.name} ${n.version} (${n.kind}, ${n.author || 'no author'}) brings no text of its licence`), ...fonts.filter((f) => !Object.keys(files).some((k) => f.startsWith(k))).map((f) => `the font ${f} has no licence text`)];
+        const bad = [...[...strangers].map((id) => `${id} was put in by a tool, and belongs to no package known here`), ...found.filter((n) => !n.kind).map((n) => `${n.name} ${n.version} declares no licence`), ...found.filter((n) => n.kind && !n.text).map((n) => `${n.name} ${n.version} (${n.kind}, ${n.author || 'no author'}) brings no text of its licence`), ...fonts.filter((f) => !Object.keys(files).some((k) => f.startsWith(k))).map((f) => `the font ${f} has no licence text`)];
         if (bad.length) throw new NoticeError(`cannot write the notices:\n  ${bad.join('\n  ')}`);
         const seen = new Set(); const out = [[app, fs.readFileSync(path.join(root, 'LICENSE'), 'utf8').trim()], ...found.map((n) => [`${n.name} ${n.version} (${n.kind})`, n.text]), ...[...inner].sort().map(([f, where]) => [where, fs.readFileSync(f, 'utf8').trim()]), ...fonts.map((f) => [f, files[Object.keys(files).find((k) => f.startsWith(k))]])].filter(([k]) => !seen.has(k) && seen.add(k));
         this.emitFile({ type: 'asset', fileName: 'NOTICES.txt', source: `This page is a mockup. It holds the code below, each part under its own licence.\n\n${out.map(([k, t]) => `${'='.repeat(72)}\n${k}\n${'='.repeat(72)}\n\n${t}\n`).join('\n')}` });

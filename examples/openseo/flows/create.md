@@ -43,7 +43,7 @@ stateDiagram-v2
     domainrefused --> saving : Create project
     domainrefused --> closed : Cancel, Escape, outside
     namerefused --> open : type another. FAULT, the first press of a button is lost
-    namerefused --> closed : Cancel, Escape, outside
+    namerefused --> closed : Escape, outside
     failed --> open : the message leaves
     failed --> saving : Create project
     failed --> closed : Cancel, Escape, outside

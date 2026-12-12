@@ -29,7 +29,7 @@ stateDiagram-v2
     restoring --> notrestored : the server refuses or fails
     restoring --> outdated : done, loading the lists again failed
     outdated --> restoring : Restore
-    outdated --> shown : loaded again, back from another tab
+    outdated --> shown : loaded again
     outdated --> none : the same, none are left
     outdated --> restored : the same, the message is still there
     notrestored --> outdated : the message leaves
