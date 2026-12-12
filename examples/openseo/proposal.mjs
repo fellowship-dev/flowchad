@@ -49,9 +49,10 @@ async function main(argv) {
     for (const button of ['Cancel', 'Create project']) {
       await pick(host, 'create.name_refused'); const gone = {};
       for (const [key, after] of [['before', 'create.open'], ['after', button === 'Cancel' ? 'create.closed' : 'create.saving']]) { await show(key); await use(app(host, key).getByRole('button', { name: button, exact: true })); gone[key] = await comes(key, after); }
-      // with a finger the press and the click come at once, so there is less to lose: said, not judged
-      if (narrow) process.stdout.write(`     ${size}: today, the first tap on ${button} ${gone.before ? 'only takes the message away' : 'works'}\n`);
-      else say(gone.before, `${size}: today, the first press on ${button} only takes the message away`);
+      // what the page says of a press is what a hand finds on it
+      const lost = states['create.name_refused'].looks[size].before.presses[button] === 'lost';
+      say(gone.before === lost, `${size}: today, the first press on ${button} ${gone.before ? 'only takes the message away' : 'works'}, and the page ${gone.before === lost ? 'says so' : 'says otherwise'}`);
+      if (!narrow) say(lost, `${size}: with a mouse, today's press on ${button} is lost`);
       say(gone.after, `${size}: in the proposal, the first press on ${button} does its work`);
     }
     await page.context().close();

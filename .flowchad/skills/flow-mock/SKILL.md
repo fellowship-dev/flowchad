@@ -58,7 +58,8 @@ under a Today / Proposed switch, and both keep their state.
    `states.js` is shared: it has to read both.
 2. `scripts/sides.mjs --before <dir> --after <dir>` brings both to every state at 390
    and 1200 pixels and says what differs: words, controls, pictures, and what a press
-   on a button comes to while a field has the keyboard (lost, nothing, or where). The list is measured, never
+   on a button comes to while a field has the keyboard (lost, nothing, or where),
+   with a finger on the phone and a mouse on the desktop. The list is measured, never
    written. A state that one side cannot be brought to is "Not reached", never "Same".
 3. `scripts/page.mjs --before <dir> --after <dir> --sides <sides.json> --out <dir>`
    writes `index.html`, `before/` and `after/`. It refuses findings of other builds.

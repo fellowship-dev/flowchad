@@ -43,7 +43,7 @@ const measured = run('sides.mjs', ...ALL, '--out', 'found'); const found = measu
 await test('what differs is read off the two pages', () => {
   assert.equal(measured.status, 1, measured.stdout + measured.stderr); // Help is gone from the proposal
   assert.deepEqual(Object.values(found).map((s) => s.verdict), ['same', 'differs', 'differs', 'differs', 'unknown']);
-  assert.match(found['f.failed'].says, /Only the proposal shows “Try again”/); assert.match(found['f.form'].says, /first press on “Send” is lost, in the proposal it works.*look the same until then/);
+  assert.match(found['f.failed'].says, /Only the proposal shows “Try again”/); assert.match(found['f.form'].says, /press “Send”: today the first press is lost, in the proposal it works.*look the same until then/i);
   assert.match(found['f.help'].says, /The proposal could not be brought to this state.*Help/);
 });
 const made = run('page.mjs', ...ALL, '--sides', 'found/sides.json', '--out', 'out'); assert.equal(made.status, 0, made.stderr);

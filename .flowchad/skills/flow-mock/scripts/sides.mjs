@@ -27,20 +27,44 @@ const sentence = (text) => text[0].toUpperCase() + text.slice(1);
 
 // One state at one size: what is not the same, each in words. A look is
 // { reached, why, screen, texts, controls, presses }; `share` is how much of the two
-// pictures differs, null when they have no common size. A press comes to 'lost', to
-// 'nothing', or to the states it leads to.
+// pictures differs, null when they have no common size. What presses come to
+// ('lost', 'nothing', or the states they lead to) is for pressesIn to say.
 export function unlike(a, b, share) {
   const out = []; const [more, less] = [without(b.texts, a.texts), without(a.texts, b.texts)];
   if (more.length) out.push(`only the proposal shows ${quoted(more)}`);
   if (less.length) out.push(`only today’s page shows ${quoted(less)}`);
-  const kinds = new Map(); const kind = (to) => (to === 'lost' || to === 'nothing' ? to : 'works');
-  for (const [name, to] of Object.entries(a.presses)) { const there = b.presses[name]; if (there === undefined || there === to) continue; const k = `${kind(to)} ${kind(there)}`; kinds.set(k, [...(kinds.get(k) || []), name]); }
-  for (const [k, names] of kinds) { const [here, there] = k.split(' '); out.push(here === there ? `a press on ${quoted(names)} leads somewhere else in the proposal` : `today ${{ lost: `the first press on ${quoted(names)} is lost`, nothing: `a press on ${quoted(names)} does nothing`, works: `a press on ${quoted(names)} works` }[here]}, in the proposal it ${{ lost: 'is lost', nothing: 'does nothing', works: 'works' }[there]}`); }
   if (out.length) return out;
   if (JSON.stringify(a.controls) !== JSON.stringify(b.controls)) return ['the same words, but not the same things to press'];
   if (a.screen !== b.screen) return ['the same words, in another order or role'];
   if (share === null) return ['the same words, in a picture of another size'];
   return share ? [`the same words, drawn differently: ${share < 0.0005 ? 'under 0.1' : (share * 100).toFixed(1)}% of the picture`] : [];
+}
+
+// What a press comes to where the two differ. It is tried with a finger on the phone and
+// with a mouse on the desktop: a finger's press and click come at once, a mouse's do not,
+// so what one loses the other may not. Said of both only when found with both.
+const WITH = { phone: 'a finger', desktop: 'a mouse' };
+const kind = (to) => (to === 'lost' || to === 'nothing' ? to : 'works');
+const COMES = { lost: 'the first press is lost', nothing: 'it does nothing', works: 'it works' }; const THEN = { ...COMES, lost: 'it is lost' };
+export function pressesIn(looks) {
+  const by = new Map(); // what differs -> button -> the sizes it was found at
+  for (const [size, { before, after }] of Object.entries(looks)) for (const [name, to] of Object.entries(before.presses)) {
+    const there = after.presses[name]; if (there === undefined || there === to) continue;
+    const k = `${kind(to)} ${kind(there)}`; if (!by.has(k)) by.set(k, new Map()); by.get(k).set(name, [...(by.get(k).get(name) || []), size]);
+  }
+  const out = [];
+  for (const [k, names] of by) {
+    const [here, there] = k.split(' '); const what = here === there ? 'in the proposal it leads somewhere else' : `today ${COMES[here]}, in the proposal ${THEN[there]}`;
+    const tried = (name) => Object.keys(looks).filter((z) => name in looks[z].before.presses && name in looks[z].after.presses);
+    const always = [...names].filter(([name, on]) => on.length === tried(name).length).map(([name]) => name);
+    if (always.length) out.push(`Press ${quoted(always)}: ${what}.`);
+    for (const size of Object.keys(looks)) {
+      const some = [...names].filter(([name, on]) => !always.includes(name) && on.includes(size)).map(([name]) => name); if (!some.length) continue;
+      const not = Object.keys(looks).filter((z) => z !== size).map((z) => WITH[z] || z).join(' or ');
+      out.push(always.length ? `With ${WITH[size] || size}, the same goes for ${quoted(some)}, but not with ${not}.` : `With ${WITH[size] || size}, press ${quoted(some)}: ${what}. Not so with ${not}.`);
+    }
+  }
+  return out;
 }
 
 // A state over every size. `looks` is { size: { before, after, share } }. A state one
@@ -53,16 +77,17 @@ export function verdictOf(looks) {
     return { verdict: 'unknown', says: `${who} could be brought to this state, so nothing is known of what differs: ${missing.find(Boolean).why}.`.replace(/^(Today’s page|The proposal) could be/, '$1 could not be') };
   }
   const found = new Map(); for (const [size, l] of sizes) for (const text of unlike(l.before, l.after, l.share)) found.set(text, [...(found.get(text) || []), size]);
-  if (!found.size) return { verdict: 'same', says: 'Nothing differs here.' };
+  const presses = pressesIn(looks);
+  if (!found.size && !presses.length) return { verdict: 'same', says: 'Nothing differs here.' };
   // what only a press shows, nobody would look for
-  const still = sizes.every(([, l]) => l.share === 0) ? ' The two look the same until then.' : '';
-  return { verdict: 'differs', says: `${[...found].map(([text, on]) => `${sentence(text)}${on.length < sizes.length ? ` (on a ${on.join(', ')} only)` : ''}.`).join(' ')}${still}` };
+  const still = !found.size ? ' The two look the same until then.' : '';
+  return { verdict: 'differs', says: `${[...[...found].map(([text, on]) => `${sentence(text)}${on.length < sizes.length ? ` (on a ${on.join(', ')} only)` : ''}.`), ...presses].join(' ')}${still}` };
 }
 
 // ---------- in the browser ----------
 
 // Bring one page to a state and say what is there.
-async function look(page, url, { id, path: way }) {
+async function look(page, url, { id, path: way }, size) {
   const open = async () => {
     await page.goto('about:blank'); await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario: way.scenario, steps: way.steps, still: true }))}`, { waitUntil: 'commit' });
     await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 20000, polling: 20 });
@@ -74,11 +99,13 @@ async function look(page, url, { id, path: way }) {
   const shot = await page.screenshot(); const presses = {};
   // Where a field has the keyboard, a press anywhere else takes it away, and an app
   // may change what is on screen before the press is over.
+  // On a phone the page of two builds keeps some of the height: try it in what is left.
+  if (size === 'phone') await page.setViewportSize({ ...SIZES.phone, height: 620 });
   if (!why && c.typing) for (const { key, typed } of c.controls) {
     if (typed) continue;
     await open(); const b = await (await page.evaluateHandle((k) => { const el = globalThis.flowMock.control(k); el?.scrollIntoView({ block: 'nearest' }); return el; }, key)).asElement()?.boundingBox();
     if (!b) continue;
-    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { delay: 50 }); await page.evaluate(() => globalThis.flowMock.settled());
+    const at = [b.x + b.width / 2, b.y + b.height / 2]; if (size === 'phone') await page.touchscreen.tap(...at); else await page.mouse.click(...at, { delay: 50 }); await page.evaluate(() => globalThis.flowMock.settled());
     const then = await page.evaluate(() => globalThis.flowMock.configuration()); const to = Object.values(then.states).flat().join(' ');
     presses[key.slice(key.indexOf(':') + 1) || key] = then.lost !== null ? 'lost' : then.screen === c.screen && to === lit.join(' ') && then.waiting.join() === c.waiting.join() ? 'nothing' : to;
     await page.mouse.move(0, 0);
@@ -94,8 +121,8 @@ export async function lookAtBoth({ browser, before, after, states, workers = 6, 
       const { size, viewport, s } = jobs[next++]; const pair = {};
       for (const [side, url] of Object.entries(urls)) {
         if (!s.path) { pair[side] = { reached: false, why: 'the check never found a way to it' }; continue; }
-        const page = await (await browser.newContext({ viewport, reducedMotion: 'reduce' })).newPage();
-        try { pair[side] = await look(page, url, s); } catch (e) { pair[side] = { reached: false, why: e.message.split('\n')[0] }; }
+        const page = await (await browser.newContext({ viewport, hasTouch: size === 'phone', reducedMotion: 'reduce' })).newPage();
+        try { pair[side] = await look(page, url, s, size); } catch (e) { pair[side] = { reached: false, why: e.message.split('\n')[0] }; }
         await page.context().close();
         if (pair[side].shot) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), pair[side].shot);
       }
