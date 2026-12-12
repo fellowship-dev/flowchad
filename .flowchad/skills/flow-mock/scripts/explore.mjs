@@ -105,7 +105,7 @@ export async function check({ pages, url, plan, flows, minutes = 30, sample = 60
     disagreements: compared.disagreements,
     troubles: [...lost, ...placed(graph), ...restless.slice(0, 5).map((s) => ({ kind: 'never came to rest', text: `the page kept changing after ${JSON.stringify(s)}` }))],
     findings: [
-      ...[...silent.values()].map(({ where, node, ...s }) => ({ kind: 'silent failure', text: `"${plan.calls?.[s.call] || s.call}" fails and no word on the page says so (${s.state}); it looks ${s.looks}`, times: where.size, ...s })),
+      ...[...silent.values()].map(({ where, node, ...s }) => ({ kind: 'silent failure', text: `"${plan.calls?.[s.call] || s.call}" fails and no word on the page says so${s.state ? ` (${s.state})` : ', while something else is still going on'}; it looks ${s.looks}`, times: where.size, ...s })),
       ...presses.map(({ node, control, ...p }) => ({ kind: 'lost press', text: `"${control}" moves away under the press in ${p.state}, so the press does nothing and it takes another`, ...p })),
       ...ends.map((n) => ({ kind: 'dead end', text: 'nothing that can be done changes anything', ...at(n) })),
       ...loops.map((g) => ({ kind: 'closed loop', text: `${g.length} configurations lead only to each other`, ...at(g[0]) })),

@@ -43,5 +43,6 @@ export const bounds = [
   'The parts of the page were searched one or two at a time, not all together: restoring a project and creating one at the same time was not tried, and the form was filled in only over a page that had finished loading.',
   'The country and language lists were opened only in an empty dialog over a loaded page.',
   'Several messages that say the same count as one, and a few seconds passing removes all of them.',
+  'Buttons that only a screen reader finds were not used.',
   'Not tried: the keyboard other than Escape, a lost connection, coming back to a tab after five minutes, two people at once.',
 ];

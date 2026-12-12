@@ -20,7 +20,10 @@ stateDiagram-v2
     loading --> shown : the server has some
     loading --> failed : four tries failed
     none --> [*]
+    none --> restored : both lists are loaded again
     shown --> restoring : Restore
+    shown --> outdated : loading it again failed, after a project was created
+    restoring --> none : the last one is back, the list above still loading
     restoring --> restored : done, lists loaded again
     restoring --> notrestored : the server refuses or fails
     restoring --> outdated : done, loading the lists again failed
@@ -43,7 +46,7 @@ stateDiagram-v2
 | `archived.shown` | A row for each archived project, each with Restore | `ArchivedProjects` |
 | `archived.restoring` | Every Restore is off until the server is done and both lists are loaded again | `restoreMutation.isPending` |
 | `archived.restored` | "Project restored" for a few seconds; the project has moved up to the list | `toast.success` |
-| `archived.outdated` | The project that was just restored is still here, with Restore. Nothing says that the list is old | `archivedQuery.data` after a failed refetch |
+| `archived.outdated` | The list as it was before: a project that was just restored is still here, with Restore. Nothing says that the list is old | `archivedQuery.data` after a failed refetch |
 | `archived.not_restored` | The reason, for a few seconds; the project is still archived | `queryClient.ts`, `toast.error` |
 
 ## Transitions
@@ -60,3 +63,6 @@ stateDiagram-v2
 | `archived.restoring` | `archived.outdated` | server: done, then fails to load the list again |
 | `archived.outdated` | `archived.restoring` | you: Restore |
 | `archived.not_restored` | `archived.outdated` | time: the message leaves |
+| `archived.shown` | `archived.outdated` | server: fails when the list is loaded again |
+| `archived.restoring` | `archived.none` | server: has none left, the list above still loading |
+| `archived.none` | `archived.restored` | server: both lists are loaded again |

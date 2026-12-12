@@ -37,6 +37,14 @@ export function installMock(config) {
     const kept = new Map();
     return { getItem: (k) => kept.get(String(k)) ?? null, setItem: (k, v) => void kept.set(String(k), String(v)), removeItem: (k) => void kept.delete(String(k)), clear: () => kept.clear(), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size; } };
   };
+  let boxed = false; try { void window.localStorage; } catch { boxed = true; }
+  // A closed frame may not submit forms, and then not even the event is sent. The
+  // app only wants the event: send it, when the browser's own checks let it through.
+  if (boxed) window.addEventListener('click', (e) => {
+    const b = e.target.closest?.('button, input'); if (e.defaultPrevented || b?.type !== 'submit' || !b.form) return;
+    e.preventDefault();
+    if (b.form.noValidate || b.form.reportValidity()) b.form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: b }));
+  });
   // Always in memory: what one visit left behind must not change the next.
   for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, { value: memory(), configurable: true });
   let cookies = '';
@@ -163,6 +171,7 @@ export function installMock(config) {
     if (el.matches(':disabled, [aria-disabled=true]') || el.closest('[inert]') || !drawn(el)) return false;
     el.scrollIntoView({ block: 'nearest' });
     const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false; // there for a screen reader only
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return !!top && (el.contains(top) || top.contains(el));
   }
@@ -193,7 +202,8 @@ export function installMock(config) {
       if (node.nodeType !== Node.ELEMENT_NODE || /^(SCRIPT|STYLE|HEAD|svg)$/i.test(node.tagName) || (config.notice && node.matches(config.notice))) return;
       const s = getComputedStyle(node);
       if (s.display === 'none' || s.visibility === 'hidden' || (config.gone && node.matches(config.gone))) return;
-      const marks = [node.getAttribute('role') || (/^(A|BUTTON|INPUT|UL|H\d)$/.test(node.tagName) ? node.tagName.toLowerCase() : ''), node.disabled && 'off', node.getAttribute('aria-busy') === 'true' && 'busy', node.getAttribute('aria-invalid') === 'true' && 'invalid', node.getAttribute('aria-expanded') === 'true' && 'open', node.getAttribute('data-slot') === 'skeleton' && 'skeleton', node.tagName === 'INPUT' && `=${node.value}`].filter(Boolean);
+      const role = node.getAttribute('role');
+      const marks = [(role !== 'presentation' && role !== 'none' && role) || (/^(A|BUTTON|INPUT|UL|H\d)$/.test(node.tagName) ? node.tagName.toLowerCase() : ''), node.disabled && 'off', node.getAttribute('aria-busy') === 'true' && 'busy', node.getAttribute('aria-invalid') === 'true' && 'invalid', node.getAttribute('aria-expanded') === 'true' && 'open', node.getAttribute('data-slot') === 'skeleton' && 'skeleton', node.tagName === 'INPUT' && `=${node.value}`].filter(Boolean);
       if (marks.length) seen.push(`<${marks.join(' ')}>`);
       for (const child of node.childNodes) walk(child);
     };
@@ -214,7 +224,9 @@ export function installMock(config) {
     const lost = pressed?.name ?? null; pressed = null;
     const { screen, texts } = snapshot();
     const waiting = pending.map((c) => c.name).sort(); const time = slow.size > 0;
-    const asking = pending.map((c) => JSON.stringify([c.name, c.data])).sort();
+    // In the order they were made: what the app waits for with one call may differ
+    // from what it waits for with a later one, with nothing on screen to show it.
+    const asking = pending.map((c) => JSON.stringify([c.name, c.data]));
     const reads = Object.entries(outcomes).filter(([name]) => config.reads[name]).sort();
     return {
       on: config.onPage(), states: states(), screen, texts, waiting, time, outcomes: { ...outcomes }, failed, lost, loud: [...loud],
@@ -302,7 +314,8 @@ export function installMock(config) {
       // A visit that was sent nowhere goes on by itself; one that was sent to a
       // state stays there until the person does something.
       if (auto && !sent) for (const c of pending) answerSoon(c);
-      document.addEventListener('pointerdown', (e) => { if (e.isTrusted) letTimeRun(); }, { capture: true });
+      // (the checker's presses are real ones too, and for it time stands still)
+      if (!asked.still) document.addEventListener('pointerdown', (e) => { if (e.isTrusted) letTimeRun(); }, { capture: true });
       changed();
     },
   };

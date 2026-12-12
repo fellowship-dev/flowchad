@@ -42,8 +42,9 @@ state chart is right. It is not a test of the server.
    drawing when the page is right, fix `states.js` when it reads the page wrong,
    and report it when the app is wrong. Never loosen a rule to get to green.
 6. **Make the page** with `scripts/page.mjs`, then run `scripts/photograph.mjs`:
-   it picks every state at both sizes, as a reader would, and fails when the app
-   does not land in it.
+   it picks every state at both sizes, as a reader would, then does the last
+   step to each one by hand inside a frame that may only run scripts, and fails
+   when the app does not land in it.
 7. **Prove the check** once for each app: plant a fault of each kind in a build
    of its own and see that it is caught (`examples/openseo/planted.mjs`).
 
@@ -56,6 +57,7 @@ state chart is right. It is not a test of the server.
 | two states at once | Two rules of `states.js` claim the same moment |
 | wrong cause | The table names the wrong one of person and server |
 | silent failure | A call failed and no word that such a failure ever brings is on screen |
+| lost press | A press goes down on a control, the page moves it away, and no click comes of it |
 | dead end | Nothing a person, the server or time can do changes anything |
 | closed loop | Several moments that lead only to each other |
 | no way on | One part of the page stays as it is until the person leaves or reloads, and the chart does not say it may (`a --> [*]`) |

@@ -201,7 +201,7 @@ export function silentFailures(graph) {
   for (const e of graph.edges.values()) {
     if (!e.to || !(e.step.do === 'fail' || e.step.do === 'answer')) continue;
     const b = graph.nodes.get(e.to); const call = e.step.call;
-    if (e.outcome !== 'failed') continue;
+    if (e.outcome !== 'failed' || !graph.nodes.get(e.to).config.on) continue; // once the flow ended, another page has to say it
     const a = graph.nodes.get(e.from); const answered = graph.edges.get(`${e.from}${stepKey({ do: 'answer', call })}`);
     const good = answered?.outcome === 'answered' ? graph.nodes.get(answered.to).config : null;
     const known = new Set([...usual, ...a.config.texts, ...(good ? good.texts : [])]);
@@ -211,8 +211,8 @@ export function silentFailures(graph) {
   }
   return failed.filter(({ call, b }) => !b.config.texts.some((t) => said.get(call).has(t))).map(({ call, a, b, good }) => ({
     call, node: b,
-    // the part of the page that the failure moved
-    state: Object.keys(b.config.states).map((r) => [a.config.states[r]?.join(), b.config.states[r].join()]).find(([was, is]) => was !== is)?.[1] || Object.values(b.config.states).flat().join(', '),
+    // the part of the page that the failure moved, if it moved one
+    state: Object.keys(b.config.states).map((r) => [a.config.states[r]?.join(), b.config.states[r].join()]).find(([was, is]) => was !== is)?.[1] || null,
     looks: b.config.screen === a.config.screen ? 'as if it were still waiting' : good && b.config.screen === good.screen ? 'as if it had worked' : 'as if nothing had gone wrong',
   }));
 }
@@ -246,7 +246,7 @@ export function compareWithFlows(graph, flows) {
     const drawn = new Map();
     for (const [a, b, label] of stateEdges(chart)) {
       const exit = b === END ? label.match(/(?:^|,\s*)([a-z][a-z0-9]*\.[a-z][a-z0-9_]*)$/)?.[1] : null;
-      drawn.set(`${sid(a)} → ${exit || sid(b)}`, { from: sid(a), to: exit || sid(b), rest: b === END && !label, seen: false });
+      drawn.set(`${sid(a)} → ${exit || sid(b)}`, { from: sid(a), to: exit || sid(b), ends: b === END, rest: b === END && !label, seen: false });
     }
     const states = [...chart.nodes.values()].filter((n) => n.sid).map((n) => n.sid);
     for (const id of states) if (!visits.has(id)) out.push({ kind: 'never reached', text: `${id} is drawn, and the search never came to it` });
@@ -276,7 +276,7 @@ export function compareWithFlows(graph, flows) {
       if (wrong) add('wrong cause', `${k}: the table says ${row.some((m) => m.person) ? 'the person' : 'not the person'}, the search saw ${wrong.step.do}`, graph.nodes.get(wrong.to));
     }
     arrows.push(...[...drawn.values()].filter((a) => !a.rest));
-    const rests = new Set([...drawn.values()].filter((a) => a.rest || a.to === END).map((a) => a.from));
+    const rests = new Set([...drawn.values()].filter((a) => a.ends).map((a) => a.from));
     for (const id of states) if (visits.has(id) && visits.get(id).config.on && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only leaving or reloading does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps });
   }
   // the page was left from a place where no flow says it can be

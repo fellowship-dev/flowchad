@@ -22,10 +22,17 @@ stateDiagram-v2
     open --> closed : Cancel, Escape, outside
     open --> country : Country
     country --> open : choose, Escape
+    country --> namemissing : the same, the name is still missing
+    country --> closed : outside
     open --> language : Language
     language --> open : choose, Escape
+    language --> country : Country
+    language --> namemissing : Create project, no name
+    language --> closed : Cancel
     open --> namemissing : Create project, no name
     namemissing --> open : type a name
+    namemissing --> country : Country
+    namemissing --> language : Language
     namemissing --> closed : Cancel, Escape, outside
     open --> saving : Create project
     saving --> created : the server made it
@@ -35,8 +42,7 @@ stateDiagram-v2
     domainrefused --> open : type another
     domainrefused --> saving : Create project
     domainrefused --> closed : Cancel, Escape, outside
-    namerefused --> open : type another, the first Cancel
-    namerefused --> saving : Create project
+    namerefused --> open : type another, the first press of a button
     namerefused --> closed : Cancel, Escape, outside
     failed --> open : the message leaves
     closed --> failed : New project, the message is still there
@@ -72,11 +78,14 @@ stateDiagram-v2
 | `create.name_missing` | `create.open` / `create.closed` | you: type a name / Cancel |
 | `create.saving` | `create.created` / `create.domain_refused` / `create.name_refused` / `create.failed` | server: made it / refuses the website / refuses the name / fails |
 | `create.domain_refused` | `create.saving` / `create.closed` | you: Create project / Cancel |
-| `create.name_refused` | `create.saving` / `create.closed` | you: Create project / Cancel |
+| `create.name_refused` | `create.closed` | you: Escape, outside, or the second press of Cancel |
 | `create.failed` | `create.saving` / `create.closed` | you: Create project / Cancel |
 | `create.failed` | `create.open` | time: the message leaves |
 | `create.domain_refused` | `create.open` | you: type another website |
-| `create.name_refused` | `create.open` | you: type another name, or press Cancel once: the message goes, the button moves, and the press is lost |
+| `create.name_refused` | `create.open` | you: type another name, or press Cancel or Create project in its middle: the message goes, the button moves up, and the press is lost |
 | `create.closed` | `create.failed` | you: New project, while the message is still there |
 | `create.failed` | `create.name_missing` | you: Create project, no name |
 | `create.name_missing` | `create.failed` | you: type a name, while the message is still there |
+| `create.country` | `create.name_missing` / `create.closed` | you: choose, Escape / outside |
+| `create.language` | `create.country` / `create.name_missing` / `create.closed` | you: Country / Create project / Cancel |
+| `create.name_missing` | `create.country` / `create.language` | you: Country / Language |
