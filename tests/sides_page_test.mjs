@@ -40,7 +40,6 @@ const run = (script, ...args) => spawnSync(process.execPath, [path.join(scripts,
 const ALL = ['--before', 'b', '--after', 'a', '--flows', 'flows', '--plan', 'plan.mjs', '--report', 'report.json'];
 const measured = run('sides.mjs', ...ALL, '--out', 'found'); const found = measured.status === 2 ? null : JSON.parse(fs.readFileSync(path.join(tmp, 'found/sides.json'), 'utf8')).states;
 
-console.log(measured.stdout);
 await test('what differs is read off the two pages', () => {
   assert.equal(measured.status, 1, measured.stdout + measured.stderr); // Help is gone from the proposal
   assert.deepEqual(Object.values(found).map((s) => s.verdict), ['same', 'differs', 'differs', 'differs', 'unknown']);

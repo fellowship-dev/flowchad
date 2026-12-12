@@ -21,7 +21,7 @@ import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { buildId, pageData } from './page.mjs';
 import { SIZES } from './photograph.mjs';
 
-const quoted = (list) => { const cut = list.slice(0, 3).map((t) => `“${t.length > 90 ? `${t.slice(0, 89)}…` : t}”`); if (list.length > 3) cut.push(`${list.length - 3} more`); return cut.length < 2 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut.at(-1)}`; };
+const quoted = (list) => { const cut = list.slice(0, 3).map((t) => `“${t.length > 60 ? `${t.slice(0, 60).replace(/\W+\w*$/, '')}…` : t}”`); if (list.length > 3) cut.push(`${list.length - 3} more`); return cut.length < 2 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut.at(-1)}`; };
 const without = (a, b) => a.filter((x) => !b.includes(x));
 const sentence = (text) => text[0].toUpperCase() + text.slice(1);
 
@@ -95,8 +95,8 @@ export async function lookAtBoth({ browser, before, after, states, workers = 6, 
       for (const [side, url] of Object.entries(urls)) {
         if (!s.path) { pair[side] = { reached: false, why: 'the check never found a way to it' }; continue; }
         const page = await (await browser.newContext({ viewport, reducedMotion: 'reduce' })).newPage();
-        const t0 = Date.now(); try { pair[side] = await look(page, url, s); } catch (e) { pair[side] = { reached: false, why: e.message.split('\n')[0] }; }
-        await page.context().close(); process.stdout.write(`DEBUG ${side} ${s.id} ${size} ${Date.now() - t0}\n`);
+        try { pair[side] = await look(page, url, s); } catch (e) { pair[side] = { reached: false, why: e.message.split('\n')[0] }; }
+        await page.context().close();
         if (pair[side].shot) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), pair[side].shot);
       }
       const shots = [pair.before, pair.after].map((l) => l.shot); const share = shots.every(Boolean) ? (shots[0].equals(shots[1]) ? 0 : comparePictures(...shots.map((b) => readPng(b)))?.share ?? null) : null;

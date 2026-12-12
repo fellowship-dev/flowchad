@@ -49,8 +49,9 @@ async function main(argv) {
     for (const button of ['Cancel', 'Create project']) {
       await pick(host, 'create.name_refused'); const gone = {};
       for (const [key, after] of [['before', 'create.open'], ['after', button === 'Cancel' ? 'create.closed' : 'create.saving']]) { await show(key); await use(app(host, key).getByRole('button', { name: button, exact: true })); gone[key] = await comes(key, after); }
-      // a finger's tap ends before the page has moved, so there today's fault may not show
-      if (!narrow) say(gone.before, `${size}: today, the first press on ${button} only takes the message away`);
+      // with a finger the press and the click come at once, so there is less to lose: said, not judged
+      if (narrow) process.stdout.write(`     ${size}: today, the first tap on ${button} ${gone.before ? 'only takes the message away' : 'works'}\n`);
+      else say(gone.before, `${size}: today, the first press on ${button} only takes the message away`);
       say(gone.after, `${size}: in the proposal, the first press on ${button} does its work`);
     }
     await page.context().close();
