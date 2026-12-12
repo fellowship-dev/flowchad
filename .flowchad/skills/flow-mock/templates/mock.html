@@ -142,7 +142,7 @@ addEventListener("message", (e) => {
   light(m.states); say(m); follow(m.states); about();
 });
 
-const open = (yes) => { $("#panel").classList.toggle("open", yes); if (yes) $("#close").focus(); else if (getComputedStyle($("#close")).display !== "none") $("#now").focus(); };
+const open = (yes) => { $("#panel").classList.toggle("open", yes); if (yes) { $("#close").focus({ preventScroll: true }); document.querySelector(`.state[data-state="${focus}"]`)?.scrollIntoView({ block: "center" }); } else if (getComputedStyle($("#close")).display !== "none") $("#now").focus(); };
 $("#now").onclick = () => open(true);
 $("#close").onclick = () => open(false);
 addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });

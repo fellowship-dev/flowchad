@@ -77,6 +77,13 @@ async function boxed(browser, dir, out) {
         done++;
       } catch (e) { wrong++; process.stdout.write(`  ! by hand, ${size}: ${id}: ${e.message.split('\n')[0]}\n`); await page.screenshot({ path: path.join(out, `failed-${id}-${size}.png`) }); }
     }
+    // where the last state left the flow, the host offers the way back
+    const back = host.locator('.say button', { hasText: 'Back to the page' });
+    if (await back.isVisible()) {
+      await (touch ? back.tap() : back.click());
+      const there = await back.waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false);
+      if (!there) wrong++; process.stdout.write(`${there ? '' : '  ! '}${size}: Back to the page ${there ? 'works' : 'does nothing'}\n`);
+    }
     await page.waitForTimeout(400); await page.screenshot({ path: path.join(out, `dark-${size}.png`) });
     if (touch) { await host.locator('#now').tap(); await page.screenshot({ path: path.join(out, 'dark-phone-list.png') }); }
     for (const e of errors) process.stdout.write(`  ${size}, in the closed frame: ${e}\n`);
