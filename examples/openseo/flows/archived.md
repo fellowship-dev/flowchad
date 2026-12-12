@@ -1,0 +1,54 @@
+# Archived projects
+
+- **Value moment:** The project is back, and the page says so (`archived.restored`).
+
+The bottom of OpenSEO's Projects page, as it works at `236761ad`
+(`ArchivedProjects` in `src/routes/_app/projects.tsx`).
+
+```mermaid
+stateDiagram-v2
+    state "archived.loading<br/>Loading, unseen" as loading
+    state "archived.none<br/>Nothing archived" as none
+    state "archived.failed<br/>Did not load, unseen" as failed
+    state "archived.shown<br/>Archived projects" as shown
+    state "archived.restoring<br/>Restoring one" as restoring
+    state "archived.restored<br/>Project restored" as restored
+    state "archived.not_restored<br/>Could not restore" as notrestored
+    [*] --> loading
+    loading --> none : the server has none
+    loading --> shown : the server has some
+    loading --> failed : four tries failed
+    none --> [*]
+    shown --> restoring : Restore
+    restoring --> restored : done, lists loaded again
+    restoring --> notrestored : the server refuses or fails
+    restored --> restoring : Restore another
+    restored --> shown : the message leaves
+    restored --> none : the message leaves, none are left
+    notrestored --> restoring : Restore again
+    notrestored --> shown : the message leaves
+```
+
+## States
+
+| ID | What the screen shows | Code today |
+| --- | --- | --- |
+| `archived.loading` | Nothing: the page does not say that it is still asking | `if (archived.length === 0) return null` |
+| `archived.none` | Nothing, which is right: there is nothing archived | the same line |
+| `archived.failed` | Nothing, as if there were no archived projects. No message and no Try again | the same line |
+| `archived.shown` | A row for each archived project, each with Restore | `ArchivedProjects` |
+| `archived.restoring` | Every Restore is off until the server is done and both lists are loaded again | `restoreMutation.isPending` |
+| `archived.restored` | "Project restored" for a few seconds; the project has moved up to the list | `toast.success` |
+| `archived.not_restored` | The reason, for a few seconds; the project is still archived | `queryClient.ts`, `toast.error` |
+
+## Transitions
+
+| From | To | Caused by |
+| --- | --- | --- |
+| `archived.loading` | `archived.none` / `archived.shown` / `archived.failed` | server: has none / has some / fails |
+| `archived.shown` | `archived.restoring` | you: Restore |
+| `archived.restoring` | `archived.restored` / `archived.not_restored` | server: done / refuses or fails |
+| `archived.restored` | `archived.restoring` | you: Restore another |
+| `archived.restored` | `archived.shown` / `archived.none` | time: the message leaves / and none are left |
+| `archived.not_restored` | `archived.restoring` | you: Restore again |
+| `archived.not_restored` | `archived.shown` | time: the message leaves |

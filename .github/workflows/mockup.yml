@@ -23,7 +23,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 55
     env:
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
       APP: ${{ github.workspace }}/../open-seo
@@ -46,6 +46,10 @@ jobs:
           npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
           npx playwright install --with-deps chromium
       - run: node examples/openseo/look.mjs out/mockup out/shots
+      - name: Explore it, and hold it against its flow files
+        run: |
+          node .flowchad/skills/flow-mock/scripts/explore.mjs --page out/mockup --plan examples/openseo/plan.mjs \
+            --flows examples/openseo/flows --out out/check --minutes 35
       - uses: actions/upload-artifact@v4
         if: always()
         with:

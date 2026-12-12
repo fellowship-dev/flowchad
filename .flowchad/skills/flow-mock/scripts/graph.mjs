@@ -17,7 +17,7 @@ export const byPerson = (step) => PERSON.has(step.do);
 // time can do. `fills` are the texts tried in fields; `skip` leaves controls out.
 export function nextSteps(config, { fills = [], skip = [] } = {}) {
   if (!config.on) return []; // the flow ended
-  const left = config.controls.filter((c) => !skip.some((s) => c.key.startsWith(s)));
+  const left = config.controls.filter((c) => !skip.includes(c.key));
   const has = new Set(left.map((c) => c.key));
   return [
     ...config.waiting.flatMap((call) => [{ do: 'answer', call }, { do: 'fail', call }]),
@@ -215,3 +215,39 @@ export function sayStep(step, calls = {}) {
   return `click ${step.control.replace(/^(\w+):(.*?)( #\d+)?$/, (_, role, name, n) => `"${name}"${n || ''}${role === 'button' ? '' : ` (${role})`}`)}`;
 }
 export const sayPath = (steps, calls) => (steps?.length ? steps.map((s) => sayStep(s, calls)).join(' → ') : 'on opening the page');
+
+// ---------- is a configuration really one? ----------
+
+// Two ways to the same configuration should behave the same from there on. The
+// search takes that on trust when it stops at something already seen; here it is
+// tried: arrive by the other way, take each next step, and compare.
+export async function checkMerges({ graph, visit, sample = 50, workers = 1, until = Infinity }) {
+  const others = [...graph.edges.values()].filter((e) => e.to && e.to !== e.from).map((e) => {
+    const from = graph.nodes.get(e.from); const to = graph.nodes.get(e.to); const steps = [...from.steps, e.step];
+    return { from, to, steps, scenario: from.scenario };
+  }).filter((o) => o.to.config.on && JSON.stringify([o.scenario, o.steps]) !== JSON.stringify([o.to.scenario, o.to.steps]));
+  const every = Math.max(1, others.length / sample);
+  const picked = Array.from({ length: Math.min(sample, others.length) }, (_, i) => others[Math.floor(i * every)]);
+  const onward = new Map();
+  for (const e of graph.edges.values()) if (e.to) (onward.get(e.from) || onward.set(e.from, []).get(e.from)).push(e);
+  const tasks = picked.flatMap((o) => (onward.get(o.to.key) || []).map((e) => ({ o, e })));
+  const differ = []; let next = 0; let tried = 0;
+  await Promise.all(Array.from({ length: workers }, async (_, w) => {
+    while (next < tasks.length && Date.now() < until) {
+      const { o, e } = tasks[next++]; tried++;
+      const found = await visit(o.scenario, [...o.steps, e.step], w, o.to.key);
+      if (found.error || found.key !== e.to) differ.push({ kind: 'same screen, another behaviour', text: found.error || 'the next step leads somewhere else', scenario: o.scenario, steps: [...o.steps, e.step], instead: [...o.to.steps, e.step] });
+    }
+  }));
+  return { ways: others.length, sampled: picked.length, tried, differ };
+}
+
+// The plainest way to show a state: little going on around it, then few steps.
+export function plainest(graph, plain = () => true) {
+  const best = new Map();
+  for (const n of graph.nodes.values()) {
+    const cost = (plain(n) ? 0 : 1000) + n.config.waiting.length * 10 + n.steps.filter((s) => s.do === 'fail').length * 3 + n.steps.length;
+    for (const id of Object.values(n.config.states).filter((ids) => ids.length === 1).flat()) if (!best.has(id) || cost < best.get(id).cost) best.set(id, { cost, node: n });
+  }
+  return new Map([...best].map(([id, { node }]) => [id, node]));
+}

@@ -15,8 +15,9 @@
 //   regions          { name: { 'flow.state': (see) => boolean } }
 // })
 //
-// What it was asked to do is JSON in window.name, since a sandboxed frame may
-// have no storage and no shared origin: { scenario, steps, auto, still }.
+// What it was asked to do is JSON: { scenario, steps, auto, still }. A host page
+// puts it in the frame's name, since a sandboxed frame may have no storage and no
+// shared origin; on its own the page reads it from its address, after the "?".
 
 export const fault = (code) => new Error(code);
 
@@ -26,7 +27,7 @@ const TOO_LONG = 60_000; // and past here nobody waits for them
 
 export function installMock(config) {
   let asked = {};
-  try { asked = JSON.parse(window.name) || {}; } catch { /* opened on its own */ }
+  for (const text of [window.name, decodeURIComponent(location.search.slice(1))]) try { asked = JSON.parse(text) || {}; break; } catch { /* not there */ }
   asked = { scenario: Object.keys(config.scenarios)[0], steps: [], auto: true, still: false, ...asked };
 
   // ---------- what a sandboxed frame may not have ----------
@@ -63,7 +64,7 @@ export function installMock(config) {
   const short = new Set(); const slow = new Map(); let made = 0;
   window.setTimeout = (fn, ms = 0, ...args) => {
     if (typeof fn !== 'function' || ms > TOO_LONG) return native.set(fn, ms, ...args);
-    if (ms >= SLOW && holdTime) { const id = `slow-${++made}`; slow.set(id, { run: () => fn(...args), ms }); changed(); return id; }
+    if (ms >= SLOW && holdTime) { const id = `slow-${++made}`; slow.set(id, { run: () => fn(...args), ms, from: new Error().stack }); changed(); return id; }
     const id = native.set(() => { short.delete(id); fn(...args); }, ms);
     if (ms < SLOW) short.add(id);
     return id;
@@ -269,7 +270,7 @@ export function installMock(config) {
   const mock = {
     call, config, loud, hurry: () => asked.still || busy || failing.size > 0,
     configuration, controls, control, settled, perform, states,
-    server: (step) => { server[step.do](step); },
+    ready: false,
     // Called once the app is on its way: walks to the state that was asked for.
     async start() {
       if (asked.still) {
@@ -277,8 +278,11 @@ export function installMock(config) {
         (document.head || document.documentElement).append(s);
       }
       await settled();
+      mock.early = [...slow.values()].map((t) => `${t.ms} ${t.from}`);
+      // What the app put off while it started is no part of the flow: let it run.
+      passTime(); await settled();
       try { for (const step of asked.steps) await perform(step); } catch (e) { trouble = e.message; }
-      busy = false; auto = asked.auto && !asked.still;
+      busy = false; mock.ready = true; auto = asked.auto && !asked.still;
       // A visit that was sent nowhere goes on by itself; one that was sent to a
       // state stays there until the person does something.
       if (auto && !asked.steps.length) for (const c of [...pending]) native.set(() => { if (pending.includes(c)) answer(c); }, 500);

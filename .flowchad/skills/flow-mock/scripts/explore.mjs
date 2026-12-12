@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+// explore.mjs — work a mockup in a real browser until nothing new turns up, and
+// hold what was found against its flow files.
+//
+//   PLAYWRIGHT_DIR=<folder with playwright> node explore.mjs --page <built folder>
+//       --plan <plan.mjs> --flows <folder> --out <folder> [--workers 4] [--minutes 30]
+//
+// The plan (references/plan.md) names the starting points, the texts to type and
+// what is left out. Writes report.json and report.md. Exit: 0 the drawing and
+// the page agree, 1 they do not or the check could not finish a step, 2 bad input.
+// What is wrong with the app itself, such as a failure nobody is told about, is
+// reported and does not change the exit code.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { readFlowFiles, scoreFlows } from '../../flow-walk/scripts/flowfile.mjs';
+import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, plainest, sayPath, silentFailures } from './graph.mjs';
+
+export class CheckError extends Error {}
+
+// Real mouse and keyboard; only the server and the clock are worked from inside.
+async function act(page, step) {
+  const control = async (key) => {
+    const el = (await page.evaluateHandle((k) => globalThis.flowMock.control(k), key)).asElement();
+    if (!el) throw new CheckError(`"${key}" is not there to use`);
+    return el;
+  };
+  if (['answer', 'fail', 'time'].includes(step.do)) await page.evaluate((s) => globalThis.flowMock.perform(s), step);
+  else if (step.do === 'click') { await (await control(step.control)).click({ timeout: 3000 }); await page.mouse.move(0, 0); }
+  else if (step.do === 'fill') for (const [key, text] of Object.entries(step.values)) await (await control(key)).fill(text, { timeout: 3000 });
+  else if (step.do === 'escape') await page.keyboard.press('Escape');
+  else if (step.do === 'outside') await page.mouse.click(3, 3);
+  else throw new CheckError(`unknown step "${step.do}"`);
+}
+
+export function visitor(pages, url) {
+  let count = 0; const restless = new Set();
+  const look = (page) => page.evaluate(async () => { const calm = await globalThis.flowMock.settled(); return { calm, ...globalThis.flowMock.configuration() }; });
+  const visit = async (scenario, steps, w = 0, expected = null) => {
+    const page = pages[w]; page.broken.length = 0;
+    const last = steps.at(-1);
+    try {
+      await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario, still: true, n: ++count }))}`, { waitUntil: 'commit' });
+      await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 15000, polling: 20 });
+      for (const step of steps.slice(0, -1)) { await act(page, step); await page.evaluate(() => globalThis.flowMock.settled()); }
+      if (expected !== null && (await look(page)).key !== expected) return { kind: 'not the same twice', error: 'the same steps led to another configuration' };
+      if (last) await act(page, last);
+      const { calm, ...config } = await look(page);
+      if (!calm) restless.add(JSON.stringify([scenario, steps]));
+      if (page.broken.length) return { kind: 'script error', error: page.broken[0] };
+      if (config.loud.length) return { kind: 'gap in the mockup', error: config.loud[0] };
+      return config;
+    } catch (e) { return { kind: e instanceof CheckError ? 'lost its way' : 'cannot be done', error: e.message.split('\n')[0] }; }
+  };
+  return { visit, restless, visits: () => count };
+}
+
+export async function check({ pages, url, plan, flows, minutes = 30, sample = 60, log = () => {} }) {
+  const began = Date.now(); const until = began + minutes * 60_000;
+  const { visit, restless, visits } = visitor(pages, url); const workers = pages.length;
+  let graph; const runs = [];
+  for (const x of plan.explorations) {
+    const r = await explore({ visit, scenario: x.scenario, start: x.start, options: { fills: plan.fills, skip: x.skip }, workers, until, graph, log });
+    graph = r.graph; runs.push({ name: x.name, scenario: x.scenario, whatIf: !!x.whatIf, skip: x.skip || [], configurations: r.configurations, tried: r.tried, exhausted: r.exhausted, cut: r.cut });
+  }
+  const whatIf = new Set(plan.explorations.filter((x) => x.whatIf).map((x) => x.scenario));
+  const merges = await checkMerges({ graph, visit, sample, workers, until: until + 5 * 60_000 });
+  const compared = compareWithFlows(graph, flows);
+  const at = (node) => ({ scenario: node.scenario, steps: node.steps, states: node.config.states });
+  const silent = new Map();
+  for (const s of silentFailures(graph)) {
+    const k = `${s.call} ${Object.values(s.node.config.states).flat().join()}`;
+    const old = silent.get(s.call) || { call: s.call, looks: s.looks, where: new Set(), ...at(s.node) };
+    if (s.node.steps.length < old.steps.length) Object.assign(old, { looks: s.looks, ...at(s.node) });
+    old.where.add(k); silent.set(s.call, old);
+  }
+  const paths = plainest(graph, (n) => !whatIf.has(n.scenario));
+  return {
+    page: plan.title, minutes: Math.round((Date.now() - began) / 6000) / 10, visits: visits(), runs, bounds: plan.bounds,
+    exhausted: runs.every((r) => r.exhausted), configurations: graph.nodes.size, steps: graph.edges.size,
+    states: { drawn: compared.drawn, reached: compared.reached.size }, arrows: compared.arrows, merges,
+    disagreements: compared.disagreements,
+    troubles: [...graph.troubles, ...[...restless].slice(0, 5).map((k) => { const [scenario, steps] = JSON.parse(k); return { kind: 'never came to rest', text: 'the page kept changing', scenario, steps }; })],
+    findings: [
+      ...[...silent.values()].map(({ where, ...s }) => ({ kind: 'silent failure', text: `"${plan.calls?.[s.call] || s.call}" fails and no word on the page says so; it looks ${s.looks}`, times: where.size, ...s })),
+      ...deadEnds(graph).slice(0, 10).map((n) => ({ kind: 'dead end', text: 'nothing that can be done changes anything', ...at(n) })),
+      ...closedLoops(graph).map((g) => ({ kind: 'closed loop', text: `${g.length} configurations lead only to each other`, ...at(g[0]) })),
+      ...compared.stuck,
+    ],
+    paths: Object.fromEntries([...paths].map(([id, n]) => [id, { scenario: n.scenario, steps: n.steps, whatIf: whatIf.has(n.scenario) }])),
+  };
+}
+
+export const agrees = (r) => !r.disagreements.length && !r.troubles.length && !r.merges.differ.length;
+
+export function inWords(r, calls) {
+  const out = [`# ${r.page}: what the check found`, ''];
+  const path = (x) => (x.steps ? `  Path (${x.scenario}): ${sayPath(x.steps, calls)}` : null);
+  const list = (title, items, none) => { out.push(`## ${title}`, ''); if (!items.length) out.push(none, ''); for (const x of items) out.push(`- **${x.kind}**: ${x.text}${x.times > 1 ? ` (${x.times} kinds of moment)` : ''}`, ...[path(x)].filter(Boolean)); if (items.length) out.push(''); };
+  out.push(`${r.states.reached} of ${r.states.drawn} drawn states reached, ${r.arrows.taken} of ${r.arrows.drawn} drawn arrows taken.`,
+    `${r.configurations} configurations, ${r.steps} steps tried from them, ${r.visits} visits, ${r.minutes} minutes.`, '');
+  out.push(r.exhausted ? 'The search was exhausted: nothing new was left to try, within these bounds.' : 'The search was NOT exhausted: there was more to try when it was stopped.', '');
+  for (const b of r.bounds) out.push(`- ${b}`);
+  out.push('', '| Started from | Configurations | Steps tried | Exhausted |', '| --- | --- | --- | --- |', ...r.runs.map((x) => `| ${x.name} | ${x.configurations} | ${x.tried} | ${x.exhausted ? 'yes' : `no: ${x.cut}`} |`), '');
+  out.push(`Sampled ${r.merges.sampled} of ${r.merges.ways} other ways to a configuration already seen, ${r.merges.tried} steps: ${r.merges.differ.length ? `${r.merges.differ.length} behaved differently` : 'all behaved the same'}.`, '');
+  list('Where the drawing and the page disagree', r.disagreements, 'Nowhere.');
+  list('What the check could not do', [...r.troubles, ...r.merges.differ], 'Nothing.');
+  list('What is wrong with the page', r.findings, 'Nothing found.');
+  return out.join('\n');
+}
+
+async function main(argv) {
+  const given = (name, or) => { const i = argv.indexOf(`--${name}`); if (i >= 0 && argv[i + 1] === undefined) throw new CheckError(`--${name} needs a value`); return i < 0 ? or : argv[i + 1]; };
+  const [dir, planFile, flowDir, out] = ['page', 'plan', 'flows', 'out'].map((n) => given(n));
+  if (!dir || !planFile || !flowDir || !out) throw new CheckError('usage: explore.mjs --page <folder> --plan <plan.mjs> --flows <folder> --out <folder> [--workers 4] [--minutes 30]');
+  const plan = await import(pathToFileURL(path.resolve(planFile)).href);
+  const flows = readFlowFiles([flowDir]);
+  const wrong = scoreFlows(flows).flatMap((f) => f.problems.map((p) => `${f.id}: ${p.text}`));
+  if (wrong.length) throw new CheckError(`the flow files disagree with themselves:\n  ${wrong.join('\n  ')}`);
+  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
+  const browser = await chromium.launch();
+  const pages = await Promise.all(Array.from({ length: Number(given('workers', 4)) }, async () => {
+    const page = await (await browser.newContext({ viewport: plan.viewport || { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    page.broken = []; page.on('pageerror', (e) => page.broken.push(e.message.split('\n')[0]));
+    return page;
+  }));
+  const r = await check({ pages, url: pathToFileURL(path.resolve(dir, 'app.html')).href, plan, flows, minutes: Number(given('minutes', 30)), log: (t) => process.stdout.write(`${t}\n`) });
+  await browser.close();
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'report.json'), `${JSON.stringify(r, null, 1)}\n`);
+  const words = inWords(r, plan.calls);
+  fs.writeFileSync(path.join(out, 'report.md'), `${words}\n`);
+  process.stdout.write(`\n${words}\n`);
+  if (!agrees(r)) process.exitCode = 1;
+}
+
+if (isCommand(import.meta.url)) {
+  main(process.argv.slice(2)).catch((e) => { process.stderr.write(`explore: ${e instanceof CheckError ? e.message : e.stack}\n`); process.exitCode = 2; });
+}
