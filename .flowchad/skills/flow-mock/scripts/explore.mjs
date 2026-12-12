@@ -82,12 +82,13 @@ export function driver(pages, url) {
 }
 
 // What every check leaves out, whatever the app: it comes with how the steps are done.
-const bounds = (plan, loose) => [
+const bounds = (plan, { loose, untried }) => [
   ...plan.bounds,
   'After a press the mouse goes a little way over whatever opened, and then to the top left corner, or stays near it after a click outside. What an app shows for a mouse there would be seen, and what the page does while the mouse stays where it pressed was not looked at.',
   ...(plan.explorations.some((x) => x.comeBack === false) ? [`Going to another tab and coming back was not tried in: ${plan.explorations.filter((x) => x.comeBack === false).map((x) => x.name).join('; ')}.`] : []),
   ...(plan.explorations.every((x) => x.comeBack === false) ? [] : ['Going to another tab and back: the page is told that it was hidden and is shown again, at once. The field being typed in is not told that it lost the keyboard, so what an app does then was not seen.']),
-  `A cause on an arrow is held to its own step when it is the name of a control, Escape, outside or back from another tab. ${loose.length ? `These are words for people, and only the arrow itself was checked: ${loose.map((x) => `"${x}"`).join(', ')}.` : 'Every cause drawn is one of these.'}`,
+  `A cause on an arrow is held to its own step when it is the name of a control, Escape, outside or back from another tab, and once in that state is enough: two controls of one name count as one. ${loose.length ? `These are words for people, and only the arrow itself was checked: ${loose.map((x) => `"${x}"`).join(', ')}.` : 'Every cause drawn is one of these.'}`,
+  ...(untried.length ? [`Drawn, and left out of the search, so not checked: ${untried.join('; ')}.`] : []),
   'When two requests of the same name wait, the first is answered first, with the data as it is at that moment. Answers out of order, or with older data, were not tried.',
 ];
 
@@ -124,7 +125,7 @@ export async function check({ pages, url, drive = driver(pages, url), workers = 
     }
   }));
   return {
-    page: plan.title, minutes: Math.round((Date.now() - began) / 6000) / 10, opened: opened(), runs, bounds: bounds(plan, compared.loose),
+    page: plan.title, minutes: Math.round((Date.now() - began) / 6000) / 10, opened: opened(), runs, bounds: bounds(plan, compared),
     exhausted: runs.every((r) => r.exhausted), configurations: graph.nodes.size, steps: graph.edges.size,
     states: { drawn: compared.drawn, reached: compared.reached.size }, confirmed, ways: all.length, arrows: compared.arrows, merges,
     disagreements: compared.disagreements,

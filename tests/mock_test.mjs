@@ -294,6 +294,21 @@ await test('each cause on an arrow is held to its own step', async () => {
   }
   const r = await judge(); assert.ok(r.bounds.some((b) => /words for people.*"answers", "fails", "open an item"/.test(b)) && !r.bounds.some((b) => /"Try again"/.test(b)));
 });
+await test('a button left out in one moment of a state is judged by the others', async () => {
+  // Try again is dead and Retry works; a second search leaves Try again out, later on
+  const p = page(); let late = false; const dress = (c) => (c.states.list[0] !== 'list.failed' ? c : { ...c, key: `${c.key}${late ? ' late' : ''}`, time: !late, controls: ['button:Try again', 'button:Retry'].map((key) => ({ key, role: 'button' })) });
+  const drive = { open: async () => { late = false; return dress(await p.open()); }, step: async (x) => { if (x.do === 'time') late = true; return dress(await p.step(x.control === 'button:Try again' ? { do: 'look' } : x.control === 'button:Retry' ? { control: 'button:Try again' } : x)); } };
+  const skip = { options: { skip: ['button:Try again'] } }; const dead = /^cause never seen: .*"Try again", and the search never saw that do it$/;
+  const judged = async (...runs) => { let graph; for (const r of runs) ({ graph } = await explore({ ...drive, scenario: 'one', graph, ...r })); return compareWithFlows(graph, [drawnAs('Try again, Retry')]); };
+  const some = await judged({ limit: 5 }, skip); assert.match(said(some.disagreements)[0], dead); assert.deepEqual(some.untried, []);
+  const none = await judged(skip); assert.deepEqual(said(none.disagreements), []); assert.deepEqual(none.untried, ['"Try again" on list.failed → list.retrying']);
+  const back = compareWithFlows((await explore({ ...deadButton(), ...skip })).graph, [drawnAs(BOTH)]); assert.deepEqual([said(back.disagreements), back.untried.length], [[], 1]);
+  const r = await judge(null, (d) => d, { plan: { ...PLAN, explorations: [{ name: 'A', scenario: 'one', comeBack: false }] }, flows: [drawnAs(BOTH)] }); assert.ok(r.bounds.some((b) => /^Drawn, and left out.*"back from another tab" on/.test(b)));
+});
+await test('an arrow from a state to itself is checked, and a start has no cause to hold', async () => {
+  assert.deepEqual(await against(page(), FLOW('    failed --> failed : Try again\n')), ['arrow never taken: list.failed → list.failed is drawn, and the search never took it']);
+  const f = FLOW(); f.charts.forEach((c) => c.edges.forEach((e) => { if (e[2] === '' || e[2] === undefined) e[2] = 'Try again'; })); assert.deepEqual(await against(page(), f), []);
+});
 await test('what was left out somewhere is said where it matters', async () => {
   const plan = { ...PLAN, explorations: [{ name: 'A', scenario: 'one', comeBack: false }, { name: 'B', scenario: 'one', start: [{ do: 'answer', call: 'load' }] }] };
   const words = inWords(await judge(null, (d) => d, { plan }), PLAN.calls);

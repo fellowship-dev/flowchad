@@ -249,7 +249,7 @@ export function compareWithFlows(graph, flows) {
   const nodes = [...graph.nodes.values()]; const changes = changeOf(graph); const out = [];
   const add = (kind, text, node, more = {}) => out.push({ kind, text, scenario: node?.scenario, steps: node?.steps, ...more });
   const visits = new Map(); // state -> the first configuration in it
-  const names = new Set(nodes.flatMap((n) => n.config.controls.filter((c) => !c.typed || c.popup || c.role === 'combobox').map((c) => nameOf(c.key))).filter(Boolean)); const loose = new Set();
+  const names = new Set(nodes.flatMap((n) => n.config.controls.filter((c) => !c.typed || c.popup || c.role === 'combobox').map((c) => nameOf(c.key))).filter(Boolean)); const loose = new Set(); const untried = new Set();
   const problems = new Map();
   for (const n of nodes) {
     for (const [region, ids] of Object.entries(n.config.states)) {
@@ -289,7 +289,7 @@ export function compareWithFlows(graph, flows) {
       const [from, to] = [at(e.a), at(e.b)];
       if (!from || !to) continue; // already said: not drawn
       for (const arrow of drawn.values()) if (arrow.from === from && everywhere(e.b).includes(arrow.to) && !everywhere(e.a).includes(arrow.to)) take(arrow, e.step);
-      if (from === to) continue;
+      if (from === to) { const own = drawn.get(`${from} → ${to}`); if (own) take(own, e.step); continue; } // another moment of the same state
       const arrow = drawn.get(`${from} → ${to}`);
       if (to === END) { e.leaves = true; if (arrow && !arrow.rest) { take(arrow, e.step); graph.edges.get(`${e.from}${stepKey(e.step)}`).drawn = true; } continue; }
       (e.step.do === 'return' ? returns : moved).add(from);
@@ -297,22 +297,26 @@ export function compareWithFlows(graph, flows) {
       take(arrow, e.step); arrow[e.step.do === 'return' ? 'back' : byPerson(e.step) ? 'person' : 'other'] ||= e;
     }
     for (const [k, e] of missing) add('arrow not drawn', k, { scenario: graph.nodes.get(e.from).scenario, steps: [...graph.nodes.get(e.from).steps, e.step] });
-    // Nothing can be said of a cause that this search left out in that state.
+    // Nothing can be said of a cause that this search left out everywhere in that
+    // state. One that was tried in any moment of it, and did nothing there, is judged.
     const untold = (id, cause) => {
       const inIt = nodes.filter((n) => at(n.config) === id);
-      return cause === 'return' ? !inIt.some((n) => n.out.has(stepKey({ do: 'return' }))) : inIt.some((n) => n.untried?.some((c) => causeOf({ do: 'click', control: c }) === cause));
+      if (inIt.some((n) => [...n.out.values()].some((e) => causeOf(e.step) === cause))) return false;
+      return cause === 'return' || inIt.some((n) => n.untried?.some((c) => causeOf({ do: 'click', control: c }) === cause));
     };
     for (const [k, arrow] of drawn) {
-      if (!arrow.seen && !arrow.rest && arrow.from !== arrow.to) out.push({ kind: 'arrow never taken', text: `${k} is drawn, and the search never took it` });
+      if (!arrow.seen && !arrow.rest) out.push({ kind: 'arrow never taken', text: `${k} is drawn, and the search never took it` });
       // Each cause that can be told is held to its own step: coming back to the tab, or an
       // answer to another call, may load again what a dead button should have.
-      const onlyBack = arrow.by.size === 1 && arrow.by.has('return'); const unseen = [];
-      for (const part of parts(arrow.label)) {
+      const onlyBack = arrow.by.size === 1 && arrow.by.has('return'); const unseen = []; const skipped = [];
+      for (const part of arrow.from === START ? [] : parts(arrow.label)) {
         const cause = causeDrawn(part, names);
         if (!cause) loose.add(part);
-        else if (arrow.seen && !arrow.by.has(cause) && !untold(arrow.from, cause)) unseen.push(part);
+        else if (arrow.seen && !arrow.by.has(cause)) (untold(arrow.from, cause) ? skipped : unseen).push(part);
       }
-      if (onlyBack && others(arrow.label)) out.push({ kind: 'cause never seen', text: `${k}: the drawing says "${others(arrow.label)}", and only going to another tab and back did it` });
+      for (const part of skipped) untried.add(`"${part}" on ${k}`);
+      const told = parts(others(arrow.label)).filter((part) => !skipped.includes(part)).join(', ');
+      if (onlyBack && told) out.push({ kind: 'cause never seen', text: `${k}: the drawing says "${told}", and only going to another tab and back did it` });
       else for (const part of unseen) out.push({ kind: 'cause never seen', text: `${k}: the drawing says "${part}", and the search never saw that do it` });
       const row = chart.moves?.list.filter((m) => m.from === arrow.from && m.to === arrow.to) || [];
       // coming back is the person's doing only where the drawing names nothing else of theirs
@@ -339,7 +343,7 @@ export function compareWithFlows(graph, flows) {
   if (left) add('arrow not drawn', `the page is left by "${left.step.control || left.step.do}"`, graph.nodes.get(left.to));
   const known = new Set(flows.flatMap((f) => [...proposal(f.charts).nodes.values()].map((n) => n.sid)));
   for (const id of visits.keys()) if (!known.has(id)) add('not drawn', `${id} is found on the page, and no flow file has it`, visits.get(id));
-  return { disagreements: out, stuck, reached: new Map([...visits].filter(([id]) => known.has(id))), drawn: known.size - (known.has(null) ? 1 : 0), arrows: { drawn: arrows.length, taken: arrows.filter((a) => a.seen).length }, loose: [...loose] };
+  return { disagreements: out, stuck, reached: new Map([...visits].filter(([id]) => known.has(id))), drawn: known.size - (known.has(null) ? 1 : 0), arrows: { drawn: arrows.length, taken: arrows.filter((a) => a.seen).length }, loose: [...loose], untried: [...untried] };
 }
 
 // ---------- in words ----------
