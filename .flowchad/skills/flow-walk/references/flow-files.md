@@ -108,6 +108,25 @@ are compared once the table has a row for one.
 A missing value moment can be tried out with `--value <state id>`. It counts
 the path; it does not declare the value moment, and the gate still says so.
 
+## Walking one that is built
+
+The page says which state it is in, on `<html>` or on any one element
+that is shown (a closed dialog names nothing):
+`<html data-flow-state="book.times">`. One state at a time: when a dialog that
+is a state of its own opens, take the attribute off the page behind it. A step of the flow's YAML says where it
+must land:
+
+```yaml
+- action: click
+  selector: "#book"
+  state: book.times
+```
+
+The walk waits for that state, fails when the page names another, and names
+the pictures by state (`book.times-375-light.png`), so two walks or two builds
+can be set side by side. Set the attribute when the state is on screen, not
+when the request for it starts.
+
 ## Judging one
 
 1. Run `node scripts/flowfile.mjs <flow_files> --flow <id> --out

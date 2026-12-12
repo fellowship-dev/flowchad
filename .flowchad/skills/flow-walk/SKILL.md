@@ -163,7 +163,7 @@ For each step in the flow:
 
 0. **Gate writes** — if the step has `effect: write`, `send` or `pay` and the surface is `read-only-live`, do not perform it. Record the step as `skipped` with reason `stopped before a write step (surface is read-only-live)`, mark the flow's `stopped_at`, and end this flow. The remaining steps belong on a test instance or local copy.
 
-1. **Perform the action:**
+1. **Perform the action** — when the step names a `state`, first set `stepResult.state = { expected: step.state, seen: null }`, so that a step that breaks still says what it was to show:
    - `navigate` → `page.goto(url)`
    - `click` → `page.click(selector)`
    - `fill` → `page.fill(selector, value)`
@@ -179,6 +179,19 @@ For each step in the flow:
 
    Record `observed_at` (ISO 8601 with offset) and count the step toward the flow's effort: each `fill` is a typed field, each `click` a click. Record a navigate step's `target` as host and path only, with query strings and token-like path segments removed (`redactUrl` in `scripts/guard.mjs`).
 
+2b. **Check the state** (only when the step names one) — `state: book.times` says the page must now be in that state of the flow file. Ask the page before the screenshots and again after the last width:
+
+   ```javascript
+   import { landIn, stillIn, shotName } from './scripts/state.mjs'; // relative to this skill's folder
+
+   const marker = config.state_marker; // undefined: data-flow-state
+   if (step.state) stepResult.state = await landIn(page, step.state, { marker });
+   // ... the screenshots of 3 ...
+   if (step.state) stepResult.state = await stillIn(page, stepResult.state, { marker });
+   ```
+
+   `visit` counts the steps so far that named this state, this one included. When `seen` is another state, the step's status is `fail`, and its finding names both. When `seen` is `null` the page names no state at all: judge the step by `expect`, and say the state was not checked. A step that lands in the state it started from looks the same when its action did nothing, so judge that one by `expect` too. Never write `seen` by hand from what the screen looks like. A waiting state is gone before it is photographed unless the server's answer is held back, so name one only in a walk that does that.
+
 3. **Wait for rendered content, then screenshot every width** — after the action, wait for what the person came for (the `expect` text, a non-empty list, the form), not just the load event; status codes do not count as success. Then capture each width in `viewports` (default `[1440, 375]`) without navigating, so toasts and inline errors are caught at every width:
 
    ```javascript
@@ -191,7 +204,9 @@ For each step in the flow:
    const perWidth = {};
    for (const width of viewports) {
      await page.setViewportSize({ width, height: heightFor(width) });
-     await page.screenshot({ path: `${snapshotDir}/step-${nn}-${step.action}@${width}.png` });
+     // a picture of somewhere else does not get the state's name
+     const shot = step.state && stepResult.state.seen === step.state ? shotName(step.state, { width, visit }) : `step-${nn}-${step.action}@${width}.png`;
+     await page.screenshot({ path: `${snapshotDir}/${shot}` });
      perWidth[width] = await measureStep(page, { primary }); // words, scroll before primary, overflow
    }
    await page.setViewportSize({ width: viewports[0], height: heightFor(viewports[0]) });
@@ -224,7 +239,7 @@ For each step in the flow:
 - Record status as `error`
 - **Continue to the next step** (unless it's a navigation failure that blocks everything)
 
-If a step has `optional: true` and fails, record but don't flag as critical.
+If a step has `optional: true` and fails, record it with `"optional": true` but don't flag as critical.
 
 If a step has `bot_check: true` (or the legacy `captcha: true`), or the walk meets a bot check it did not expect, do not stop and do not try to defeat it. Follow `references/live-safety.md` §5: switch to a local copy or test instance with the provider's test keys, or, on a test or local surface only, re-run the flow headed (`headed: true`; a headless browser cannot become headed mid-walk) and ask the person to do that one step in that window, continuing in the same session (`human_assisted: true`). Record which route was taken.
 
@@ -404,6 +419,8 @@ Create a dated snapshot directory:
 ```
 
 `kind` is `screens` (default), `docs`, `agent` or `map`; docs and agent walks record flow-level `measures` (`commands_to_install`, `unanswered_questions`, `wrong_turns`) directly. `steps[].measures` and `rule_results` are new in 0.5.0; older snapshots without them load, but the gate reports their blockers as not judged.
+
+`steps[].state` is there when the flow's step names a state: `{ "expected": "book.times", "seen": "book.times" }`. The gate fails a walk whose page was in another state, whatever the step's status says, and reports INCOMPLETE when the page names none or the step's status is `error`.
 
 `steps[].screenshots` maps width to file. Snapshots written before this schema have a single `screenshot` string instead; downstream skills accept both.
 

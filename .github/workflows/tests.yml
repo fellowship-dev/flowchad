@@ -57,4 +57,5 @@ jobs:
           npx playwright install --with-deps chromium
       - run: node tests/guard_test.mjs
       - run: node tests/measure_test.mjs
+      - run: node tests/state_test.mjs
       - run: node tests/compare_page_test.mjs

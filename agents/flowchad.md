@@ -83,6 +83,10 @@ any blocked writes. Judge pages by what they render, not by status codes: a
 client-rendered page or a third-party embed can return 200 and say "nothing
 available". Wait for the content the person came for.
 
+When a step names its `state`, ask the page which state it is in
+(`flow-walk/scripts/state.mjs`) before and after the pictures, and record what
+it answers, never what the screen looks like. Another state fails the step.
+
 Capture each extra width (default 375 next to 1440) right after the step, in
 the same session, by resizing instead of reloading, so toasts and inline
 errors are caught at every width.

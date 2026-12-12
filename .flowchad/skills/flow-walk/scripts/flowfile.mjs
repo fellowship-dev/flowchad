@@ -24,8 +24,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MapError, isStateChart, mapResult, measureMap, valueMoment } from './flowmap.mjs';
 
-const ID = /^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$/;
-const ticked = (s) => [...s.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((x) => ID.test(x));
+export const STATE_ID = /^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$/;
+const ticked = (s) => [...s.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((x) => STATE_ID.test(x));
 // Who moves the flow on: the person the flow is about, or anything else, another
 // person included, since then the first one waits.
 const PERSON = /^(you\b|(the |your )?(agent|person|user|visitor)\b)/i;
@@ -395,7 +395,7 @@ function main(argv) {
   const paths = []; const value = []; let outDir = null; let only = null; let json = false; let check = false;
   for (let i = 0; i < argv.length; i++) {
     const next = () => { if (argv[i + 1] === undefined) throw new MapError(`${argv[i]} needs a value`); return argv[++i]; };
-    if (argv[i] === '--value') { const v = next(); if (!ID.test(v)) throw new MapError(`not a state id: ${v}`); value.push(v); }
+    if (argv[i] === '--value') { const v = next(); if (!STATE_ID.test(v)) throw new MapError(`not a state id: ${v}`); value.push(v); }
     else if (argv[i] === '--out') outDir = next();
     else if (argv[i] === '--flow') only = next();
     else if (argv[i] === '--json') json = true;
