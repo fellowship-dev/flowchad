@@ -196,6 +196,14 @@ export function namesFrom(text, id) {
 
 const TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), '../templates/compare.html');
 
+// A page that stands on its own: the template with its title and its data inside.
+export function fillTemplate(file, title, data) {
+  const text = title.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return fs.readFileSync(file, 'utf8')
+    .replace('<title></title>', () => `<title>${text}</title>`)
+    .replace('/*DATA*/null', () => JSON.stringify(data).replace(/</g, '\\u003c'));
+}
+
 export function writePage(out, sides, compared, title) {
   fs.mkdirSync(path.join(out, 'shots'), { recursive: true });
   const data = {
@@ -214,11 +222,7 @@ export function writePage(out, sides, compared, title) {
     })),
   };
   fs.writeFileSync(path.join(out, 'compare.json'), JSON.stringify(data, null, 2) + '\n');
-  const text = title.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const page = fs.readFileSync(TEMPLATE, 'utf8')
-    .replace('<title></title>', () => `<title>${text}</title>`)
-    .replace('/*DATA*/null', () => JSON.stringify(data).replace(/</g, '\\u003c'));
-  fs.writeFileSync(path.join(out, 'index.html'), page);
+  fs.writeFileSync(path.join(out, 'index.html'), fillTemplate(TEMPLATE, title, data));
   return data;
 }
 

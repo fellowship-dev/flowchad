@@ -46,6 +46,7 @@ Works with Claude Code, Cursor, GitHub Copilot, Windsurf, Gemini, OpenHands, and
 | `/flow-gate sign-up` | PASS / FAIL / INCOMPLETE before a human tests: blocker rules, measures against the last walk, known rough edges; `--changed` lists the flows a diff touches |
 | `/flow-reproduce <issue-ref>` | Reproduces a customer-reported bug in-browser and attaches evidence to the issue |
 | `/flow-atlas [--after <change>]` | Visual map of an app or website by user flow: screenshots, entry points, transitions, branches and outcomes; optional findings and build comparisons |
+| `/flow-mock <name>` | A mockup made of the app's own components around a made-up server, every state one tap away, its state chart checked by clicking |
 
 ### Agent definition
 
@@ -241,6 +242,13 @@ when no bug is found. Local copies use named builds and provider stand-ins
 under the live-safety rules; capture gaps stay explicit. `--after` optionally
 compares changed flows. Findings are annotations; systematic testing stays in
 `/flow-walk` and `/flow-gate`, and code health is a separate review.
+
+**A mockup from the app's own components.** `/flow-mock` puts a real page of your
+app around a made-up server, with every state of its flow one tap away: the
+failed load, the refused form, the empty list. A checker clicks through it and
+holds it against the flow file's state chart, so the chart is known to be true,
+and it reports failures nobody is told about, dead ends and loops with the clicks
+that lead there. `examples/openseo/` is one of an app that is not ours.
 
 **Map first.** A flow can be saved as a plain Mermaid flow chart with its
 value moment (`.flowchad/flows/<id>.map.md`) before anything is built, and
@@ -526,7 +534,7 @@ This is a [known bug](https://github.com/vercel-labs/skills/issues/337) — `ski
 
 **Workaround — remove by skill names, then re-add:**
 ```bash
-npx skills remove flow-walk flow-report flow-add flow-update flow-suggest flow-diff flow-diagram flow-reproduce flow-pulse flow-gate flow-atlas flowchad-setup evidence-upload -y
+npx skills remove flow-walk flow-report flow-add flow-update flow-suggest flow-diff flow-diagram flow-reproduce flow-pulse flow-gate flow-atlas flow-mock flowchad-setup evidence-upload -y
 npx skills add Fellowship-dev/flowchad --skill '*'
 ```
 

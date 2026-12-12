@@ -1,0 +1,84 @@
+# Setting up a mockup
+
+Six small files for an app, in a folder of their own. The app's checkout is not
+changed. `examples/openseo/` in flowchad's repository has all of them.
+
+| File | Holds |
+|---|---|
+| `flows/*.md` | One flow file for each part of the page |
+| `server.js` | The made-up server |
+| `states.js` | How to tell from the page which state each part is in |
+| `mock.js`, `entry.js` | The app's own router and providers, opened on the page |
+| `build.mjs` | The app's own build tools, with the boundary replaced |
+| `plan.mjs` | What the check tries, and what it leaves out |
+
+## server.js
+
+```js
+import { fault } from '<flow-mock>/runtime/mock.js';
+export const server = {
+  data: () => store,                       // tells two moments apart
+  scenarios: { usual: () => { … } },       // sets the store up; the first is the default
+  reads: { getProjects: () => store.active },
+  writes: { createProject: (data) => { if (taken) throw fault('CONFLICT'); … } },
+  always: { getStatus: () => ({ … }) },    // answered at once, not explored
+  requests: { '/api/session': null },      // the app's own fetches
+};
+```
+
+A call nobody answers is shown on the page and fails the check. Split reads from
+writes: a read that fails also fails its retries.
+
+## states.js
+
+```js
+export const regions = { list: { 'list.shown': (see) => see.on() && see.sees('main li a') } };
+```
+
+Each rule stands alone: exactly one of a region must be true at any moment, and
+the check says so when none or two are. Prefer what is on screen. `see` has
+`on()`, `sees(selector, text)`, `all(selector)`, `notices()` and, for what the
+screen does not say, `outcome(call)`, `waiting(call)` and `lastWrite()`. A state
+that needs one of those is worth a look: a person cannot tell it either.
+
+## entry.js
+
+Import the file that calls `installMock` first, so that storage, time and the
+network are in place before the app's code runs. Start the app in memory (no
+address bar), then call `mock.start()`. When the app retries failed calls with a
+wait, skip the wait while `mock.hurry()` is true; keep the number of tries.
+
+## build.mjs
+
+`boundary({ root, entry, serverFunctions, routes, edits })` is a Vite plugin.
+`edits` are single replacements in the app's own files: use as few as possible.
+Build one classic script with relative addresses, so that the page works from a
+folder and in a sandboxed frame that has no origin. The result needs `app.html`.
+
+## plan.mjs
+
+| Name | Holds |
+|---|---|
+| `title`, `intro`, `left` | The page's heading, one line under it, and what it says when the app went elsewhere |
+| `calls` | What each call asks for, in words |
+| `order` | The flow files' names, in the order of the list |
+| `fills` | Texts to try: `{ name, values: { 'textbox:Name': 'x' } }` |
+| `explorations` | `{ name, scenario, start, skip, whatIf }` each; `skip` leaves controls out, `whatIf` marks answers the real server never gives |
+| `bounds` | Every limit, in words; the report repeats them |
+| `problems` | Optional words for a fault beside its state: `{ 'list.failed no way on': '…' }` |
+
+Two parts that change on their own multiply: ten moments of a dialog over twenty
+of the page are two hundred to try. Put a detail, such as a long picker, in an
+exploration of its own that starts from a quiet page, and say so in `bounds`.
+
+## Running it
+
+```bash
+node build.mjs --app <checkout> --out out/mockup
+PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/explore.mjs --page out/mockup --plan plan.mjs --flows flows --out out/check
+node <flow-mock>/scripts/page.mjs --page out/mockup --flows flows --plan plan.mjs --report out/check/report.json
+PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/photograph.mjs --page out/mockup --out out/pictures
+```
+
+`out/mockup/index.html` opens from disk. `out/pictures` is a side for
+`/flow-diff --builds`.

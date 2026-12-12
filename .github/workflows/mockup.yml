@@ -7,6 +7,7 @@ on:
     paths:
       - .flowchad/skills/flow-mock/**
       - .flowchad/skills/flow-walk/scripts/flowfile.mjs
+      - .flowchad/skills/flow-diff/scripts/compare.mjs
       - examples/openseo/**
       - .github/workflows/mockup.yml
 
@@ -19,14 +20,15 @@ concurrency:
 
 env:
   OPENSEO: 236761ad848716077cd10d8503713bb690971b3b
+  MOCK: .flowchad/skills/flow-mock/scripts
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 15
     env:
-      PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
       APP: ${{ github.workspace }}/../open-seo
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,17 +41,85 @@ jobs:
           git init -q "$APP" && cd "$APP"
           git fetch -q --depth 1 https://github.com/every-app/open-seo "$OPENSEO" && git checkout -q FETCH_HEAD
           npx --yes pnpm@10.30.1 install --frozen-lockfile --ignore-scripts
-      - name: Build the page around the made-up server
-        run: NODE_OPTIONS=--max-old-space-size=6144 node examples/openseo/build.mjs --app "$APP" --out out/mockup
-      - run: |
+      - run: node examples/openseo/build.mjs --app "$APP" --out out/real
+      - name: Build it again with four faults planted
+        run: node examples/openseo/build.mjs --app "$APP" --out out/planted --plants examples/openseo/planted.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built
+          path: out
+
+  check:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { which: real, plan: examples/openseo/plan.mjs, minutes: 8 }
+          - { which: planted, plan: examples/openseo/planted.mjs, minutes: 8 }
+    env:
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with: { name: built, path: out }
+      - name: Get a browser
+        run: |
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
           npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
-          npx playwright install --with-deps chromium
-      - run: node examples/openseo/look.mjs out/mockup out/shots
+          npx playwright install --with-deps --only-shell chromium
       - name: Explore it, and hold it against its flow files
+        # A drawing the real page disagrees with fails here. The planted build
+        # must disagree: the next job reads its report.
         run: |
-          node .flowchad/skills/flow-mock/scripts/explore.mjs --page out/mockup --plan examples/openseo/plan.mjs \
-            --flows examples/openseo/flows --out out/check --minutes 35
+          flows=examples/openseo/flows
+          if [ ${{ matrix.which }} = planted ]; then node examples/openseo/planted.mjs --flows flows-planted; flows=flows-planted; fi
+          status=0
+          node $MOCK/explore.mjs --page out/${{ matrix.which }} --plan ${{ matrix.plan }} --flows $flows --out report/${{ matrix.which }} --minutes ${{ matrix.minutes }} || status=$?
+          if [ ${{ matrix.which }} = planted ]; then [ $status = 1 ]; else exit $status; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ matrix.which }}
+          path: report
+
+  page:
+    needs: check
+    if: always() && needs.build.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - name: Get a browser
+        run: |
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npx playwright install --with-deps --only-shell chromium
+      - name: Write the page
+        run: |
+          mkdir out && mv got/built/real out/mockup
+          node $MOCK/page.mjs --page out/mockup --flows examples/openseo/flows --plan examples/openseo/plan.mjs --report got/report-real/real/report.json
+      - name: Pick every state as a reader would
+        run: node $MOCK/photograph.mjs --page out/mockup --out out/pictures --name "OpenSEO mockup"
+      - name: The planted faults are caught, and the real page raises no false one
+        if: always()
+        run: node examples/openseo/planted.mjs --judge got/report-planted/planted/report.json --real got/report-real/real/report.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

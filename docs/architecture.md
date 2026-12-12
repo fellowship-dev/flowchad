@@ -59,6 +59,10 @@ manifests add flows/transitions; older path/order screen groups and action
 labels remain readable without inventing missing transitions. Output goes to
 `.flowchad/atlas/<date>/`, ignored by git because screens can show signed-in data.
 
+### The mockup (`.flowchad/skills/flow-mock/`)
+
+`scripts/boundary.mjs` is a Vite plugin that swaps an app's calls to its server for `runtime/mock.js`, which runs inside the page: it answers the calls, names the states on screen and works the page step by step. `scripts/graph.mjs` searches the page's configurations and compares them with the flow files that `flow-walk/scripts/flowfile.mjs` reads; it knows no browser. `scripts/explore.mjs` brings one, `scripts/page.mjs` writes the page with a path to every state the search found, and `scripts/photograph.mjs` uses that page as a reader would. `examples/openseo/` is a whole mockup of an app that is not ours; `.github/workflows/mockup.yml` clones the app, builds and checks it. Nothing of it runs on a person's computer.
+
 ### Agent Definition (`agents/flowchad.md`)
 
 A Claude Code subagent that carries the same defaults in short behavioural prose, for use with or without the skills installed. It is the source of truth; installs are copies (see README → Agent definition).

@@ -2,6 +2,9 @@
 // leaves out. Every limit is said in `bounds`, which the report repeats.
 
 export const title = "OpenSEO's Projects page";
+export const intro = "Made from OpenSEO's own components. Tap anything, or pick a state.";
+export const left = 'OpenSEO went on to another page. This mockup covers the Projects page only.';
+export const order = ['list', 'archived', 'create'];
 export const viewport = { width: 1200, height: 900 };
 
 // what the app asks the server for, in words

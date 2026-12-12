@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+// planted.mjs — proof that the checker sees. Four faults are put into OpenSEO on
+// purpose, in a build of their own; each must be reported with the way to it, and
+// the real page must raise only what was seen there by hand.
+//
+//   node build.mjs --app <checkout> --out <folder> --plants planted.mjs
+//   node planted.mjs --flows <folder>                    # the flow files, with a state nobody can reach
+//   explore.mjs --page … --plan planted.mjs --flows <that folder> --out …
+//   node planted.mjs --judge <planted report.json> --real <real report.json>
+//
+// Exit of --judge: 0 all four caught and nothing false, 1 otherwise.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isCommand } from '../../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
+import { edit } from '../../.flowchad/skills/flow-mock/scripts/boundary.mjs';
+import { explorations as real } from './plan.mjs';
+
+export { title, viewport, calls, fills, bounds } from './plan.mjs';
+export const explorations = real.slice(0, 1);
+
+const PAGE = 'src/routes/_app/projects.tsx';
+const DIALOG = 'src/client/features/projects/CreateProjectModal.tsx';
+export const plants = [
+  // a dead end: the list fails, and the whole page is one sentence with nothing to press
+  { file: PAGE, find: '  const projectsQuery = useQuery(projectsQueryOptions());\n', replace: '  const projectsQuery = useQuery(projectsQueryOptions());\n  if (projectsQuery.isError) return <h1>Projects are not available.</h1>;\n' },
+  // a swallowed error: a project that cannot be restored just stays, without a word
+  { file: PAGE, find: '      toast.success("Project restored");\n    },\n', replace: '      toast.success("Project restored");\n    },\n    meta: { errorToast: false },\n' },
+  // a closed loop: creating fails, and two messages send the person back and forth
+  { file: DIALOG, find: 'import { toast } from "sonner";\n', replace: 'import { toast } from "sonner";\nimport { useState } from "react";\n' },
+  { file: DIALOG, find: '  const navigate = useNavigate();\n', replace: '  const navigate = useNavigate();\n  const [trap, setTrap] = useState(0);\n' },
+  { file: DIALOG, find: '          toast.error(getStandardErrorMessage(error));\n', replace: '          setTrap(1);\n' },
+  { file: DIALOG, find: '  return (\n    <Dialog\n      open\n', replace: '  if (trap) return (\n    <Dialog open><DialogContent showCloseButton={false}>\n      <DialogTitle>{trap === 1 ? "Check your plan first" : "Check your website first"}</DialogTitle>\n      <Button onClick={() => setTrap(3 - trap)}>Continue</Button>\n    </DialogContent></Dialog>\n  );\n  return (\n    <Dialog\n      open\n' },
+];
+
+// a state that is drawn well and that nothing leads to in the app
+const DRAWN = [
+  { find: '    [*] --> loading\n', replace: '    state "list.offline<br/>No connection" as offline\n    [*] --> loading\n    loading --> offline : no connection\n    offline --> loading : it is back\n' },
+  { find: '| `list.retrying` | The same message', replace: '| `list.offline` | There is no connection | nowhere |\n| `list.retrying` | The same message' },
+  { find: '| `list.failed` | `list.retrying` | you: Try again |\n', replace: '| `list.failed` | `list.retrying` | you: Try again |\n| `list.loading` | `list.offline` | server: gone |\n| `list.offline` | `list.loading` | server: back |\n' },
+];
+
+const EXPECTED = [
+  ['an unreachable state', (r) => r.disagreements.find((x) => x.kind === 'never reached' && x.text.startsWith('list.offline '))],
+  ['a dead end', (r) => r.findings.find((x) => x.kind === 'dead end' && x.steps.some((s) => s.do === 'fail' && s.call === 'getProjects'))],
+  ['a closed loop', (r) => r.findings.find((x) => x.kind === 'closed loop' && x.steps.some((s) => s.do === 'fail' && s.call === 'createProject'))],
+  ['a swallowed error', (r) => r.findings.find((x) => x.kind === 'silent failure' && x.call === 'restoreProject')],
+];
+// What the real page does wrong, seen by hand in the pictures and in the code.
+const KNOWN = [];
+
+function main(argv) {
+  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
+  if (given('flows')) {
+    const from = path.join(path.dirname(fileURLToPath(import.meta.url)), 'flows');
+    fs.mkdirSync(given('flows'), { recursive: true });
+    for (const f of fs.readdirSync(from)) { const text = fs.readFileSync(path.join(from, f), 'utf8'); fs.writeFileSync(path.join(given('flows'), f), f === 'list.md' ? edit(text, DRAWN, f) : text); }
+    return;
+  }
+  if (!given('judge') || !given('real')) { process.stderr.write('usage: planted.mjs --flows <folder> | --judge <report.json> --real <report.json>\n'); process.exitCode = 2; return; }
+  const [planted, true_] = [given('judge'), given('real')].map((f) => JSON.parse(fs.readFileSync(f, 'utf8')));
+  let wrong = 0; const say = (ok, text) => { if (!ok) wrong++; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'} ${text}\n`); };
+  for (const [name, find] of EXPECTED) { say(!!find(planted), `${name} that was planted is caught`); say(!find(true_), `${name} is not seen on the real page`); }
+  const found = true_.findings.map((x) => `${x.kind} ${x.state || x.text}`).sort();
+  say(JSON.stringify(found) === JSON.stringify([...KNOWN].sort()), `the real page raises what is known of it: ${found.join('; ') || 'nothing'}`);
+  if (wrong) process.exitCode = 1;
+}
+
+if (isCommand(import.meta.url)) main(process.argv.slice(2));

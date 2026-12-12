@@ -113,22 +113,26 @@ export function closedLoops(graph) {
 }
 
 // A call failed and no word on the page says so. First, for each call, the words
-// that a failure brings and neither the wait before it nor a good answer had;
-// then every failure after which none of those words is on screen.
+// that a failure brings: not there while waiting, not there after a good answer,
+// and never there when nothing has failed. Then every failure after which none of
+// those words is on screen.
 export function silentFailures(graph) {
   const failed = []; const said = new Map();
+  const usual = new Set([...graph.nodes.values()].filter((n) => !Object.values(n.config.outcomes).includes('failed')).flatMap((n) => n.config.texts));
   for (const e of graph.edges.values()) {
     if (!e.to || !(e.step.do === 'fail' || e.step.do === 'answer')) continue;
     const b = graph.nodes.get(e.to); const call = e.step.call;
     if (b.config.outcomes[call] !== 'failed') continue;
     const a = graph.nodes.get(e.from); const good = graph.nodes.get(graph.edges.get(`${e.from}${stepKey({ do: 'answer', call })}`)?.to)?.config;
-    const known = new Set([...a.config.texts, ...(good && good.outcomes[call] === 'answered' ? good.texts : [])]);
+    const known = new Set([...usual, ...a.config.texts, ...(good && good.outcomes[call] === 'answered' ? good.texts : [])]);
     if (!said.has(call)) said.set(call, new Set());
     for (const t of b.config.texts) if (!known.has(t)) said.get(call).add(t);
     failed.push({ call, a, b, good });
   }
   return failed.filter(({ call, b }) => !b.config.texts.some((t) => said.get(call).has(t))).map(({ call, a, b, good }) => ({
     call, node: b,
+    // the part of the page that the failure moved
+    state: Object.keys(b.config.states).map((r) => [a.config.states[r]?.join(), b.config.states[r].join()]).find(([was, is]) => was !== is)?.[1] || null,
     looks: b.config.screen === a.config.screen ? 'as if it were still waiting' : good && b.config.screen === good.screen ? 'as if it had worked' : 'as if nothing had gone wrong',
   }));
 }
@@ -193,7 +197,7 @@ export function compareWithFlows(graph, flows) {
     }
     arrows.push(...[...drawn.values()].filter((a) => !a.rest));
     const rests = new Set([...drawn.values()].filter((a) => a.rest || a.to === END).map((a) => a.from));
-    for (const id of states) if (visits.has(id) && visits.get(id).config.on && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only leaving or reloading does`, scenario: visits.get(id).scenario, steps: visits.get(id).steps });
+    for (const id of states) if (visits.has(id) && visits.get(id).config.on && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only leaving or reloading does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps });
   }
   // the page was left from a place where no flow says it can be
   const left = changes.find((e) => e.leaves && !graph.edges.get(`${e.from}${stepKey(e.step)}`).drawn && !Object.values(e.b.states).flat().length);

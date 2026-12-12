@@ -94,9 +94,10 @@ export function installMock(config) {
       const f = failing.get(name);
       if (f) { f.until = performance.now() + FAIL_WINDOW; reject(f.error); return; } // a retry of a call that fails
       pending.push(c); changed();
-      if (auto) native.set(() => { if (pending.includes(c)) answer(c); }, 500);
+      if (auto) answerSoon(c);
     });
   }
+  const answerSoon = (c) => { c.soon = true; native.set(() => { if (pending.includes(c)) answer(c); }, 500); };
   const take = (which) => {
     const i = pending.findIndex((c) => c === which || c.name === which);
     if (i < 0) throw new Error(`no call to ${which} is waiting`);
@@ -254,7 +255,7 @@ export function installMock(config) {
     changes++;
     if (telling || window.parent === window) return;
     telling = true;
-    requestAnimationFrame(() => { telling = false; window.parent.postMessage({ flowMock: 'now', busy, on: config.onPage(), states: states(), waiting: pending.map((c) => ({ name: c.name, data: c.data })), loud, trouble }, '*'); });
+    requestAnimationFrame(() => { telling = false; window.parent.postMessage({ flowMock: 'now', busy, on: config.onPage(), states: states(), waiting: pending.filter((c) => !c.soon).map((c) => c.name), loud, trouble }, '*'); });
   }
   let trouble = null;
   window.addEventListener('message', (e) => {
@@ -285,7 +286,7 @@ export function installMock(config) {
       busy = false; mock.ready = true; auto = asked.auto && !asked.still;
       // A visit that was sent nowhere goes on by itself; one that was sent to a
       // state stays there until the person does something.
-      if (auto && !asked.steps.length) for (const c of [...pending]) native.set(() => { if (pending.includes(c)) answer(c); }, 500);
+      if (auto && !asked.steps.length) for (const c of pending) answerSoon(c);
       document.addEventListener('pointerdown', (e) => { if (e.isTrusted) letTimeRun(); }, { capture: true });
       changed();
     },

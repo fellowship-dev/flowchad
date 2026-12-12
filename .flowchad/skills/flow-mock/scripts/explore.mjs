@@ -69,13 +69,14 @@ export async function check({ pages, url, plan, flows, minutes = 30, sample = 60
   const whatIf = new Set(plan.explorations.filter((x) => x.whatIf).map((x) => x.scenario));
   const merges = await checkMerges({ graph, visit, sample, workers, until: until + 5 * 60_000 });
   const compared = compareWithFlows(graph, flows);
-  const at = (node) => ({ scenario: node.scenario, steps: node.steps, states: node.config.states });
+  const at = (node) => ({ scenario: node.scenario, steps: node.steps, states: Object.values(node.config.states).flat() });
   const silent = new Map();
   for (const s of silentFailures(graph)) {
-    const k = `${s.call} ${Object.values(s.node.config.states).flat().join()}`;
-    const old = silent.get(s.call) || { call: s.call, looks: s.looks, where: new Set(), ...at(s.node) };
-    if (s.node.steps.length < old.steps.length) Object.assign(old, { looks: s.looks, ...at(s.node) });
-    old.where.add(k); silent.set(s.call, old);
+    const k = at(s.node).states.join();
+    const here = { call: s.call, looks: s.looks, state: s.state, ...at(s.node) };
+    const old = silent.get(`${s.call} ${s.state}`) || { ...here, where: new Set() };
+    if (s.node.steps.length < old.steps.length) Object.assign(old, here);
+    old.where.add(k); silent.set(`${s.call} ${s.state}`, old);
   }
   const paths = plainest(graph, (n) => !whatIf.has(n.scenario));
   return {
@@ -85,7 +86,7 @@ export async function check({ pages, url, plan, flows, minutes = 30, sample = 60
     disagreements: compared.disagreements,
     troubles: [...graph.troubles, ...[...restless].slice(0, 5).map((k) => { const [scenario, steps] = JSON.parse(k); return { kind: 'never came to rest', text: 'the page kept changing', scenario, steps }; })],
     findings: [
-      ...[...silent.values()].map(({ where, ...s }) => ({ kind: 'silent failure', text: `"${plan.calls?.[s.call] || s.call}" fails and no word on the page says so; it looks ${s.looks}`, times: where.size, ...s })),
+      ...[...silent.values()].map(({ where, ...s }) => ({ kind: 'silent failure', text: `"${plan.calls?.[s.call] || s.call}" fails and no word on the page says so (${s.state}); it looks ${s.looks}`, times: where.size, ...s })),
       ...deadEnds(graph).slice(0, 10).map((n) => ({ kind: 'dead end', text: 'nothing that can be done changes anything', ...at(n) })),
       ...closedLoops(graph).map((g) => ({ kind: 'closed loop', text: `${g.length} configurations lead only to each other`, ...at(g[0]) })),
       ...compared.stuck,
