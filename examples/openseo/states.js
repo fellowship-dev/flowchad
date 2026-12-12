@@ -11,7 +11,7 @@ const ERRORS = `${DIALOG} [data-slot=field-error]`;
 
 const list = (see) => {
   const rows = see.sees(ROWS); const error = see.sees(LIST_ERROR); const again = see.sees(`${LIST_ERROR} button[aria-busy=true]`);
-  return { rows, error, again, waiting: see.sees(`${PAGE} [data-slot=skeleton]`) };
+  return { rows, error, again, waiting: see.sees(`${PAGE} [data-slot=skeleton]`), nothing: !rows && see.sees(`${PAGE} ul:empty`) };
 };
 
 // The archived part shows nothing at all while it loads, when it failed and when
@@ -43,7 +43,7 @@ export const regions = {
   list: {
     'list.loading': (see) => { const l = list(see); return see.on() && l.waiting && !l.rows && !l.error; },
     'list.shown': (see) => { const l = list(see); return see.on() && l.rows && !l.error; },
-    'list.empty': (see) => { const l = list(see); return see.on() && !l.rows && !l.error && !l.waiting; },
+    'list.empty': (see) => { const l = list(see); return see.on() && l.nothing && !l.error; },
     'list.failed': (see) => { const l = list(see); return see.on() && !l.rows && l.error && !l.again; },
     'list.retrying': (see) => { const l = list(see); return see.on() && !l.rows && l.error && l.again; },
   },

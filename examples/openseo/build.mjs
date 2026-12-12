@@ -11,6 +11,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { boundary } from '../../.flowchad/skills/flow-mock/scripts/boundary.mjs';
 
+// The sign-in client refuses to start without an http address, and a page opened
+// from a folder has none. Its requests are answered in the page anyway.
+const EDITS = [{ file: 'src/lib/auth-client.ts', find: 'window.location.origin', replace: '"https://app.invalid"' }];
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const given = (name) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? null : process.argv[i + 1]; };
 if (!given('app') || !given('out')) { process.stderr.write('usage: build.mjs --app <checkout> --out <folder> [--plants <file>]\n'); process.exit(2); }
@@ -34,7 +38,7 @@ await build({
   root, configFile: false, envFile: false, base: './', mode: 'production', publicDir: false,
   envPrefix: ['VITE_', 'AUTH_MODE'],
   resolve: { tsconfigPaths: true },
-  plugins: [boundary({ root, entry: 'src/router.tsx', serverFunctions: 'src/serverFunctions', routes: 'src/routes', plants }), react(), tailwind()],
+  plugins: [boundary({ root, entry: 'src/router.tsx', serverFunctions: 'src/serverFunctions', routes: 'src/routes', edits: [...EDITS, ...plants] }), react(), tailwind()],
   build: {
     outDir, emptyOutDir: true, sourcemap: false, chunkSizeWarningLimit: 1e6,
     // one classic script: a sandboxed frame without an origin may not load modules

@@ -10,8 +10,10 @@
 //   routes            folder of route files. A .ts file there only answers
 //                     requests, so it becomes a route that shows nothing.
 //   cloudflare:*      exists on the server only: touching it is an error.
-//   plants            [{ file, find, replace }] faults put into the app on
-//                     purpose, to prove the checker finds them.
+//   edits             [{ file, find, replace }] single changes to the app's own
+//                     files, each found exactly once or the build stops. For a
+//                     line that cannot work away from a server, and for faults
+//                     planted to prove that the checker finds them.
 //
 // An export this cannot classify stops the build. A guess would be a screen
 // that looks right and is not. Node built-ins only.
@@ -54,17 +56,17 @@ export class WorkflowEntrypoint {}
 export class RpcTarget {}
 `;
 
-export function plant(source, plants, file) {
-  for (const p of plants) {
-    if (source.split(p.find).length !== 2) throw new BoundaryError(`${file}: "${p.find.slice(0, 60)}" must be there exactly once to plant a fault`);
+export function edit(source, edits, file) {
+  for (const p of edits) {
+    if (source.split(p.find).length !== 2) throw new BoundaryError(`${file}: "${p.find.slice(0, 60)}" must be there exactly once to be changed`);
     source = source.replace(p.find, () => p.replace);
   }
   return source;
 }
 
-export function boundary({ root, entry, serverFunctions, routes, plants = [] }) {
+export function boundary({ root, entry, serverFunctions, routes, edits = [] }) {
   const inRoot = (id) => { const rel = path.relative(root, id.split('?')[0]).split(path.sep).join('/'); return rel.startsWith('..') ? null : rel; };
-  const seen = { functions: 0, routes: 0, planted: new Set() };
+  const seen = { functions: 0, routes: 0, edited: new Set() };
   return {
     name: 'flow-mock-boundary',
     enforce: 'pre',
@@ -83,16 +85,16 @@ export function boundary({ root, entry, serverFunctions, routes, plants = [] }) 
       const read = async () => String(await this.fs.readFile(id, { encoding: 'utf8' }));
       if (rel.startsWith(`${serverFunctions}/`)) { seen.functions++; return stubServerFunctions(await read(), rel); }
       if (rel.startsWith(`${routes}/`) && rel.endsWith('.ts')) { seen.routes++; return stubRoute(await read(), rel); }
-      const mine = plants.filter((p) => p.file === rel);
+      const mine = edits.filter((e) => e.file === rel);
       if (!mine.length) return null;
-      mine.forEach((p) => seen.planted.add(p));
-      return plant(await read(), mine, rel);
+      mine.forEach((e) => seen.edited.add(e));
+      return edit(await read(), mine, rel);
     },
     buildEnd(error) {
       if (error) return;
       if (!seen.functions) throw new BoundaryError(`nothing was swapped: is "${serverFunctions}" the folder of server functions?`);
-      if (seen.planted.size !== plants.length) throw new BoundaryError('a planted fault is in a file the app never loads');
-      this.info(`made-up server: ${seen.functions} files of server functions, ${seen.routes} request-only routes`);
+      if (seen.edited.size !== edits.length) throw new BoundaryError('a change is to a file the app never loads');
+      this.info(`made-up server: ${seen.functions} files of server functions, ${seen.routes} request-only routes, ${edits.length} edits`);
     },
   };
 }
