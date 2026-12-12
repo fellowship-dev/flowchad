@@ -5,7 +5,7 @@
 //   PLAYWRIGHT_DIR=<folder with playwright> node explore.mjs --page <built folder>
 //       --plan <plan.mjs> --flows <folder> --out <folder> [--workers 8] [--minutes 30]
 //
-// The plan (references/plan.md) names the starting points, the texts to type and
+// The plan (references/setup.md) names the starting points, the texts to type and
 // what is left out. Writes report.json and report.md. Exit: 0 the drawing and
 // the page agree and everything was tried, 1 they do not or it was not, 2 bad input.
 // What is wrong with the app itself, such as a failure nobody is told about, is
@@ -31,10 +31,12 @@ async function act(page, step) {
   };
   if (['answer', 'fail', 'time', 'return'].includes(step.do)) await page.evaluate((s) => globalThis.flowMock.perform(s), step);
   else if (step.do === 'click') {
-    await (await control(step.control)).click({ timeout: 3000 });
-    // A list opens under the mouse: take it away only once the list is there, or
-    // what the mouse was over is a matter of luck.
-    await page.evaluate(() => globalThis.flowMock?.settled()).catch(() => {}); await page.mouse.move(0, 0);
+    const el = await control(step.control); await el.scrollIntoViewIfNeeded({ timeout: 3000 }); const b = await el.boundingBox();
+    await el.click({ timeout: 3000 });
+    // What opened may lie under the mouse. A hand moves over it on its way out; a
+    // mouse that jumps away may have been over it or not, as luck has it.
+    const rest = () => page.evaluate(() => globalThis.flowMock?.settled()).catch(() => {});
+    await rest(); if (b) { await page.mouse.move(b.x + b.width / 2 + 2, b.y + b.height / 2 + 1); await rest(); } await page.mouse.move(0, 0);
   }
   else if (step.do === 'fill') for (const [key, text] of Object.entries(step.values)) await (await control(key)).fill(text, { timeout: 3000 });
   else if (step.do === 'escape') await page.keyboard.press('Escape');

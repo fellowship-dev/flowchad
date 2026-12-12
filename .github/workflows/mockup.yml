@@ -78,6 +78,10 @@ jobs:
       - name: Two moments that look alike are told apart
         if: matrix.which == 'real'
         run: node examples/openseo/alike.mjs --page out/real
+      - name: quick
+        run: |
+          for w in 4 8 14; do node $MOCK/explore.mjs --page out/real --plan examples/openseo/quick.mjs --flows examples/openseo/flows --out q/$w --minutes 12 --workers $w > q$w.txt || true; grep -E 'another behaviour|could not be|Sampled|yes|came to rest|no:' q$w.txt | cut -c1-260 | sed "s/^/Q$w /"; done
+          exit 1
       - name: Explore it, and hold it against its flow files
         # A drawing the real page disagrees with fails here. The planted build
         # must disagree: the next job reads its report.
