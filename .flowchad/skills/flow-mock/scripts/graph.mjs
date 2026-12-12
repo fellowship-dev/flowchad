@@ -277,7 +277,8 @@ export function compareWithFlows(graph, flows) {
     }
     arrows.push(...[...drawn.values()].filter((a) => !a.rest));
     const rests = new Set([...drawn.values()].filter((a) => a.ends).map((a) => a.from));
-    for (const id of states) if (visits.has(id) && visits.get(id).config.on && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only leaving or reloading does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps });
+    const searched = (id) => nodes.every((n) => n.done || !Object.values(n.config.states).flat().includes(id)); // else the way on may be what was not tried
+    for (const id of states) if (visits.has(id) && visits.get(id).config.on && searched(id) && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only leaving or reloading does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps });
   }
   // the page was left from a place where no flow says it can be
   const left = changes.find((e) => e.leaves && !graph.edges.get(`${e.from}${stepKey(e.step)}`).drawn && !Object.values(e.b.states).flat().length);
@@ -320,7 +321,7 @@ export async function checkMerges({ graph, visit, sample = 50, workers = 1, unti
     while (next < tasks.length && Date.now() < until) {
       const { o, e } = tasks[next++]; tried++;
       const found = await visit(o.scenario, [...o.steps, e.step], w, o.to.key);
-      if (found.error || found.key !== e.to) differ.push({ kind: 'same screen, another behaviour', text: found.error || 'the next step leads somewhere else', scenario: o.scenario, steps: [...o.steps, e.step], instead: [...o.to.steps, e.step] });
+      if (found.error || found.key !== e.to) differ.push({ kind: 'same screen, another behaviour', text: found.error || `the next step leads somewhere else: ${difference(graph.nodes.get(e.to).config, found)}`, scenario: o.scenario, steps: [...o.steps, e.step], instead: [...o.to.steps, e.step] });
     }
   }));
   return { ways: others.length, sampled: picked.length, tried, differ };

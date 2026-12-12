@@ -14,7 +14,7 @@ stateDiagram-v2
     state "archived.restoring<br/>Restoring a project" as restoring
     state "archived.restored<br/>Project restored" as restored
     state "archived.not_restored<br/>Could not restore" as notrestored
-    state "archived.outdated<br/>An old list, unsaid" as outdated
+    state "archived.outdated<br/>An old list, no warning" as outdated
     [*] --> loading
     loading --> none : the server has none
     loading --> shown : the server has some

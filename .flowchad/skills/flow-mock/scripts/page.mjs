@@ -29,7 +29,7 @@ export function pageData(flows, plan, report) {
         states: [...nodes.values()].filter((n) => n.sid).map((n) => ({
           id: n.sid, name: n.text, shows: (states?.find((s) => s.id === n.sid)?.shows || '').replace(/`/g, ''), rest: rest.has(n.id),
           path: report.paths[n.sid] || null,
-          problems: report.findings.filter((x) => x.state === n.sid).map((x) => plan.problems?.[`${n.sid} ${x.kind}`] || x.text),
+          problems: [...new Set(report.findings.filter((x) => x.state === n.sid).map((x) => plan.problems?.[`${n.sid} ${x.kind}`] || x.text))],
         })),
       };
     }),

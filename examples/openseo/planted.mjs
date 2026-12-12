@@ -48,7 +48,16 @@ const EXPECTED = [
   ['a swallowed error', (r) => r.findings.find((x) => x.kind === 'silent failure' && x.call === 'restoreProject')],
 ];
 // What the real page does wrong, seen by hand in the pictures and in the code.
-const KNOWN = [];
+const KNOWN = [
+  // the archived part shows nothing when it fails, and its old rows when it fails later
+  'silent failure archived.failed',
+  'silent failure archived.outdated',
+  'silent failure "load the archived projects" fails and no word on the page says so, while something else is still going on; it looks as if it were still waiting',
+  'no way on archived.failed',
+  // a name is refused: its message goes as a button is pressed, and the button with it
+  'lost press create.name_refused', // Cancel
+  'lost press create.name_refused', // Create project
+];
 
 function main(argv) {
   const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };

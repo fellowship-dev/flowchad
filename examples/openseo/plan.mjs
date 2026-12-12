@@ -35,6 +35,14 @@ export const explorations = [
   { name: 'no projects at all, which the real server never sends', scenario: 'no-projects', skip: PICKERS, fills: [], whatIf: true },
 ];
 
+// what the check found, in words for whoever looks at the state
+export const problems = {
+  'archived.failed silent failure': 'The archived projects did not load, and nothing on the page says so.',
+  'archived.failed no way on': 'There is no Try again: only leaving the page or reloading it helps.',
+  'archived.outdated silent failure': 'The archived list did not load again, and nothing says that these rows are old.',
+  'create.name_refused lost press': 'Press Cancel or Create project in the middle and nothing happens: the message goes, the button moves up, and it takes a second press.',
+};
+
 export const bounds = [
   'One window, 1200 by 900. The sidebar and the top bar belong to the whole app and were not used; they hold a second New project.',
   'One row stands for every row of its list: the first project, the first archived project, the first country that is not chosen yet.',
