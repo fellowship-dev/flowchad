@@ -63,7 +63,7 @@ test('prose, packages and hidden folders do not build a state', ({ put, answers 
 });
 test('a walk counts where the step passed and the page named the state expected', ({ put, answers }) => {
   put('flows/book.md', BUILT); put('src/app.js', '"book.times" "book.saving"');
-  put('walks/one/results.json', { steps: [step('book.times'), step('book.saving', 'book.times'), { index: 3, status: 'pass' }] });
+  put('walks/one/results.json', { steps: [step('book.times'), step('book.saving', 'book.times'), step('book.times', 'book.saving'), { index: 3, status: 'pass' }] });
   put('walks/two/results.json', { steps: [step('book.saving', 'book.saving', 'fail'), step('book.saving', null)] });
   const a = answers('--walk', 'walks');
   assert.equal(a['book.times'], 'walked'); assert.equal(a['book.saving'], 'not walked');
@@ -98,7 +98,7 @@ test('every way a page can write the marker counts, and a selector does not', ({
   put('flows/book.md', BUILT);
   put('src/a.html', '<body\ndata-flow-state=book.gone>'); put('src/b.js', 'h("main", { "data-flow-state": "book.lost" })');
   put('src/c.html', '<p data-flow-state=" book.times ">');
-  put('src/d.css', '[data-flow-state="book.saving"] { color: red }\nmain[ data-flow-state=book.old ] {}'); put('src/e.js', '$(\'[data-flow-state="book.moved"]\')');
+  put('src/d.css', '[data-flow-state="book.saving"] { color: red }\nmain[ data-flow-state=book.old ] {} a[\ndata-flow-state="book.saving"\n] {}'); put('src/e.js', '$(\'[data-flow-state="book.moved"]\')');
   const a = answers();
   assert.equal(a['book.times'], 'in the code'); assert.equal(a['book.saving'], 'not named in the code');
   assert.deepEqual(a.unknown.map((u) => `${u.id} ${u.at}`).sort(), ['book.gone src/a.html:2', 'book.lost src/b.js:1']);
@@ -106,6 +106,34 @@ test('every way a page can write the marker counts, and a selector does not', ({
 test('a walk is found in a folder the code would skip', ({ put, answers }) => {
   put('flows/book.md', BUILT); put('src/app.js', '"book.times" "book.saving"'); put('walks/build/results.json', { steps: [step('book.times')] });
   assert.equal(answers('--walk', 'walks')['book.times'], 'walked');
+});
+test('a walk shows a state is built, whatever the code or the table say', ({ put, answers, run }) => {
+  put('src/app.js', 'go(`book.${step}`)'); put('w/results.json', { steps: [step('book.times'), step('book.saving'), step('book.gone')] });
+  put('flows/book.md', flow([['book.times', '`times()`'], ['book.saving', 'Not built']]));
+  const a = answers('--walk', 'w');
+  assert.equal(a['book.times'], 'walked'); assert.equal(a['book.saving'], 'marked not built, in the code');
+  assert.deepEqual(a.unknown, [{ id: 'book.gone', at: 'a walk' }]);
+  assert.match(run('flows', '--source', 'src', '--walk', 'w').stdout, /^! a walk was in book\.gone, which no flow file has$/m);
+});
+test('a state drawn without an id is a gap, not left out', ({ put, run }) => {
+  put('flows/book.md', BUILT.replace('    [*] --> times', '    state "Paying" as paying\n    [*] --> times')); put('src/app.js', '"book.times" "book.saving"');
+  const r = run('flows', '--source', 'src', '--check');
+  assert.equal(r.status, 1); assert.match(r.stdout, /! without an id: "Paying"/); assert.match(r.stdout, /3 states/);
+});
+test('the code column is the last one, however many there are', ({ put, answers }) => {
+  put('flows/book.md', BUILT.replace('| Code today |', '| Who | Code today |').replace('| --- |', '| --- | --- |').replace('| `times()` |', '| Ada | Not built |').replace('| `save()` |', '| Not built yet, she says | `save()` |'));
+  put('src/app.js', '"book.saving"');
+  const a = answers();
+  assert.equal(a['book.times'], 'not built'); assert.equal(a['book.saving'], 'in the code');
+});
+test('packages, built folders and files that are not text are not code', ({ put, answers }) => {
+  put('flows/book.md', BUILT); put('src/app.js', ''); put('src/data.bin', '\0"book.times"');
+  for (const d of ['vendor', 'build', 'coverage']) put(`src/${d}/a.js`, '"book.times"');
+  assert.equal(answers()['book.times'], 'not named in the code');
+});
+test('a state only its table row has is known', ({ put, answers }) => {
+  put('flows/book.md', flow([['book.times', ''], ['book.saving', ''], ['book.email', '']])); put('src/a.html', '<p data-flow-state="book.email">');
+  const a = answers(); assert.deepEqual(a.unknown, []); assert.equal(a['book.email'], 'in the code');
 });
 test('a large file takes a moment, not minutes', ({ put, run }) => {
   put('flows/book.md', BUILT);

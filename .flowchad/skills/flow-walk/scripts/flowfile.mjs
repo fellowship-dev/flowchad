@@ -24,7 +24,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MapError, isStateChart, mapResult, measureMap, valueMoment } from './flowmap.mjs';
 
-export const STATE_ID = /^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$/;
+export const ID_PATTERN = '[a-z][a-z0-9]*\\.[a-z][a-z0-9_]*';
+export const STATE_ID = new RegExp(`^${ID_PATTERN}$`);
 const ticked = (s) => [...s.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((x) => STATE_ID.test(x));
 // Who moves the flow on: the person the flow is about, or anything else, another
 // person included, since then the first one waits.
@@ -200,7 +201,7 @@ export function parseFlowFile(text, id) {
       const moves = pick(tables.transitions, c.role);
       return {
         role: c.role, ...chart,
-        states: rows && rows.flatMap((r) => ticked(r[0] || '').map((sid) => ({ id: sid, shows: r[1] || '', code: r[2] || '' }))),
+        states: rows && rows.flatMap((r) => ticked(r[0] || '').map((sid) => ({ id: sid, shows: r[1] || '', code: r.length > 2 ? r.at(-1) : '' }))),
         moves: moves && transitions(moves),
       };
     }),

@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MapError } from './flowmap.mjs';
-import { proposal, readFlowFiles } from './flowfile.mjs';
+import { ID_PATTERN, proposal, readFlowFiles } from './flowfile.mjs';
 import { MARKER } from './state.mjs';
 
 const SKIP = new Set(['node_modules', 'vendor', 'dist', 'build', 'coverage']);
@@ -53,15 +53,17 @@ function lineCounter(text) {
 export function readSources(paths, { marker = MARKER } = {}) {
   if (!/^data-[a-z0-9-]+$/.test(marker)) throw new MapError(`not a marker attribute: ${marker} (write data-something)`);
   const key = marker.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-  const quoted = /(\\?["'`])([a-z][a-z0-9]*\.[a-z][a-z0-9_]*)\1/g;
+  const quoted = new RegExp(`(\\\\?["'\`])(${ID_PATTERN})\\1`, 'g');
   // No two runs of spaces side by side here: on a long run they try every split.
-  const marked = new RegExp(`(?:${marker}["']?\\s*[=,:]|dataset\\.${key}\\s*=)\\s*(?:\\{\\s*)?\\\\?["'\`]\\s*([a-z][a-z0-9]*\\.[a-z][a-z0-9_]*)\\s*\\\\?["'\`]`, 'g');
-  const bare = new RegExp(`(?<=\\s)${marker}=([a-z][a-z0-9]*\\.[a-z][a-z0-9_]*)(?=[\\s/>])`, 'g');
-  const selector = new RegExp(`\\[\\s*${marker}\\s*[~|^$*]?=[^\\]\\n]{0,200}\\]`, 'g');
+  const marked = new RegExp(`(?:${marker}["']?\\s*[=,:]|dataset\\.${key}\\s*=)\\s*(?:\\{\\s*)?\\\\?["'\`]\\s*(${ID_PATTERN})\\s*\\\\?["'\`]`, 'g');
+  const bare = new RegExp(`(?<=\\s)${marker}=(${ID_PATTERN})(?=[\\s/>])`, 'g');
+  const selector = new RegExp(`\\[\\s*${marker}\\s*[~|^$*]?=[^\\]]{0,200}\\]`, 'g');
   const named = new Map(); const set = new Map(); let read = 0;
   for (const f of new Set(paths.flatMap((p) => filesUnder(p)))) {
     if (f.endsWith('.md')) continue; // prose about a state does not build it
-    const text = fs.readFileSync(f, 'utf8').replace(selector, (m) => ' '.repeat(m.length));
+    let text;
+    try { text = fs.readFileSync(f, 'utf8'); } catch (e) { throw new MapError(`cannot read ${f}: ${e.message}`); }
+    text = text.replace(selector, (m) => m.replace(/[^\n]/g, ' '));
     if (text.includes('\0')) continue;
     read++;
     const note = (map, pattern, group) => {
@@ -106,21 +108,26 @@ export function coverFlows(flows, { named, set }, walked = null) {
     const ids = new Set([...[...chart.nodes.values()].map((n) => n.sid).filter(Boolean), ...cells.keys()]);
     return {
       id: f.id, name: f.name,
+      // a state drawn without an id cannot be looked for, so it is a gap by its label
+      unnamed: [...chart.nodes.values()].filter((n) => n.shape === 'screen' && !n.sid).map((n) => n.label),
       states: [...ids].map((id) => {
         const at = named.get(id) || null;
         const cell = cells.get(id) || '';
-        const answer = offPage(cell) ? 'not on a page' : notBuilt(cell) ? (at ? 'marked not built, in the code' : 'not built')
-          : !at ? 'not named in the code' : !walked ? 'in the code' : walked.has(id) ? 'walked' : 'not walked';
+        const been = !!walked?.has(id); // a walk was there: built, however the code writes the id
+        const answer = notBuilt(cell) ? (at || been ? 'marked not built, in the code' : 'not built')
+          : been ? 'walked' : offPage(cell) ? 'not on a page'
+            : !at ? 'not named in the code' : walked ? 'not walked' : 'in the code';
         return { id, answer, at };
       }),
     };
   });
   const unknown = [...set].filter(([id]) => !known.has(id)).map(([id, at]) => ({ id, at }));
+  for (const id of walked || []) if (!known.has(id) && !set.has(id)) unknown.push({ id, at: 'a walk' });
   return { flows: out, unknown };
 }
 
 const GAPS = ['not named in the code', 'not walked', 'marked not built, in the code'];
-export const gapsIn = ({ flows, unknown }) => flows.reduce((n, f) => n + f.states.filter((s) => GAPS.includes(s.answer)).length, unknown.length);
+export const gapsIn = ({ flows, unknown }) => flows.reduce((n, f) => n + f.unnamed.length + f.states.filter((s) => GAPS.includes(s.answer)).length, unknown.length);
 
 // ---------- command line ----------
 
@@ -134,11 +141,15 @@ export function report(covered) {
       total.set(answer, (total.get(answer) || 0) + states.length);
       out.push(`  ${GAPS.includes(answer) ? '!' : ' '} ${answer}: ${states.map((s) => s.id).join(', ')}`);
     }
+    if (f.unnamed.length) {
+      total.set('without an id', (total.get('without an id') || 0) + f.unnamed.length);
+      out.push(`  ! without an id: ${f.unnamed.map((l) => `"${l}"`).join(', ')}`);
+    }
     out.push('');
   }
-  for (const u of covered.unknown) out.push(`! ${u.at} sets ${u.id}, which no flow file has`);
+  for (const u of covered.unknown) out.push(`! ${u.at} ${u.at === 'a walk' ? 'was in' : 'sets'} ${u.id}, which no flow file has`);
   if (covered.flows.every((f) => f.states.every((s) => !s.at))) out.push('The code names no state at all: the page has to say which one it is in before this can tell built from not built.');
-  const states = covered.flows.reduce((n, f) => n + f.states.length, 0);
+  const states = covered.flows.reduce((n, f) => n + f.states.length + f.unnamed.length, 0);
   out.push(`${covered.flows.length} flows · ${states} states · ${[...total].map(([a, n]) => `${n} ${a}`).join(' · ')}`);
   return out.join('\n') + '\n';
 }
