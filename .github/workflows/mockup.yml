@@ -111,6 +111,8 @@ jobs:
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
           npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
           npx playwright install --with-deps --only-shell chromium
+      - name: The template both pages are filled from still makes flow-diff's
+        run: node tests/compare_page_test.mjs
       - name: Write the page
         run: |
           mkdir out && mv got/built/real out/mockup

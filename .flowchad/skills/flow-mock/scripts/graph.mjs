@@ -118,7 +118,7 @@ export async function explore({ open, step: take, scenario, start = [], options 
 export function difference(a, b) {
   const [x, y] = [a, b].map((c) => (c.screen || '').split('\n')); const i = x.findIndex((t, n) => t !== y[n]);
   if (i >= 0 || x.length !== y.length) { const n = i < 0 ? x.length : i; return `"${x[n] ?? 'nothing more'}" one time and "${y[n] ?? 'nothing more'}" another`; }
-  const part = ['waiting', 'time', 'outcomes', 'states'].find((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  const part = ['waiting', 'time', 'focus', 'outcomes', 'states'].find((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
   return part ? `${part}: ${JSON.stringify(a[part])} one time and ${JSON.stringify(b[part])} another` : 'the screen is the same, what lies behind it is not';
 }
 
@@ -277,7 +277,7 @@ export function compareWithFlows(graph, flows) {
     }
     arrows.push(...[...drawn.values()].filter((a) => !a.rest));
     const rests = new Set([...drawn.values()].filter((a) => a.ends).map((a) => a.from));
-    const searched = (id) => nodes.every((n) => n.done || !Object.values(n.config.states).flat().includes(id)); // else the way on may be what was not tried
+    const searched = (id) => nodes.every((n) => !n.left?.length || !Object.values(n.config.states).flat().includes(id)); // else the way on may be what was still to try
     for (const id of states) if (visits.has(id) && visits.get(id).config.on && searched(id) && !moved.has(id) && !rests.has(id)) stuck.push({ kind: 'no way on', text: `${id}: nothing on the page moves it on; only leaving or reloading does`, state: id, scenario: visits.get(id).scenario, steps: visits.get(id).steps });
   }
   // the page was left from a place where no flow says it can be

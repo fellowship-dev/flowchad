@@ -227,14 +227,17 @@ export function installMock(config) {
     // In the order they were made: what the app waits for with one call may differ
     // from what it waits for with a later one, with nothing on screen to show it.
     const asking = pending.map((c) => JSON.stringify([c.name, c.data]));
+    // Where the keyboard is decides what Escape does, as soon as something is open.
+    const open = see.sees('[role=dialog], [role=alertdialog], [role=listbox], [role=menu]'); const at = document.activeElement;
+    const focus = open && at && at !== document.body ? `${at.getAttribute('role') || ROLES[at.tagName] || at.tagName}:${at.matches(CONTROLS) ? nameOf(at) : ''}` : null;
     const reads = Object.entries(outcomes).filter(([name]) => config.reads[name]).sort();
     return {
       on: config.onPage(), states: states(), screen, texts, waiting, time, outcomes: { ...outcomes }, failed, lost, loud: [...loud],
       controls: controls().map(({ key, role, popup, typed }) => ({ key, role, popup, typed })),
-      open: see.sees('[role=dialog], [role=alertdialog], [role=listbox], [role=menu]'),
+      open, focus,
       // All that is known to tell this configuration from another. What a write led
       // to is on screen or it is not; keeping it here would hide that it is not.
-      key: JSON.stringify([config.onPage(), screen, asking, time, reads, config.data()]),
+      key: JSON.stringify([config.onPage(), screen, asking, time, reads, config.data(), focus]),
     };
   }
 
