@@ -71,7 +71,7 @@ export class Scan {
     Object.assign(m, { mode, initial, fuel, assume: new Map(assume), log: [], stack: [], frames: [], contexts: contexts.slice(), depth: 0, active: new Map(), handlers: [], effects: [], touched: [], drawn: [], journals: [], naming: undefined });
     m.failed.v = false; m.hit.v = false; m.open();
     try { r.value = fn(m); } catch (e) {
-      if (e instanceof Thrown) r.thrown = e; else if (e instanceof Paused) r.paused = true; else if (e instanceof TooMuch || e instanceof RangeError) r.tooMuch = true; else throw e;
+      if (e instanceof Thrown) r.thrown = e; else if (e instanceof Paused) r.paused = true; else if (e instanceof TooMuch || e instanceof RangeError) r.tooMuch = true; else { r.tooMuch = true; (this.broke ||= []).push(e); } // one odd file must not end the scan
     }
     while (m.journals.length > 1) m.journals.pop();
     r.log = m.log; r.handlers = m.handlers; r.effects = m.effects; r.touched = m.touched; r.hit = m.hit.v; r.failed = m.failed.v;
@@ -329,25 +329,29 @@ export class Scan {
         const free = mine.filter((x) => (x.disabled || []).every((d) => m.truth(d) === false) && !offNear(x.el, m));
         if (!free.length) return mine.length ? 'off' : 'gone';
         // A submit is also stopped by its own button.
-        if (h.attr === 'onSubmit') { const buttons = nodes(free[0].el.kids, (n) => /button|submit/i.test(n.name) && n.props?.get('type')?.v !== 'button'); if (buttons.length && buttons.every((b) => ['disabled', 'loading', 'isLoading', 'pending', 'isPending', 'busy'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) !== false))) return 'off'; }
+        if (h.attr === 'onSubmit') { const all = nodes(free[0].el.kids, (n) => /button|submit/i.test(n.name) && n.props?.get('type')?.v !== 'button'); const hosts = all.filter((n) => n.host); const buttons = hosts.length ? hosts : all;
+          if (buttons.length && buttons.every((b) => ['disabled', 'isDisabled', 'loading', 'isLoading', 'pending', 'isPending', 'busy'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) !== false))) return 'off';
+          if (!hosts.length || !free[0].host) return 'unseen'; } // a package's form or button may well switch itself off
         fn = free[0].fn; m.assume = free[0].assume;
       } else if (h.el?.k === 'sym' && m.truth(m.prop(h.el.id, 'disabled')) === true) return 'off';
       m.log.length = 0; go(fn);
       return m.hit.v ? 'again' : 'guarded';
     }, { mode, assume: h.assume, contexts: h.contexts });
     if (got.tooMuch) { this.doubt('a handler too large to work through', h.node); return; }
+    if (got.value === 'unseen') { this.doubt("a form or button from a package, which may stop a second press itself", h.node); return; }
     if (got.value !== 'again') return;
     this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) : spot(h.node)}`, asks: where(q) });
   }
 
   addPress(h, r, q, how, bad, good, stuck, heard) {
-    const lost = [...bad.log].reverse().find((e) => e.type === 'catch' && e.node.mod)?.node; const here = where(q); const at0 = lost || here; const inner = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const what = press(h);
+    const lost = [...bad.log].reverse().find((e) => e.type === 'catch' && e.node.mod)?.node; const here = where(q, h); const at0 = lost || here; const inner = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const what = press(h);
     const server = how === 'http' ? 'the server answers with an error' : /clipboard/.test(q.what) ? 'the browser refuses' : 'the request fails';
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node) };
     const reads = !q.write; const clip = /clipboard/.test(q.what);
     if (heard.bad) { this.add({ ...base, rule: 1, kind: 'body', harm: 3, says: `${what}: when ${server}, the error is kept as if it were the answer.`, node: here, sure: 'medium', key: `body ${spot(here)}` }); return; }
     if (stuck) { this.add({ ...base, rule: 3, kind: 'stuck', harm: 5, says: `${what}: if ${server}, the ${stuck.how === 'dead' ? 'button stays switched off' : 'screen stays busy'}${stuck.says ? ` at “${stuck.says}”` : ''} until the page is reloaded${heard.told ? '' : ', and nothing says why'}.`, node: here, sure: heard.unsure ? 'medium' : 'high', key: `stuck ${stuck.slot.key}`, note: `${stuck.slot.name || stuck.slot.key} is set before the request and not put back when it fails` }); return; }
     if (heard.done) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked${quoted(heard.done, this.m)}.`, node: heard.done.node, sure: 'high', key: `done ${spot(heard.done.node)}` }); return; }
+    if (lost && MEANT.test(commentIn(lost))) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so, and the code says that is meant.`, sure: 'high', key: `meant ${at(lost)}` }); return; }
     this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: clip ? 2 : reads ? 2 : 4, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so${how === 'http' ? ' (only a lost connection is noticed)' : ''}.${inner ? ` It runs after ${what[0].toLowerCase()}${what.slice(1)}.` : ''}`, sure: r ? 'high' : 'medium', key: `quiet ${at(base.node)}` });
   }
 
@@ -427,7 +431,7 @@ const named = (q) => [q.url, q.what, ...q.stack.map((n) => called(n))].filter(Bo
 function now(m) { const out = new Map(); for (const j of m.journals) for (const slot of j.keys()) if ((slot.state || slot.key) && slot.v !== null && typeof slot.v === 'object') out.set(slot, slot.v); return out; }
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };
 function labelOf(h) {
-  if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = nodes(h.el.kids, (n) => /button|submit/i.test(n.name)).filter((n) => n.props?.get('type')?.v !== 'button').pop(); const s = b && words(b.kids)[0]?.s; if (s) return s; } return words(h.el.kids).find((w) => !BUSY_WORD.test(w.s))?.s || v('aria-label') || v('label') || v('title') || ''; }
+  if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = nodes(h.el.kids, (n) => /button|submit/i.test(n.name)).filter((n) => n.props?.get('type')?.v !== 'button').pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } return words(h.el.kids).find((w) => !BUSY_WORD.test(w.s))?.s || v('aria-label') || v('label') || v('title') || ''; }
   return '';
 }
 function press(h) {
@@ -435,7 +439,7 @@ function press(h) {
   if (h.attr === 'onSubmit' || h.attr === 'onsubmit') return short ? `Sending the form with “${short}”` : 'Sending this form';
   if (/change|select|toggle|value/i.test(h.attr)) return short ? `Changing “${short}”` : 'Changing this field';
   if (/key/i.test(h.attr)) return 'Pressing a key here';
-  if (/click|press|action/i.test(h.attr)) return short ? `Pressing “${short}”` : `Pressing ${frameOf(h) && !h.fn.name ? `a button in ${frameOf(h)}` : 'this button'}${h.fn.name && h.fn.name.length > 2 && h.fn.node ? ` (${h.fn.name})` : h.el?.k === 'sym' && h.el.id.startsWith('#') ? ` (${h.el.id})` : ''}`;
+  if (/click|press|action/i.test(h.attr)) return short ? `Pressing “${short}”` : `Pressing ${frameOf(h) && !h.fn.name ? `a button in ${(h.fn.node?.mod && owner(h.fn.node)) || frameOf(h)}` : 'this button'}${h.fn.name && h.fn.name.length > 2 && h.fn.node ? ` (${h.fn.name})` : h.el?.k === 'sym' && h.el.id.startsWith('#') ? ` (${h.el.id})` : ''}`;
   return `Using this control (${h.attr})`;
 }
 const first = (h) => (/submit/i.test(h.attr) ? 0 : /click|press/i.test(h.attr) ? 1 : 2); // the plainest way in names the finding
@@ -450,7 +454,7 @@ function nearest(s) { let name = null; if (!s.mod) return null; visit(s.mod.ast.
 const frameOf = (h) => h.frames?.[h.frames.length - 1]?.f.name || null;
 const quoted = (e, m) => { const a = (e.args || []).map((x) => (x.k === 'lit' ? x : x.k === 'obj' ? x.props.get('title')?.v : null)).find((x) => x?.k === 'lit' && typeof x.v === 'string'); void m; return a ? `: “${a.v}”` : ''; };
 // The call that names the address, not the helper every request goes through.
-function where(q) { const s = q.stack.filter((n) => n.mod); for (let i = s.length - 1; i >= 0; i--) if ((s[i].arguments || []).some((a) => /^(?:StringLiteral|TemplateLiteral)$/.test(a.type) && /^\/|^https?:/.test(a.value ?? a.quasis?.[0].value.cooked ?? ''))) return s[i]; return q.what === 'fetch' && s.length > 1 ? s[s.length - 2] : q.node; }
+function where(q, h = null) { const s = q.stack.filter((n) => n.mod); for (let i = s.length - 1; i >= 0; i--) if ((s[i].arguments || []).some((a) => /^(?:StringLiteral|TemplateLiteral)$/.test(a.type) && /^\/|^https?:/.test(a.value ?? a.quasis?.[0].value.cooked ?? ''))) return s[i]; if (owner(q.node)) return q.node; const near = h && [...s].reverse().find((n) => owner(n)); if (near) return near; return q.what === 'fetch' && s.length > 1 ? s[s.length - 2] : q.node; }
 function callIn(t, r) { const inside = [...t.stack, t.node].find((n) => n.mod === r.node.mod && n.start >= r.node.start && n.end <= r.node.end && n.type === 'CallExpression'); return inside || t.node; }
 function thing(t, m) {
   const o = t.options; const key = o?.k === 'obj' ? o.props.get('queryKey')?.v : null;
@@ -461,4 +465,6 @@ function thing(t, m) {
 }
 const offNear = (el, m) => !!el && anyNode([el], (n) => n === el && n.name === 'fieldset' && m.truth(n.props.get('disabled') ?? FALSE) !== false);
 function around(root, n) { let best = null; visit(root, (x) => { if (x.start > n.start || x.end < n.end) return x === root; if (/Function|ObjectMethod|ClassMethod/.test(x.type)) best = x; return true; }); return best; }
+const MEANT = /regardless|ignor|best.effort|on purpose|deliberate|optional|not critical|non.?critical|non.?fatal|harmless|no.?op\b|expected|does not matter|doesn.t matter|fine\b|never mind|anyway/i;
+const commentIn = (n) => (n.mod.text.slice(n.start, n.end).match(/\/\/[^\n]*|\/\*[^]*?\*\//g) || []).join(' ');
 function excerpt(mod, node) { const from = node.loc.start.line; const to = Math.min(node.loc.end.line, from + 5); return mod.lines.slice(from - 1, to).map((s, i) => ({ n: from + i, s: s.length > 220 ? `${s.slice(0, 217)}…` : s })); }

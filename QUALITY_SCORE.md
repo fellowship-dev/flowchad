@@ -1,6 +1,6 @@
 # Quality Score — fellowship-dev/flowchad
 
-Last updated: 2026-11-16
+Last updated: 2026-12-12
 
 ## Domains
 
@@ -19,6 +19,7 @@ Last updated: 2026-11-16
 | flow-pulse | B | 2026-11-14 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S6 ❌ |
 | flow-gate | B | 2026-11-15 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S5 ✅ (gate, changed tests), S6 ❌ |
 | flow-atlas | B | 2026-11-16 | S1 ✅, S3 ✅ (visual-flow purpose reconciled), S4 ✅ (0 open), S5 N/A (spec and templates only; JSON/links/reader scenarios checked), S6 ❌ |
+| flow-scan | B | 2026-12-12 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S5 ✅ (scan test), S6 ❌ |
 
 ## Signal Matrix
 
@@ -37,6 +38,7 @@ Last updated: 2026-11-16
 | flow-pulse | ✅ | N/A | ✅ (new 2026-11-14) | ✅ (0) | N/A | ❌ |
 | flow-gate | ✅ | N/A | ✅ (new 2026-11-15) | ✅ (0) | ✅ | ❌ |
 | flow-atlas | ✅ | N/A | ✅ (new 2026-11-16) | ✅ (0) | N/A | ❌ |
+| flow-scan | ✅ | N/A | ✅ (new 2026-12-12) | ✅ (0) | ✅ | ❌ |
 
 ## Signal Applicability
 
@@ -46,13 +48,13 @@ Last updated: 2026-11-16
 | S2 FlowChad | No | Tool repo — no frontend framework; .flowchad/flows/ is empty by design (template) |
 | S3 Staleness | Yes | README last updated 2026-05-01; scripts last commit 2026-05-21 (PR #39 — update mechanism) ✅ |
 | S4 Open Issues | Yes | 6 total open issues across repo |
-| S5 Tests | Partly | Script tests in `tests/` (pulse, upload gate, guard, rules lint, changed, gate, flow map, measures); skill specs themselves are untested |
+| S5 Tests | Partly | Script tests in `tests/` (pulse, upload gate, guard, rules lint, changed, gate, flow map, measures, scan); skill specs themselves are untested |
 | S6 Hookshot | Yes | Not configured ❌ |
 
 ## Grade Summary
 
 - A: 0
-- B: 9 (flowchad-setup, flow-suggest, flow-diff, flow-diagram, evidence-upload, flow-reproduce, flow-pulse, flow-gate, flow-atlas)
+- B: 10 (flowchad-setup, flow-suggest, flow-diff, flow-diagram, evidence-upload, flow-reproduce, flow-pulse, flow-gate, flow-atlas, flow-scan)
 - C: 4 (flow-walk, flow-report, flow-add, flow-update)
 - D: 0
 
@@ -77,3 +79,4 @@ Last updated: 2026-11-16
 | 2026-11-15 | rules, measures and gate | 12 domains. Added flow-gate (B), the rule set in flow-walk/rules (44 rules, admission lint), measures, flow maps, walk records. Other grades unchanged. |
 
 | 2026-11-16 | atlas purpose correction | Atlas now leads with visual user-flow maps, branches and outcomes. Findings are optional; systematic QA and code health retain separate owners. No grade change or runtime-test claim. |
+| 2026-12-12 | first scan | 14 domains. Added flow-scan (B): reads a repository's source with no setup and ranks faults in how its screens handle failure, waiting and emptiness. Other grades unchanged. |

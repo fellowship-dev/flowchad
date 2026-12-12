@@ -48,7 +48,9 @@ function fromLib(m, spec, name) {
   if (name === 'useNavigate' || name === 'useRouter') return native(name, () => router(m));
   if (name === 'redirect') return native(name, (a, node) => { m.note('go', { key: 'redirect', val: a[0] ?? UNDEF, node }); return sym('redirect', { t: true }); });
   if (/^@tanstack\/(?:react-query|query-core|preact-query|react-query-persist-client)|^@apollo\/client|^@trpc\/|^urql$|^react-query$/.test(spec)) return queries(m, spec, name);
-  if (spec === 'swr' || spec === 'swr/infinite') return name === 'mutate' ? null : native(name, (a, node) => swr(m, a, node));
+  const again = native('mutate', (a, node) => (isFn(a[1]) ? m.later(false, () => m.callValue(a[1], [UNDEF], node, null)) : a[1]?.k === 'promise' ? a[1] : ok(UNDEF))); // a key alone asks the screens that show it to look again
+  if (spec === 'swr' && name === 'useSWRConfig') return native(name, () => obj({ mutate: again, cache: sym('swr cache', { t: true }) }));
+  if (spec === 'swr' || spec === 'swr/infinite') return name === 'mutate' ? again : native(name, (a, node) => swr(m, a, node));
   if (STORE.test(spec)) return /^create(?:WithEqualityFn|Store)?$/.test(name) ? store(m) : native(name, ([f]) => f ?? UNDEF);
   if (spec.startsWith('jotai')) {
     if (name === 'atom') return native(name, ([init = NULL], node) => (init.k === 'fn' ? sym(`atom@${spot(node)}`) : { k: 'atom', slot: m.stateSlot(spot(node), m.naming, init) }));

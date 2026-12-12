@@ -187,7 +187,7 @@ export class Machine {
       if (a.k !== 'sym') return FALSE;
       if (a.pos && typeof b.v === 'number' && b.v <= 0) return FALSE;
       if (/^(?:Abort|Cancel)/.test(String(b.v))) return FALSE; // a request that was called off did not fail
-      const id = `${a.id}===${JSON.stringify(b.v)}`;
+      const id = `${a.id}===${this.ser(b)}`;
       if (this.assume.has(id)) return bool(this.assume.get(id));
       return sym(id, { bool: true, eq: { id: a.id, v: b.v } });
     }

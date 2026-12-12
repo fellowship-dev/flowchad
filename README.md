@@ -35,6 +35,7 @@ Works with Claude Code, Cursor, GitHub Copilot, Windsurf, Gemini, OpenHands, and
 | Skill | What happens |
 |-------|-------------|
 | `/flowchad-setup` | Auto-discovers routes, tests, and analytics — scaffolds flow definitions |
+| `/flow-scan` | Reads your source with no setup, browser or model call: a ranked list of failed requests nobody is told about, empty states shown as the truth, stuck screens, double sends and dead links |
 | `/flow-walk sign-up` | Walks the flow step-by-step, captures screenshots + timing + video |
 | `/flow-report sign-up` | Reports whether each flow reaches its goal, and ranks findings as launch blockers / should fix / later with the exact words people see |
 | `/flow-suggest sign-up` | Prioritized improvements ranked by effort vs impact |
@@ -526,7 +527,7 @@ This is a [known bug](https://github.com/vercel-labs/skills/issues/337) — `ski
 
 **Workaround — remove by skill names, then re-add:**
 ```bash
-npx skills remove flow-walk flow-report flow-add flow-update flow-suggest flow-diff flow-diagram flow-reproduce flow-pulse flow-gate flow-atlas flowchad-setup evidence-upload -y
+npx skills remove flow-scan flow-walk flow-report flow-add flow-update flow-suggest flow-diff flow-diagram flow-reproduce flow-pulse flow-gate flow-atlas flowchad-setup evidence-upload -y
 npx skills add Fellowship-dev/flowchad --skill '*'
 ```
 
