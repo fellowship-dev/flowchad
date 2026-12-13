@@ -299,6 +299,9 @@ await test('on a phone a long explanation leaves the app the screen, and all of 
     assert.equal(await host.evaluate(() => { const p = document.querySelector('#why'); return p.scrollWidth > p.clientWidth; }), false, 'a long word is cut at the side');
     const foot = await host.locator('#switch').boundingBox(); assert.ok(foot.y + foot.height <= 845, 'Today and Proposed were pushed off the screen');
   }
+  const end = () => host.evaluate(() => { const p = document.querySelector('#why'); p.scrollTop = 9999; return p.scrollTop; }); const top = () => host.evaluate(() => document.querySelector('#why').scrollTop);
+  assert.ok(await end() > 0); await more.tap(); assert.equal(await top(), 0, 'Less shows the middle of the text');
+  await more.tap(); assert.ok(await end() > 0); await pick(host, 'f.failed'); assert.equal(await top(), 0, 'the next text opens in its middle');
   await pick(host, 'f.loading'); assert.equal(await more.isVisible(), false, 'nothing is cut there'); await page.context().close();
   const wide = await openClosed(browser, url, { width: 1200, height: 800 }); await wide.host.evaluate((text) => { states.get('f.failed').says = text; }, long); await pick(wide.host, 'f.failed');
   assert.equal(await wide.host.locator('#more').isVisible(), false); assert.equal(await wide.host.evaluate(() => { const p = document.querySelector('#why'); return p.scrollHeight <= p.clientHeight + 1; }), true); await wide.page.context().close();

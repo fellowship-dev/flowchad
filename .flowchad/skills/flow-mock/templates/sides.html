@@ -148,7 +148,7 @@ function fit() {
 // On a phone a long explanation is cut after three lines, so that the app keeps the
 // screen. The rest is one tap away, and the button is there only when something is cut.
 function more(full = $("#what").classList.contains("full")) {
-  const p = $("#why"); $("#what").classList.toggle("full", full);
+  const p = $("#why"); $("#what").classList.toggle("full", full); if (!full) p.scrollTop = 0;
   $("#more").hidden = !full && p.scrollHeight <= p.clientHeight + 1;
   $("#more").textContent = full ? "Less" : "More"; $("#more").setAttribute("aria-expanded", String(full));
 }
