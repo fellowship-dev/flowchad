@@ -34,8 +34,8 @@ its words for an error with it. Say which call each request is, and refuse as th
 real server does:
 
 ```js
-import { refuse } from '<flow-mock>/runtime/http.js';
-routes: { 'GET /api/teams/:id': 'getTeam', 'DELETE /api/teams/:id': 'deleteTeam' },
+import { askedWith, refuse } from '<flow-mock>/runtime/http.js';
+network: askedWith({ 'GET /api/teams/:id': 'getTeam', 'DELETE /api/teams/:id': 'deleteTeam' }),
 writes: { deleteTeam: ({ params, body }) => { if (busy) throw refuse(409, { error: '…' }); … } },
 ```
 

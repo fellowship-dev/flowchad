@@ -1,7 +1,7 @@
 // server.js — the made-up server behind Ready Set Mail's Settings page, hosted. Its
 // account rules are those of the real one (src/account/routes.ts at 880d9f93), kept
 // in memory, so a click has a real effect. People, shops and domains are made up.
-import { refuse } from '../../.flowchad/skills/flow-mock/runtime/http.js';
+import { askedWith, refuse } from '../../.flowchad/skills/flow-mock/runtime/http.js';
 
 export const EMAIL = 'nora@lanternbooks.example';
 const day = (d) => Date.parse(`${d}T12:00:00Z`) / 1000;
@@ -39,7 +39,7 @@ export const server = {
     'others-remain': fillWith([LANTERN, HARBOR]),
     'cloudflare-down': fillWith([LANTERN, TIDEWATER], { cloudflare: false }),
   },
-  routes: {
+  network: askedWith({
     'GET /api/account': 'previewDeletion',
     'DELETE /api/account': 'deleteAccount',
     'GET /api/auth/status': 'status',
@@ -56,7 +56,7 @@ export const server = {
     'GET /api/cloudflare/connections': 'cloudflare',
     'GET /api/mcp/connections': 'agents',
     'GET /api/metrics/google/connections': 'google',
-  },
+  }),
   reads: { previewDeletion: () => ({ email: EMAIL, ...impact() }) },
   writes: {
     deleteAccount: ({ body }) => {

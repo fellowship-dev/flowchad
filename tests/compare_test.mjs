@@ -89,6 +89,10 @@ test('the smallest change in any one channel is a change', () => {
     assert.equal(comparePictures(base, readPng(png(50, 50, (x, y) => (x === 3 && y === 3 ? colour : grey())))).share, 1 / 2500, String(colour));
   }
   assert.equal(comparePictures(base, readPng(png(50, 50, grey))).share, 0);
+  // with slack, a colour that is off by no more than that is the same, and one step further is not
+  const off = (n) => readPng(png(50, 50, (x, y) => (x === 3 && y === 3 ? [grey()[0], grey()[1] + n, grey()[2]] : grey())));
+  assert.equal(comparePictures(base, off(1)).share, 1 / 2500);
+  assert.equal(comparePictures(base, off(1), { slack: 1 }).share, 0); assert.equal(comparePictures(base, off(2), { slack: 1 }).share, 1 / 2500);
 });
 test('see-through pixels are read as laid on white', () => {
   const black = () => [0, 0, 0];

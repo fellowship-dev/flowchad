@@ -4,7 +4,7 @@
 // network below it is made up: a request becomes a call by name, as a server
 // function does, so it can be answered, failed and waited for.
 //
-//   installMock({ …, routes: { 'GET /api/account': 'previewDeletion', 'PATCH /api/teams/:id': 'renameTeam' } })
+//   installMock({ …, network: askedWith({ 'GET /api/account': 'previewDeletion', 'PATCH /api/teams/:id': 'renameTeam' }) })
 //
 // The call gets { params, query, body }, each only when there is one. What it
 // returns is sent as JSON, undefined as 204. An AbortSignal is not followed.
@@ -28,7 +28,7 @@ const some = (o) => (o && Object.keys(o).length ? o : undefined);
 
 // fetch() over the made-up server. Away from the flow's page the app may ask for
 // anything, and waits; on it, a request without a route is a gap in the mockup.
-export const fetchFrom = ({ routes, call, onPage, complain }) => async (input, init = {}) => {
+export const askedWith = (routes) => ({ call, onPage, complain }) => async (input, init = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url ?? String(input), 'https://app.invalid');
   const method = (init.method ?? input.method ?? 'GET').toUpperCase(); const hit = routed(routes, method, url.pathname);
   if (!hit) {

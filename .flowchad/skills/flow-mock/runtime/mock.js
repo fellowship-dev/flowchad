@@ -6,8 +6,8 @@
 //   reads, writes    { name: (data) => answer }; throw fault('CODE') to refuse
 //   always           { name: (data) => answer } answered at once: not explored
 //   requests         { '/path': answer } for the app's own fetches
-//   routes           { 'GET /path/:id': 'name' } for an app that asks its server with
-//                    fetch(): which call above each request is (http.js)
+//   network          askedWith(routes) from http.js, for an app that asks its server
+//                    with fetch(): which call above each request is
 //   data             () => the store, part of what tells two configurations apart
 //   scenarios        { id: () => void } sets the store up
 //   onPage           () => is the flow's page on screen?
@@ -22,8 +22,6 @@
 // What it was asked to do is JSON: { scenario, steps, auto, still }. A host page
 // puts it in the frame's name, since a sandboxed frame may have no storage and no
 // shared origin; on its own the page reads it from its address, after the "?".
-
-import { fetchFrom } from './http.js';
 
 export const fault = (code) => new Error(code);
 
@@ -62,7 +60,7 @@ export function installMock(config) {
 
   const loud = [];
   const complain = (text) => { if (loud.includes(text)) return; loud.push(text); console.error(`flow-mock: ${text}`); changed(); };
-  const ask = config.routes && fetchFrom({ routes: config.routes, call, onPage: () => config.onPage(), complain });
+  const ask = config.network?.({ call, onPage: () => config.onPage(), complain });
   window.fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url ?? String(input), 'https://app.invalid');
     const key = Object.keys(config.requests || {}).find((k) => url.pathname.endsWith(k));

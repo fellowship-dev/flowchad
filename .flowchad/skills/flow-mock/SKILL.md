@@ -67,7 +67,8 @@ under a Today / Proposed switch, and both keep their state.
 4. `scripts/photograph-sides.mjs` picks every state as a reader would, in a closed
    frame under a strict policy. Look at the pictures.
 
-"Same" holds for the states as they look at rest and for those presses. What else a
+"Same" holds for the states as they look at rest, but for a colour one step of 255
+off, which nobody sees, and for those presses. What else a
 press leads to is compared only where it ends in another state of the list. The ways
 come from the check of today's page, so a state that only the proposal has is not
 in the list, and the proposal is not searched for faults of its own: run

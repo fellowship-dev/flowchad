@@ -69,15 +69,16 @@ export function readPng(bytes, name = 'picture') {
 const GAP = 24;
 
 // The share of pixels that differ at all and the places they are in, as fractions of
-// the picture: [left, top, width, height]. null when the sizes differ.
-export function comparePictures(a, b) {
+// the picture: [left, top, width, height]. null when the sizes differ. `slack` is how
+// many steps of 255 a colour may be off and still count as the same.
+export function comparePictures(a, b, { slack = 0 } = {}) {
   if (a.width !== b.width || a.height !== b.height) return null;
   const { width, height } = a;
   let changed = 0; const bands = [];
   for (let y = 0; y < height; y++) {
     let left = width; let right = -1;
     for (let x = 0, i = y * width * 3; x < width; x++, i += 3) {
-      if (a.rgb[i] !== b.rgb[i] || a.rgb[i + 1] !== b.rgb[i + 1] || a.rgb[i + 2] !== b.rgb[i + 2]) {
+      if (Math.abs(a.rgb[i] - b.rgb[i]) > slack || Math.abs(a.rgb[i + 1] - b.rgb[i + 1]) > slack || Math.abs(a.rgb[i + 2] - b.rgb[i + 2]) > slack) {
         changed++; if (x < left) left = x; right = x;
       }
     }

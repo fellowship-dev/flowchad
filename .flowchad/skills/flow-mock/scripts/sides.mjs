@@ -132,7 +132,8 @@ export async function lookAtBoth({ browser, before, after, states, workers = 6, 
         await page.context().close();
         if (pair[side].shot) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), pair[side].shot);
       }
-      const shots = [pair.before, pair.after].map((l) => l.shot); const share = shots.every(Boolean) ? (shots[0].equals(shots[1]) ? 0 : comparePictures(...shots.map((b) => readPng(b)))?.share ?? null) : null;
+      // A browser may round the edge of what lies on half a pixel one way or the other: one step of 255, which nobody sees.
+      const shots = [pair.before, pair.after].map((l) => l.shot); const share = shots.every(Boolean) ? (shots[0].equals(shots[1]) ? 0 : comparePictures(...shots.map((b) => readPng(b)), { slack: 1 })?.share ?? null) : null;
       for (const l of Object.values(pair)) delete l.shot;
       looks.get(s.id)[size] = { ...pair, share };
     }

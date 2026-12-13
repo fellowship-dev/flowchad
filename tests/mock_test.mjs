@@ -12,7 +12,7 @@ import { agrees, check, inWords } from '../.flowchad/skills/flow-mock/scripts/ex
 import { noticeOf, notices, packageOf, styledBy } from '../.flowchad/skills/flow-mock/scripts/notices.mjs';
 import { keyOf } from '../.flowchad/skills/flow-mock/runtime/mock.js';
 import { unseen } from '../.flowchad/skills/flow-mock/runtime/react-query.js';
-import { fetchFrom, refuse, routed } from '../.flowchad/skills/flow-mock/runtime/http.js';
+import { askedWith, refuse, routed } from '../.flowchad/skills/flow-mock/runtime/http.js';
 import { pageData } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
@@ -49,7 +49,7 @@ await test('a request is a call by name, with its parts, and the first route tha
 await test('what the server says, its refusal and its failure arrive as the app would get them', async () => {
   const asked = []; const gaps = []; let on = true;
   const say = { read: () => ({ a: 1 }), none: () => undefined, no: () => { throw refuse(409, { error: 'taken' }); }, broken: () => { throw new Error('INTERNAL_ERROR'); } };
-  const get = fetchFrom({ routes: { 'GET /read/:id': 'read', 'POST /none': 'none', 'GET /no': 'no', 'GET /broken': 'broken' }, call: async (name, data) => { asked.push([name, data]); return say[name](); }, onPage: () => on, complain: (t) => gaps.push(t) });
+  const get = askedWith({ 'GET /read/:id': 'read', 'POST /none': 'none', 'GET /no': 'no', 'GET /broken': 'broken' })({ call: async (name, data) => { asked.push([name, data]); return say[name](); }, onPage: () => on, complain: (t) => gaps.push(t) });
   assert.deepEqual(await (await get('/read/7?q=x')).json(), { a: 1 });
   assert.equal((await get('/none', { method: 'post', body: '{"b":2}' })).status, 204);
   assert.deepEqual(asked, [['read', { params: { id: '7' }, query: { q: 'x' } }], ['none', { body: { b: 2 } }]]);
