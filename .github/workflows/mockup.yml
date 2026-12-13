@@ -62,7 +62,7 @@ jobs:
   sides:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25 # measuring takes 8 to 12 of them, by how fast the machine is, and the rest 4
     env:
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
       # How to get to each state, as the full check last found it. A way that no

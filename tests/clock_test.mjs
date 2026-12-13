@@ -63,7 +63,7 @@ await comes('one that another calls off at the same moment does not run', () => 
 await comes('what is due within a second and a half has come', () => { setTimeout(() => say('come'), 1450); }, 'come');
 await comes('what is due after it has not', () => { setTimeout(() => say('come'), 1600); }, 'Wait');
 await comes('what goes on and ends within ten seconds has ended', () => { let n = 0; const id = setInterval(() => { say(++n); if (n === 9) clearInterval(id); }, 1000); }, '9');
-await comes('also beside something that goes on and changes nothing', () => { const on = () => requestAnimationFrame(on); on(); let n = 0; const id = setInterval(() => { say(++n); if (n === 9) clearInterval(id); }, 1000); }, '9');
+await comes('also beside something that goes on and changes nothing', () => { const on = () => requestAnimationFrame(on); on(); let n = 0; const id = setInterval(() => { say(++n); if (n === 10) clearInterval(id); }, 1000); }, '10');
 await comes('what goes on is never at rest', () => { let n = 0; setInterval(() => say(++n), 1000); }, null, 'never came to rest');
 await comes('nor in a shadow tree', () => { const s = d.attachShadow({ mode: 'closed' }); globalThis.flowTime.watch(s); let n = 0; setInterval(() => { s.innerHTML = `<b>${++n}</b>`; }, 200); }, null, 'never came to rest');
 await comes('nor in a field', () => { const i = document.body.appendChild(document.createElement('input')); let n = 0; setInterval(() => { i.value = ++n; }, 200); }, null, 'never came to rest');
