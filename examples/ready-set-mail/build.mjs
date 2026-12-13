@@ -21,11 +21,15 @@ const EDITS = [
 
 if (!given('app') || !given('out')) { process.stderr.write('usage: build.mjs --app <checkout> --out <folder>\n'); process.exit(2); }
 const app = fs.realpathSync(given('app'));
+// Its own packages/ui is under its own licence. The other leaves the text out of the
+// package; it was copied from theKashey/react-remove-scroll-bar.
+const text = (file) => fs.readFileSync(file, 'utf8').trim();
+const texts = { '@ready-set-mail/ui': text(path.join(app, 'LICENSE')), 'react-remove-scroll-bar': text(new URL('licences/react-remove-scroll-bar.txt', import.meta.url)) };
 await buildMock({
   app, out: path.resolve(given('out')), name: 'Ready Set Mail',
   entry: fileURLToPath(new URL('entry.js', import.meta.url)),
   boundary: { entry: 'web/src/main.tsx', edits: EDITS },
-  notices: { app: 'Ready Set Mail (MIT)', texts: { '@ready-set-mail/ui': fs.readFileSync(path.join(app, 'LICENSE'), 'utf8').trim() } },
+  notices: { app: 'Ready Set Mail (MIT)', texts },
   vite: {
     root: path.join(app, 'web'), resolve: { alias: [{ find: /^@web\//, replacement: `${app}/web/src/` }] },
     // a frame without an origin may not load a font from beside the page
