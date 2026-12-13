@@ -367,7 +367,7 @@ export class Scan {
     for (const q of asked.slice(14)) this.doubt(MANY, where(q));
     for (const q of asked.slice(0, 14)) {
       this.seen.requests.add(spot(where(q)));
-      if (q.aside) { this.doubt('a request sent on the way out or only to fill a cache, so its failure was not judged', where(q)); continue; }
+      if (q.aside) { this.doubt('a request sent on the way out (keepalive) or put in the query cache by hand, so its failure was not judged', where(q)); continue; }
       if (measures(q)) { this.doubt('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', where(q)); continue; }
       for (const how of q.http ? ['fail', 'http'] : ['fail']) {
         const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
@@ -410,7 +410,7 @@ export class Scan {
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) out.told = true; break;
         case 'cache': out.reverts = true; break;
-        case 'unknown': case 'request': if (fresh(e)) unsure = true; break;
+        case 'unknown': case 'request': if (e.handed || fresh(e)) unsure = true; break;
         default:
       }
       if (out.told) return out;

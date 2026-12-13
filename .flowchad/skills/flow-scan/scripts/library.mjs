@@ -543,6 +543,8 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (GOES.test(name)) { m.note('go', { key: name, val: args[0] ?? UNDEF, node }); return ok(UNDEF); }
   if (/^#|^<|^document\b|^the element of/.test(id)) { if (/^(?:append|prepend|replaceChildren|insertBefore|insertAdjacent\w*|replaceWith|remove|showModal|show|close|setAttribute|removeAttribute|toggleAttribute|hidePopover|showPopover)$/.test(name)) m.note('dom', { key: `${id}()`, val: args[0] ?? UNDEF, node }); return out(); }
   if (name === 'setQueryData') { m.note('cache', { node }); return out(); }
+  // What fails inside a function the parent handed down fails in the parent's hands, and it may well say so.
+  if (bad && /^props of /.test(id)) m.later(true, () => { m.note('unknown', { name: id, args, node, handed: true }); return UNDEF; });
   if (bad) return bad; if (wait) return wait;
   if (!QUIET_CALL.test(name) || (m.failed.v && HANDS_ON.test(name) && args.some((x) => x.err || /the error/.test(m.ser(x, 2))))) m.note('unknown', { name: id, args, node });
   return out();

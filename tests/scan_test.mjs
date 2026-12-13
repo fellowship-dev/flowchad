@@ -392,6 +392,13 @@ test('a failure handed to something the scan cannot read is a doubt, and so is a
   none(app({ 'src/App.tsx': `${list} // QueryClient comes from a package` })); assert.match(JSON.stringify(scan().unsure), /query client was not found/);
 });
 
+test('work given to a function the parent handed down is a doubt on its own, and judged where the parent is known', ({ app, scan }) => {
+  const row = "export const Row = ({ act }) => <button onClick={() => { act(async () => { const r = await fetch('/api/x', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); }); }}>Remove</button>;\n";
+  const page = (bad) => `${HOOKS}${row}export function Page() { const [error, setError] = useState(''); const act = async (fn) => { try { await fn(); } catch (e) { ${bad} } }; return <div><Row act={act} />{error && <p>{error}</p>}</div>; }`;
+  none(app(page('setError(e.message);'), { react: '19' })); assert.match(JSON.stringify(scan().unsure), /cannot read/);
+  only(app(page(''), { react: '19' }), 'quiet');
+});
+
 test('4: a button from a package may switch itself off, so a second press is a doubt', ({ app, scan }) => {
   const page = (from, B) => `${QUERY}${from}export function New() { const create = useMutation({ mutationFn: () => send('/api/rooms', { method: 'POST' }) }); return <div>{create.isError && <p>Could not create it</p>}<${B} onClick={() => create.mutate()}>Create room</${B}></div>; }`;
   none(app(page("import { Button } from 'some-kit';\n", 'Button'))); assert.match(JSON.stringify(scan().unsure), /package/);
