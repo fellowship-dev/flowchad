@@ -36,18 +36,18 @@ put('flows/f.md', `# F\n\n\`\`\`mermaid\nstateDiagram-v2\n${ORDER.map((s) => `  
 put('plan.mjs', 'export const title = "Tiny"; export const intro = ""; export const left = "Gone."; export const source = "S"; export const search = "Tiny"; export const calls = { load: "load the list" };');
 const answer = { do: 'answer', call: 'load' }; const way = (...steps) => ({ scenario: 'usual', steps });
 put('report.json', JSON.stringify({ paths: { 'f.loading': way(), 'f.shown': way(answer), 'f.failed': way({ do: 'fail', call: 'load' }), 'f.form': way(answer, { do: 'click', control: 'button:New' }), 'f.help': way(answer, { do: 'click', control: 'button:Help' }) } }));
-const run = (script, ...args) => spawnSync(process.execPath, [path.join(scripts, script), ...args], { cwd: tmp, encoding: 'utf8', env: process.env });
+const run = (script, ...args) => spawnSync(process.execPath, [path.join(scripts, script), ...args], { cwd: tmp, encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'inherit'] });
 const ALL = ['--before', 'b', '--after', 'a', '--flows', 'flows', '--plan', 'plan.mjs', '--report', 'report.json'];
 const measured = run('sides.mjs', ...ALL, '--out', 'found'); const found = measured.status === 2 ? null : JSON.parse(fs.readFileSync(path.join(tmp, 'found/sides.json'), 'utf8')).states;
 
 await test('what differs is read off the two pages', () => {
-  assert.equal(measured.status, 1, measured.stdout + measured.stderr); // Help is gone from the proposal
+  assert.equal(measured.status, 1, measured.stdout); // Help is gone from the proposal
   assert.deepEqual(Object.values(found).map((s) => s.verdict), ['same', 'differs', 'differs', 'differs', 'unknown']);
   assert.match(found['f.failed'].says, /Only the proposal shows “Try again”/); assert.match(found['f.form'].says, /press “Send”: today the first press is lost, in the proposal it works.*look the same until then/i);
   assert.match(found['f.help'].says, /The proposal could not be brought to this state.*Help/);
 });
-const made = run('page.mjs', ...ALL, '--sides', 'found/sides.json', '--out', 'out'); assert.equal(made.status, 0, made.stderr);
-await test('every state is picked in a closed frame, on a phone and on a desktop', () => { const r = run('photograph-sides.mjs', '--page', 'out', '--out', 'pictures'); assert.equal(r.status, 0, r.stdout + r.stderr);
+const made = run('page.mjs', ...ALL, '--sides', 'found/sides.json', '--out', 'out'); assert.equal(made.status, 0, made.stdout);
+await test('every state is picked in a closed frame, on a phone and on a desktop', () => { const r = run('photograph-sides.mjs', '--page', 'out', '--out', 'pictures'); assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /^8 times both sides were in the state that was picked, in a closed frame; 2 times one was not, and the page says so; 0 things wrong/m); // Help, at two sizes
 });
 
@@ -102,7 +102,7 @@ put('cases/c.md', `# C\n\n\`\`\`mermaid\nstateDiagram-v2\n${Object.keys(CASES).m
 put('cases.json', JSON.stringify({ paths: Object.fromEntries(Object.keys(CASES).map((s) => [`c.${s}`, { scenario: s, steps: CASES[s][3] || [] }])) }));
 const tried = run('sides.mjs', '--before', 'cb', '--after', 'ca', '--flows', 'cases', '--plan', 'plan.mjs', '--report', 'cases.json', '--out', 'cfound');
 const told = fs.existsSync(path.join(tmp, 'cfound/sides.json')) ? JSON.parse(fs.readFileSync(path.join(tmp, 'cfound/sides.json'), 'utf8')).states : {};
-for (const [s, [, verdict, says]] of Object.entries(CASES)) await test(`held against each other: ${s}`, () => { const got = told[`c.${s}`]; assert.ok(got, tried.stderr); assert.equal(got.verdict, verdict, got.says); assert.match(got.says, says); });
+for (const [s, [, verdict, says]] of Object.entries(CASES)) await test(`held against each other: ${s}`, () => { const got = told[`c.${s}`]; assert.ok(got, tried.stdout); assert.equal(got.verdict, verdict, got.says); assert.match(got.says, says); });
 
 const browser = await chromium.launch(); const { url, close } = await serve(path.join(tmp, 'out'));
 const chip = (host) => host.locator('#what .chip').innerText(); const lit = (host, key) => side(host, key).getAttribute('data-states');

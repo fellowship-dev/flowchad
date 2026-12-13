@@ -214,29 +214,51 @@ async function look(page, url, state) {
 // keyboard goes there and the mouse is over it. A press that comes to no more than that
 // does nothing, and is lost when the click never came to what was pressed.
 const MOST_PRESSES = 60;
-async function pressEach(page, url, state, size, l) {
-  // On a phone the page of two builds keeps some of the height: try it in what is left.
-  if (size === 'phone') await page.setViewportSize({ ...SIZES.phone, height: 620 });
+async function press(page, url, state, size, key, lit) {
   const now = async () => ({ rests: await page.evaluate(() => globalThis.flowMock.settled()), ...await page.evaluate(() => globalThis.flowEyes.now()) });
   const alike = (a, b) => a.full === b.full && a.c.key === b.c.key;
+  const ready = async () => { await page.mouse.move(0, 0); await visit(page, url, state); const r = await page.evaluate((k) => globalThis.flowEyes.ready(k), key); return { ...r, why: litIn(r.was.c) !== lit ? 'before which the page was not in this state again' : r.point ? null : 'which cannot be reached there' }; };
+  const { was, point, why } = await ready(); if (why) return { not: why };
+  if (size === 'phone') await page.touchscreen.tap(...point); else await page.mouse.click(...point, { delay: 50 });
+  const then = await now(); const errors = then.c.loud.filter((text) => /^(Script error|Unhandled)/.test(text));
+  if (errors.length < then.c.loud.length) return { not: `after which the mockup has a gap: ${then.c.loud.find((text) => !errors.includes(text))}` };
+  if (!then.rests) return { not: 'after which the page never comes to rest' };
+  const shot = await page.screenshot();
+  let did = !alike(then, was);
+  if (did) { const again = await ready(); if (again.why) return { not: again.why }; await page.mouse.move(...again.point); await page.evaluate(() => globalThis.flowEyes.focus()); did = !alike(then, await now()); }
+  return {
+    shot, to: errors.length ? 'broken' : then.left !== null ? 'leaves' : !did ? (then.arrived ? 'nothing' : 'lost') : litIn(then.c) === lit ? 'stays' : litIn(then.c) || 'away',
+    // all that is there then, what the server is asked, and what went wrong
+    shows: createHash('sha1').update(JSON.stringify([then.nodes, then.keyboard?.at, JSON.parse(then.c.key)[2], errors, then.left])).digest('hex').slice(0, 12),
+  };
+}
+// Each press has a visit of its own, so it does not matter which page it is done in.
+async function pressEach(pages, url, state, size, l) {
   if (l.controls.length > MOST_PRESSES) l.gaps.push(`a press on any but the first ${MOST_PRESSES} of ${l.controls.length} things`);
-  for (const key of l.controls.slice(0, MOST_PRESSES)) {
-    const not = (why) => l.gaps.push(`a press on ${quoted([nameIn(key)])}, ${why}`);
-    const ready = async () => { await page.mouse.move(0, 0); await visit(page, url, state); const r = await page.evaluate((k) => globalThis.flowEyes.ready(k), key); return { ...r, why: litIn(r.was.c) !== l.lit ? 'before which the page was not in this state again' : r.point ? null : 'which cannot be reached there' }; };
-    try {
-      const { was, point, why } = await ready(); if (why) { not(why); continue; }
-      if (size === 'phone') await page.touchscreen.tap(...point); else await page.mouse.click(...point, { delay: 50 });
-      const then = await now(); const errors = then.c.loud.filter((text) => /^(Script error|Unhandled)/.test(text));
-      if (errors.length < then.c.loud.length) { not(`after which the mockup has a gap: ${then.c.loud.find((text) => !errors.includes(text))}`); continue; }
-      if (!then.rests) { not('after which the page never comes to rest'); continue; }
-      l.then[key] = await page.screenshot();
-      let did = !alike(then, was);
-      if (did) { const again = await ready(); if (again.why) { not(again.why); continue; } await page.mouse.move(...again.point); await page.evaluate(() => globalThis.flowEyes.focus()); did = !alike(then, await now()); }
-      l.presses[key] = errors.length ? 'broken' : then.left !== null ? 'leaves' : !did ? (then.arrived ? 'nothing' : 'lost') : litIn(then.c) === l.lit ? 'stays' : litIn(then.c) || 'away';
-      // all that is there then, what the server is asked, and what went wrong
-      l.shows[key] = createHash('sha1').update(JSON.stringify([then.nodes, then.keyboard?.at, JSON.parse(then.c.key)[2], errors, then.left])).digest('hex').slice(0, 12);
-    } catch (e) { not(`which could not be followed: ${e.message.split('\n')[0]}`); }
-  }
+  const keys = l.controls.slice(0, MOST_PRESSES);
+  const came = await Promise.all(keys.map((key) => pages.use(`${size} to press`, (page) => press(page, url, state, size, key, l.lit)).catch((e) => ({ not: `which could not be followed: ${e.message.split('\n')[0]}` }))));
+  came.forEach(({ not, to, shows, shot }, i) => { const key = keys[i]; if (not) l.gaps.push(`a press on ${quoted([nameIn(key)])}, ${not}`); else { l.presses[key] = to; l.shows[key] = shows; l.then[key] = shot; } });
+}
+
+// Browser pages, no more than `most` at work at a time. One is used again for the same
+// purpose only: where the mouse was left is part of how a page looks.
+function pagesOf(browser, most, at) {
+  const idle = {}; const queue = []; let busy = 0;
+  const open = async (kind) => {
+    const size = kind.split(' ')[0]; const page = await (await browser.newContext({ viewport: SIZES[size], hasTouch: size === 'phone', reducedMotion: 'reduce' })).newPage(); await page.addInitScript(eyes, at);
+    // On a phone the page of two builds keeps some of the height: press in what is left.
+    if (kind === 'phone to press') await page.setViewportSize({ ...SIZES.phone, height: 620 });
+    return page;
+  };
+  return {
+    async use(kind, fn) {
+      if (busy === most) await new Promise((go) => queue.push(go)); else busy++;
+      let page; try { page = idle[kind]?.pop() || await open(kind); const got = await fn(page); (idle[kind] ||= []).push(page); return got; }
+      catch (e) { await page?.context().close().catch(() => {}); throw e; } // whatever it hangs on is not handed on
+      finally { if (queue.length) queue.shift()(); else busy--; }
+    },
+    close: () => Promise.all(Object.values(idle).flat().map((page) => page.context().close())),
+  };
 }
 
 // How much differs in the picture where most does, and whether that is out of sight.
@@ -266,45 +288,49 @@ function setAside(pair) {
   for (const l of both) l.page = l.page.filter((n, i) => !(level ? all.has(i) : l.varies.includes(i)));
 }
 
-export async function lookAtBoth({ browser, before, after, states, workers = 6, out }) {
+export async function lookAtBoth({ browser, before, after, states, workers = 6, out, tell = () => {} }) {
   const urls = { before, after }; for (const side of Object.keys(urls)) { fs.mkdirSync(path.join(out, side), { recursive: true }); urls[side] = pathToFileURL(path.resolve(urls[side], 'app.html')).href; }
-  const looks = new Map(); const at = Date.now(); let next = 0; // one time of day for every visit
+  const at = Date.now(); const pages = pagesOf(browser, workers, at); // one time of day for every visit
+  const looks = new Map(); const open = new Set(); let next = 0; const each = Object.entries(urls);
   const lookAt = async (s) => {
-    const sizes = {}; const pages = {}; const each = Object.entries(urls);
-    for (const [size, viewport] of Object.entries(SIZES)) {
-      const pair = {}; pages[size] = {};
-      for (const [side, url] of each) {
-        if (!s.path) { pair[side] = { reached: false, why: 'the check never found a way to it' }; continue; }
-        const page = await (await browser.newContext({ viewport, hasTouch: size === 'phone', reducedMotion: 'reduce' })).newPage(); pages[size][side] = page; await page.addInitScript(eyes, at);
-        try { pair[side] = await look(page, url, s); } catch (e) { pair[side] = { reached: false, why: e.message.split('\n')[0] }; }
-        if (pair[side].shots) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), pair[side].shots[0]);
-      }
+    const sizes = Object.fromEntries(await Promise.all(Object.keys(SIZES).map(async (size) => {
+      const use = (fn) => pages.use(`${size} to look`, fn);
+      const pair = Object.fromEntries(await Promise.all(each.map(async ([side, url]) => {
+        if (!s.path) return [side, { reached: false, why: 'the check never found a way to it' }];
+        const l = await use((page) => look(page, url, s)).catch((e) => ({ reached: false, why: e.message.split('\n')[0] }));
+        if (l.shots) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), l.shots[0]);
+        return [side, l];
+      })));
       let found = { share: null, below: false, faint: 0 }; let again = 0; const both = Object.values(pair);
       if (both.every((l) => l.reached)) {
         setAside(pair); const equal = !unlike(...both, 0).length && both[0].drawn === both[1].drawn; const takes = { before: [pair.before.shots], after: [pair.after.shots] };
         const compare = () => sharesOf(takes.before, takes.after, equal); found = compare();
-        for (; again < 4 && found.share && found.share < SPECK; again++) { for (const [side, url] of each) { await visit(pages[size][side], url, s); takes[side].push((await pictures(pages[size][side])).shots); } found = compare(); }
+        for (; again < 4 && found.share && found.share < SPECK; again++) { await Promise.all(each.map(async ([side, url]) => takes[side].push(await use(async (page) => { await visit(page, url, s); return (await pictures(page)).shots; })))); found = compare(); }
         if (found.share !== 0 && both.some((l) => l.unsure || l.varies.length)) { found.share = 0; pair.before.gaps.push('the picture, in which something varies by itself'); }
       }
-      sizes[size] = { ...pair, ...found, again };
-    }
+      return [size, { ...pair, ...found, again }];
+    })));
     const all = Object.values(sizes).flatMap((l) => [l.before, l.after]);
     // a field with the keyboard on one side or at one size is enough: that another has none may be the repair
-    if (all.every((l) => l.reached) && all.some((l) => l.typing)) for (const [size, l] of Object.entries(sizes)) {
-      const still = !l.before.unsure && !l.after.unsure && !l.before.varies.length && !l.after.varies.length; if (!still) { l.before.gaps.push('what a press comes to, on a page that varies by itself'); continue; }
-      for (const [side, url] of each) await pressEach(pages[size][side], url, s, size, l[side]);
+    if (all.every((l) => l.reached) && all.some((l) => l.typing)) await Promise.all(Object.entries(sizes).map(async ([size, l]) => {
+      const still = !l.before.unsure && !l.after.unsure && !l.before.varies.length && !l.after.varies.length; if (!still) { l.before.gaps.push('what a press comes to, on a page that varies by itself'); return; }
+      await Promise.all(each.map(([side, url]) => pressEach(pages, url, s, size, l[side])));
       for (const key of Object.keys(l.before.presses)) {
         const shots = [l.before.then[key], l.after.then[key]]; if (!(key in l.after.presses) || shots[0].equals(shots[1])) continue;
         if ((comparePictures(...shots.map((b) => readPng(b)))?.share ?? 1) >= SPECK) l.after.shows[key] += ' drawn differently';
       }
-    }
-    for (const pair of Object.values(pages)) for (const page of Object.values(pair)) await page.context().close();
-    const verdict = verdictOf(sizes);
+    }));
+    const verdict = verdictOf(sizes); const presses = all.reduce((n, l) => n + Object.keys(l.presses).length, 0);
     for (const l of all) for (const key of ['page', 'shots', 'lit', 'then', 'drawn', 'unsure', 'varies']) delete l[key];
-    looks.set(s.id, { ...verdict, path: s.path, looks: sizes });
+    looks.set(s.id, { ...verdict, path: s.path, looks: sizes }); return presses;
   };
-  await Promise.all(Array.from({ length: workers }, async () => { while (next < states.length) await lookAt(states[next++]); }));
-  return Object.fromEntries(states.map((s) => [s.id, looks.get(s.id)]));
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < states.length) {
+      const s = states[next++]; open.add(s.id); const from = Date.now(); const presses = await lookAt(s); open.delete(s.id);
+      tell(`${Math.round((Date.now() - at) / 1000)} s: ${looks.size} of ${states.length} states done, the last ${s.id} in ${Math.round((Date.now() - from) / 1000)} s with ${presses} presses${open.size ? `; still at ${[...open].join(', ')}` : ''}`);
+    }
+  }));
+  await pages.close(); return Object.fromEntries(states.map((s) => [s.id, looks.get(s.id)]));
 }
 
 async function main(argv) {
@@ -314,7 +340,7 @@ async function main(argv) {
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
   const states = pageData(readFlowFiles([flowDir]), plan, { findings: [], ...JSON.parse(fs.readFileSync(reportFile, 'utf8')) }).groups.flatMap((g) => g.states);
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
-  const browser = await chromium.launch(); const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out }); await browser.close();
+  const browser = await chromium.launch(); const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out, tell: (line) => process.stderr.write(`${line}\n`) }); await browser.close();
   const builds = { before: buildId(before), after: buildId(after) };
   fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, states: found }, null, 1)}\n`);
   for (const [side, name] of [['before', 'Today'], ['after', 'Proposed']]) fs.writeFileSync(path.join(out, side, 'side.json'), `${JSON.stringify({ name, states: states.map(({ id }) => ({ id, shots: Object.fromEntries(Object.keys(SIZES).map((z) => [z, `${id}-${z}.png`]).filter(([, f]) => fs.existsSync(path.join(out, side, f)))), notes: {} })) }, null, 1)}\n`);
