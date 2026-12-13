@@ -1,20 +1,50 @@
 diff --git a/src/client/features/projects/CreateProjectModal.tsx b/src/client/features/projects/CreateProjectModal.tsx
-index d88d3d4..523a1cd 100644
+index d88d3d4..2a6d5ba 100644
 --- a/src/client/features/projects/CreateProjectModal.tsx
 +++ b/src/client/features/projects/CreateProjectModal.tsx
-@@ -163,7 +163,16 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
+@@ -1,3 +1,4 @@
++import { useRef } from "react";
+ import { projectsQueryOptions } from "@/client/features/projects/projectQueries";
+ import { useNavigate } from "@tanstack/react-router";
+ import { useMutation, useQueryClient } from "@tanstack/react-query";
+@@ -100,6 +101,10 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
+     },
+   });
+ 
++  // A refused field loses its message with the focus, and the buttons move up.
++  // While one of them is pressed, that waits for the click, or the click misses.
++  const isPressing = useRef(false);
++
+   return (
+     <Dialog
+       open
+@@ -109,7 +114,12 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
+     >
+       <DialogContent showCloseButton={false} className="sm:max-w-md">
+         <form.AppForm>
+-          <form.Form className="flex flex-col gap-4">
++          <form.Form
++            className="flex flex-col gap-4"
++            onBlurCapture={(event) => {
++              if (isPressing.current) event.stopPropagation();
++            }}
++          >
+             <DialogHeader>
+               <DialogTitle>New project</DialogTitle>
+             </DialogHeader>
+@@ -163,7 +173,16 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
                </FieldDescription>
              </div>
  
 -            <DialogFooter>
-+            {/* A button takes the focus at the click, not when the press goes
-+                down: a refused field loses its message with the focus, and the
-+                button would move away before the click lands. */}
 +            <DialogFooter
-+              onMouseDown={(event) => event.preventDefault()}
-+              onClick={(event) => {
-+                if (event.target instanceof Element)
-+                  event.target.closest("button")?.focus();
++              onMouseDown={() => {
++                isPressing.current = true;
++              }}
++              onClickCapture={() => {
++                isPressing.current = false;
++                void form.validateField("name", "blur");
++                void form.validateField("domain", "blur");
 +              }}
 +            >
                <Button

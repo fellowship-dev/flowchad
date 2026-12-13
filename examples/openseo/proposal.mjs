@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { isCommand } from '../../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
+import { PRESSED_AT } from '../../.flowchad/skills/flow-mock/scripts/sides.mjs';
 import { SIZES, serve } from '../../.flowchad/skills/flow-mock/scripts/photograph.mjs';
 import { app, openClosed, pick, side } from '../../.flowchad/skills/flow-mock/scripts/photograph-sides.mjs';
 
@@ -21,8 +22,8 @@ export * from './plan.mjs';
 export const title = "OpenSEO's Projects page, today and proposed";
 export const search = "OpenSEO's Projects page twice, side by side: as it works today and with a proposed fix for two faults, both made from its own components around a made-up server. Pick any of its 24 states and both sides go to it; click in either. On a phone, switch between Today and Proposed. The list marks the states that differ. It is not OpenSEO's own site.";
 
-// A refused website is the second fault again: its message goes the same way, and on a
-// phone, where the dialog scrolls, a finger loses its press too.
+// A refused website is the second fault again: its message goes the same way, and where
+// the dialog has to scroll, the press is lost too.
 const REFUSED = ['create.name_refused', 'create.domain_refused'];
 const DIFFER = ['archived.failed', 'archived.outdated', ...REFUSED].sort();
 
@@ -50,13 +51,21 @@ async function main(argv) {
     say((await side(host, 'before').getAttribute('data-states')).includes('archived.failed'), `${size}: what is done on one side stays on that side`);
 
     for (const id of REFUSED) for (const button of ['Cancel', 'Create project']) {
-      await pick(host, id); const works = {}; const to = button === 'Cancel' ? 'create.closed' : 'create.saving';
+      await pick(host, id); const works = {};
+      // Whether a press is lost hangs on the app's height, and that on how much the page
+      // says of the state: it is tried by hand at the height it was measured at.
+      if (narrow) {
+        const height = () => side(host, 'before').locator('iframe').evaluate((x) => x.clientHeight); const was = page.viewportSize();
+        await page.setViewportSize({ ...was, height: was.height + PRESSED_AT.phone.height - await height() }); await pick(host, id);
+        if (await height() !== PRESSED_AT.phone.height) throw new Error(`the app is ${await height()} pixels high, not ${PRESSED_AT.phone.height}`);
+      }
+      const to = button === 'Cancel' ? 'create.closed' : 'create.saving';
       // the message goes for a moment also when the press works: only where it leads tells
       for (const key of ['before', 'after']) { await show(key); await use(app(host, key).getByRole('button', { name: button, exact: true })); works[key] = await comes(key, to); }
       // what the page says of a press is what a hand finds on it
       const lost = states[id].looks[size].before.presses[`button:${button}`] === 'lost';
       say(works.before !== lost, `${size}, ${id}: today, the first press on ${button} ${works.before ? 'works' : 'only takes the message away'}, and the page ${works.before !== lost ? 'says so' : 'says otherwise'}`);
-      if (!narrow && id === 'create.name_refused') say(lost, `${size}: with a mouse, today's press on ${button} is lost`);
+      if (!narrow && id === 'create.name_refused') say(lost, `${size}: today's press on ${button} is lost`);
       say(works.after, `${size}, ${id}: in the proposal, the first press on ${button} does its work`);
     }
     await page.context().close();

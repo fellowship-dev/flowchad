@@ -61,7 +61,9 @@ under a Today / Proposed switch, and both keep their state.
    attributes and values (`scripts/read.mjs` lists the few that are left out), where the
    keyboard is, the picture from top to bottom, and, where a field has the keyboard on
    either side, what comes of a press on each thing there is to press (lost, nothing, a
-   script error, or where), with a finger on the phone and a mouse on the desktop. The
+   script error, or where), with a finger at 390 × 620 and a mouse at 1200 × 800,
+   scrolled just far enough. Whether a press is lost hangs on the window's size and the
+   scrolling, so the sentence names the window: never put it down to finger or mouse. The
    list is measured, never written. What is not the same on two visits to one side varies
    by itself, and is "Not compared"; the time of day is the same on every visit.
    A state that one side cannot be brought to, or where something could not be looked at, is

@@ -43,7 +43,7 @@ const measured = run('sides.mjs', ...ALL, '--out', 'found'); const found = measu
 await test('what differs is read off the two pages', () => {
   assert.equal(measured.status, 1, measured.stdout); // Help is gone from the proposal
   assert.deepEqual(Object.values(found).map((s) => s.verdict), ['same', 'differs', 'differs', 'differs', 'unknown']);
-  assert.match(found['f.failed'].says, /Only the proposal shows “Try again”/); assert.match(found['f.form'].says, /press “Send”: today the first press is lost, in the proposal it works.*look the same until then/i);
+  assert.match(found['f.failed'].says, /Only the proposal shows “Try again”/); assert.match(found['f.form'].says, /press “Send” with [^:]+: today the first press is lost, in the proposal it works.*look the same until then/i);
   assert.match(found['f.help'].says, /The proposal could not be brought to this state.*Help/);
 });
 const made = run('page.mjs', ...ALL, '--sides', 'found/sides.json', '--out', 'out'); assert.equal(made.status, 0, made.stdout);
@@ -64,31 +64,33 @@ const CASES = {
   restless: ["root.innerHTML = m() + '<i></i>'; const i = root.querySelector('i'); const on = () => { i.dataset.n = i.dataset.n === '1' ? '2' : '1'; requestAnimationFrame(on); }; on();", 'unknown', /Not compared: .*never comes to/],
   link: ["root.innerHTML = m() + '<a href=\"#' + (AFTER ? 'b' : 'a') + '\">More</a>';", 'differs', /link “More” has href “#a” today and href “#b” in the proposal/],
   works: ["form(); $('i').focus(); $('send').onclick = done;", 'same', /the same comes of a press on each of the 2 things/],
-  dead: ["form(); $('i').focus(); $('i').onblur = () => { if (AFTER) $('t').style.visibility = 'hidden'; else $('t').remove(); }; $('send').onclick = AFTER ? () => {} : done;", 'differs', /Press “Send”: today the first press is lost, in the proposal it does nothing/],
-  unfocused: ["form(); $('i').onblur = () => $('t').remove(); $('send').onclick = done; if (!AFTER) $('i').focus();", 'differs', /the keyboard is in the textbox “Name” today and nowhere in the proposal.*Press “Send”: today the first press is lost, in the proposal it works/],
-  throws: ["form(); $('i').focus(); $('send').onclick = () => { if (AFTER) setTimeout(() => { throw new Error('boom'); }); };", 'differs', /Press “Send”: today it does nothing, in the proposal it ends in a script error/],
-  named: ["form('<p><a id=\"l\" href=\"#\">Send</a></p>'); $('i').focus(); $('i').onblur = () => { if (AFTER) return; $('t').style.height = '0'; $('t').style.marginBottom = '120px'; $('send').style.position = 'relative'; $('send').style.top = '-120px'; }; $('send').onclick = done; $('l').onclick = (e) => { e.preventDefault(); done(); };", 'differs', /Press “Send \(button\)”: today the first press is lost, in the proposal it works/],
+  dead: ["form(); $('i').focus(); $('i').onblur = () => { if (AFTER) $('t').style.visibility = 'hidden'; else $('t').remove(); }; $('send').onclick = AFTER ? () => {} : done;", 'differs', /Press “Send” with [^:]+: today the first press is lost, in the proposal it does nothing/],
+  unfocused: ["form(); $('i').onblur = () => $('t').remove(); $('send').onclick = done; if (!AFTER) $('i').focus();", 'differs', /the keyboard is in the textbox “Name” today and nowhere in the proposal.*Press “Send” with [^:]+: today the first press is lost, in the proposal it works/],
+  throws: ["form(); $('i').focus(); $('send').onclick = () => { if (AFTER) setTimeout(() => { throw new Error('boom'); }); };", 'differs', /Press “Send” with [^:]+: today it does nothing, in the proposal it ends in a script error/],
+  // lost in a low window only, whatever it is pressed with
+  low: ["form('<style>@media (min-height: 700px) { #t { height: 0 !important; } }</style>'); $('i').focus(); $('i').onblur = () => { if (!AFTER) $('t').remove(); }; $('send').onclick = done;", 'differs', /^Press “Send” with a finger at 390 × 620: today the first press is lost, in the proposal it works\. Not so with a mouse at 1200 × 800\. At another window size, or scrolled further, that can be otherwise\./],
+  named: ["form('<p><a id=\"l\" href=\"#\">Send</a></p>'); $('i').focus(); $('i').onblur = () => { if (AFTER) return; $('t').style.height = '0'; $('t').style.marginBottom = '120px'; $('send').style.position = 'relative'; $('send').style.top = '-120px'; }; $('send').onclick = done; $('l').onclick = (e) => { e.preventDefault(); done(); };", 'differs', /Press “Send \(button\)” with [^:]+: today the first press is lost, in the proposal it works/],
   short: ["form('<style>@media (max-height: 700px) { #send { display: none; } }</style>'); $('i').focus(); $('send').onclick = done;", 'unknown', /Not compared: a press on “Send”, which cannot be reached there/],
   covered: ["form('<style>#over { display: none; } @media (max-height: 700px) { #over { display: block; position: fixed; inset: 0; } }</style><div id=\"over\"></div>'); $('i').focus(); $('send').onclick = done;", 'unknown', /Not compared: a press on “Name”, which cannot be reached there \(on both sides\); a press on “Send”, which cannot be reached there/],
   // html and body both set, and it is the body that scrolls
   body: ["root.innerHTML = m() + '<style>html, body { height: 100%; margin: 0; overflow-x: hidden; }</style><div style=\"height:2000px\"></div><div style=\"height:200px;background:' + (AFTER ? 'red' : 'green') + '\"></div>';", 'differs', /where one has to scroll/],
   row: ["root.innerHTML = m() + '<ul><li><a href=\"/home\">Home</a></li><li><a href=\"' + (AFTER ? '/wrong' : '/billing') + '\">Billing</a></li></ul>';", 'differs', /link “Billing” has href “\/billing” today and href “\/wrong” in the proposal/],
-  rows: ["form('<ul><li>a <button>Remove</button></li><li>b <button>Remove</button></li></ul><ul><li>c <button id=\"x\">Remove</button></li></ul>'); $('i').focus(); for (const b of root.querySelectorAll('li button')) b.onclick = () => { if (!(AFTER && b.id)) b.parentNode.remove(); };", 'differs', /^Press “Remove #3”: today it changes something but leads to no other state, in the proposal it does nothing/],
-  toggle: ["form('<button role=\"switch\" aria-checked=\"false\" aria-label=\"Dark\" id=\"x\"></button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) $('x').setAttribute('aria-checked', 'true'); };", 'differs', /^Press “Dark”: today it changes something.*in the proposal it does nothing/],
-  styled: ["form('<button id=\"x\">Dark</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) $('x').className = 'on'; };", 'differs', /^Press “Dark”: today it changes something.*in the proposal it does nothing/],
-  reveal: ["form('<button id=\"x\">Show password</button>'); $('i').type = 'password'; $('i').focus(); $('x').onclick = () => { if (!AFTER) $('i').type = 'text'; };", 'differs', /^Press “Show password”: today it changes something.*in the proposal it does nothing/],
+  rows: ["form('<ul><li>a <button>Remove</button></li><li>b <button>Remove</button></li></ul><ul><li>c <button id=\"x\">Remove</button></li></ul>'); $('i').focus(); for (const b of root.querySelectorAll('li button')) b.onclick = () => { if (!(AFTER && b.id)) b.parentNode.remove(); };", 'differs', /^Press “Remove #3” with [^:]+: today it changes something but leads to no other state, in the proposal it does nothing/],
+  toggle: ["form('<button role=\"switch\" aria-checked=\"false\" aria-label=\"Dark\" id=\"x\"></button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) $('x').setAttribute('aria-checked', 'true'); };", 'differs', /^Press “Dark” with [^:]+: today it changes something.*in the proposal it does nothing/],
+  styled: ["form('<button id=\"x\">Dark</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) $('x').className = 'on'; };", 'differs', /^Press “Dark” with [^:]+: today it changes something.*in the proposal it does nothing/],
+  reveal: ["form('<button id=\"x\">Show password</button>'); $('i').type = 'password'; $('i').focus(); $('x').onclick = () => { if (!AFTER) $('i').type = 'text'; };", 'differs', /^Press “Show password” with [^:]+: today it changes something.*in the proposal it does nothing/],
   kind: ["root.innerHTML = m() + '<input aria-label=\"Code\" type=\"' + (AFTER ? 'password' : 'text') + '\">';", 'differs', /textbox “Code” has type “text” today and type “password” in the proposal/],
-  menu: ["form('<button id=\"x\">More</button>'); $('i').focus(); $('x').onpointerdown = () => { if (!AFTER) root.insertAdjacentHTML('beforeend', '<div style=\"position:fixed;inset:0\"><div role=\"menu\">Rename</div></div>'); };", 'differs', /^Press “More”: today it changes something but leads to no other state, in the proposal it does nothing/],
+  menu: ["form('<button id=\"x\">More</button>'); $('i').focus(); $('x').onpointerdown = () => { if (!AFTER) root.insertAdjacentHTML('beforeend', '<div style=\"position:fixed;inset:0\"><div role=\"menu\">Rename</div></div>'); };", 'differs', /^Press “More” with [^:]+: today it changes something but leads to no other state, in the proposal it does nothing/],
   heading: ["root.innerHTML = m() + '<h2 tabindex=\"-1\">Plans</h2>'; if (!AFTER) root.querySelector('h2').focus();", 'differs', /the keyboard is in the h2 “Plans” today and nowhere in the proposal/],
   tick: ["form('<label><input type=\"checkbox\" id=\"x\"> Agree</label><details><summary>Why</summary>Because</details>'); $('i').focus(); if (AFTER) { $('x').onclick = (e) => e.preventDefault(); root.querySelector('summary').onclick = (e) => e.preventDefault(); }", 'differs', /Press .*“Why”.*: today it changes something.*in the proposal it does nothing/],
-  wide: ["form(); $('send').onclick = AFTER ? () => {} : done; if (innerWidth > 600) $('i').focus();", 'differs', /^Press “Send”: today it works, in the proposal it does nothing\./],
+  wide: ["form(); $('send').onclick = AFTER ? () => {} : done; if (innerWidth > 600) $('i').focus();", 'differs', /^Press “Send” with [^:]+: today it works, in the proposal it does nothing\./],
   clock: ["root.innerHTML = m() + '<p>' + new Date().toISOString() + ' ' + Math.random() + '</p>';", 'same', /^The same words/],
   varies: ["root.innerHTML = m() + '<p>' + performance.timeOrigin + '</p>';", 'unknown', /Not compared: “[\d.]+…?”, which varies by itself/],
   shade: ["root.innerHTML = m() + '<canvas width=\"3\" height=\"3\"></canvas>'; const g = root.querySelector('canvas').getContext('2d'); g.fillStyle = AFTER ? 'rgb(200,200,200)' : 'rgb(201,200,200)'; g.fillRect(0, 0, 3, 3);", 'same', /On a phone, 9 pixels differ by one shade, which nobody can see\. On a desktop, 9 pixels/],
   step: ["root.innerHTML = m() + '<div style=\"width:60px;height:60px;background:rgb(' + (AFTER ? 200 : 201) + ',200,200)\"></div>';", 'differs', /drawn differently/],
   shadow: ["root.innerHTML = m() + '<x-a></x-a>'; root.querySelector('x-a').attachShadow({ mode: 'closed' }).innerHTML = '<a href=\"' + (AFTER ? '/b' : '/a') + '\">In</a>';", 'differs', /link “In” has href “\/a” today/],
   smooth: ["root.innerHTML = m() + '<style>html { scroll-behavior: smooth; }</style><div style=\"height:3000px\"></div><button>Far</button>';", 'same', /^The same words/, [{ do: 'click', control: 'button:Far' }]],
-  asks: ["form(); $('i').focus(); $('send').onclick = () => { mock.call('save', AFTER ? 1 : 2); };", 'differs', /Press “Send”: in the proposal something else comes of it/],
+  asks: ["form(); $('i').focus(); $('send').onclick = () => { mock.call('save', AFTER ? 1 : 2); };", 'differs', /Press “Send” with [^:]+: in the proposal something else comes of it/],
 };
 const cases = (after) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>* { outline: none !important; }</style><body><div id="root"></div><script>${runtime}
 let S; const AFTER = ${after}; const mock = installMock({ reads: {}, writes: { save: () => null }, data: () => null, onPage: () => true,
@@ -103,6 +105,16 @@ put('cases.json', JSON.stringify({ paths: Object.fromEntries(Object.keys(CASES).
 const tried = run('sides.mjs', '--before', 'cb', '--after', 'ca', '--flows', 'cases', '--plan', 'plan.mjs', '--report', 'cases.json', '--out', 'cfound');
 const told = fs.existsSync(path.join(tmp, 'cfound/sides.json')) ? JSON.parse(fs.readFileSync(path.join(tmp, 'cfound/sides.json'), 'utf8')).states : {};
 for (const [s, [, verdict, says]] of Object.entries(CASES)) await test(`held against each other: ${s}`, () => { const got = told[`c.${s}`]; assert.ok(got, tried.stdout); assert.equal(got.verdict, verdict, got.says); assert.match(got.says, says); });
+
+await test('at one window size a finger and a mouse lose the same press, and in another size neither does', async () => {
+  const b = await chromium.launch();
+  for (const [height, hasTouch, ends] of [[620, true, 'c.low'], [620, false, 'c.low'], [800, true, 'c.done'], [800, false, 'c.done']]) {
+    const page = await (await b.newContext({ viewport: { width: 390, height }, hasTouch })).newPage(); await page.goto(`file://${tmp}/cb/app.html?${encodeURIComponent(JSON.stringify({ scenario: 'low', steps: [], still: true }))}`); await page.waitForFunction(() => globalThis.flowMock?.ready);
+    const r = await page.locator('#send').boundingBox(); const at = [r.x + r.width / 2, r.y + r.height / 2]; if (hasTouch) await page.touchscreen.tap(...at); else await page.mouse.click(...at, { delay: 50 });
+    assert.equal(await page.evaluate(() => globalThis.flowMock.settled().then(() => Object.values(globalThis.flowMock.states()).flat().join(' '))), ends, `${height}, ${hasTouch ? 'finger' : 'mouse'}`);
+  }
+  await b.close();
+});
 
 const browser = await chromium.launch(); const { url, close } = await serve(path.join(tmp, 'out'));
 const chip = (host) => host.locator('#what .chip').innerText(); const lit = (host, key) => side(host, key).getAttribute('data-states');

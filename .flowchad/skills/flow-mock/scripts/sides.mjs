@@ -64,12 +64,14 @@ export function unlike(a, b, share, below = false) {
   return share ? [`the same words, drawn differently${below ? ' where one has to scroll' : ''}: ${share < 0.0005 ? 'under 0.1' : (share * 100).toFixed(1)}% of the picture`] : [];
 }
 
-// What a press comes to where the two differ. It is tried with a finger on the phone and
-// with a mouse on the desktop: a finger's press and click come at once, a mouse's do not,
-// so what one loses the other may not. Said of both only when found with both.
+// What a press comes to where the two differ. It is tried in two windows, with a finger
+// and with a mouse. Whether it is lost hangs on where the button lies, so on the window's
+// size and how far one scrolled, and the sentence names the window it was tried in. On a
+// phone the page of two builds keeps some of the height: it is tried in what is left.
 // `presses` holds, by control, one of these words or the states it leads to; `shows`
 // what is there then, so that two presses into one state are still held together.
-const WITH = { phone: 'a finger', desktop: 'a mouse' };
+export const PRESSED_AT = { phone: { ...SIZES.phone, height: 620 }, desktop: SIZES.desktop };
+const withIn = (size) => `${size === 'phone' ? 'a finger' : 'a mouse'} at ${PRESSED_AT[size].width} × ${PRESSED_AT[size].height}`; const any = (sizes) => sizes.map(withIn).join(' or ');
 const COMES = { lost: 'the first press is lost', nothing: 'it does nothing', broken: 'it ends in a script error', stays: 'it changes something but leads to no other state', leaves: 'it leaves the page', away: 'it leads to none of the states listed here', works: 'it works' }; const THEN = { ...COMES, lost: 'it is lost' };
 const kind = (to) => (to in COMES ? to : 'works');
 const nameIn = (key) => key.slice(key.indexOf(':') + 1) || key;
@@ -90,13 +92,14 @@ export function pressesIn(looks) {
   for (const [what, keys] of by) {
     const tried = (key) => Object.keys(looks).filter((z) => key in looks[z].before.presses && key in looks[z].after.presses);
     const always = [...keys].filter(([key, on]) => on.length === tried(key).length).map(([key]) => key);
-    if (always.length) out.push(`Press ${quoted(always.map(called))}: ${what}.`);
+    for (const where of new Set(always.map((key) => any(tried(key))))) out.push(`Press ${quoted(always.filter((key) => any(tried(key)) === where).map(called))} with ${where}: ${what}.`);
     for (const size of Object.keys(looks)) {
       const some = [...keys].filter(([key, on]) => !always.includes(key) && on.includes(size)).map(([key]) => called(key)); if (!some.length) continue;
-      const not = Object.keys(looks).filter((z) => z !== size).map((z) => WITH[z] || z).join(' or ');
-      out.push(always.length ? `With ${WITH[size] || size}, the same goes for ${quoted(some)}, but not with ${not}.` : `With ${WITH[size] || size}, press ${quoted(some)}: ${what}. Not so with ${not}.`);
+      const not = any(Object.keys(looks).filter((z) => z !== size));
+      out.push(always.length ? `The same goes for ${quoted(some)} with ${withIn(size)}, but not with ${not}.` : `Press ${quoted(some)} with ${withIn(size)}: ${what}. Not so with ${not}.`);
     }
   }
+  if ([...by.keys()].some((what) => /lost/.test(what))) out.push('At another window size, or scrolled further, that can be otherwise.');
   return out;
 }
 
@@ -246,8 +249,7 @@ function pagesOf(browser, most, at) {
   const idle = {}; const queue = []; let busy = 0;
   const open = async (kind) => {
     const size = kind.split(' ')[0]; const page = await (await browser.newContext({ viewport: SIZES[size], hasTouch: size === 'phone', reducedMotion: 'reduce' })).newPage(); await page.addInitScript(eyes, at);
-    // On a phone the page of two builds keeps some of the height: press in what is left.
-    if (kind === 'phone to press') await page.setViewportSize({ ...SIZES.phone, height: 620 });
+    if (kind.endsWith('to press')) await page.setViewportSize(PRESSED_AT[size]);
     return page;
   };
   return {

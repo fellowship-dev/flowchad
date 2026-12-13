@@ -45,12 +45,12 @@ const pressed = (before, after, more = {}) => ({ before: look({ presses: keyed(b
 const WORKS = { Cancel: 'f.closed', Go: 'f.saving' };
 test('a press that is lost on one side only is a difference, though the two look the same', () => {
   const both = pressed({ Cancel: 'lost', Go: 'lost' }, WORKS);
-  assert.deepEqual(verdictOf({ phone: both, desktop: both }), { verdict: 'differs', says: 'Press “Cancel” and “Go”: today the first press is lost, in the proposal it works. The two look the same until then.' });
-  assert.match(verdictOf({ phone: pressed(WORKS, { ...WORKS, Go: 'lost' }) }).says, /^Press “Go”: today it works, in the proposal it is lost\./);
+  assert.deepEqual(verdictOf({ phone: both, desktop: both }), { verdict: 'differs', says: 'Press “Cancel” and “Go” with a finger at 390 × 620 or a mouse at 1200 × 800: today the first press is lost, in the proposal it works. At another window size, or scrolled further, that can be otherwise. The two look the same until then.' });
+  assert.match(verdictOf({ phone: pressed(WORKS, { ...WORKS, Go: 'lost' }) }).says, /^Press “Go” with a finger at 390 × 620: today it works, in the proposal it is lost\./);
   assert.equal(verdictOf({ phone: pressed({ Go: 'lost' }, { Go: 'lost' }) }).verdict, 'same');
   // a press that arrives and does nothing is no repair
   assert.match(verdictOf({ phone: pressed({ Go: 'lost' }, { Go: 'nothing' }) }).says, /is lost, in the proposal it does nothing/);
-  assert.match(verdictOf({ phone: pressed(WORKS, { ...WORKS, Go: 'f.shown' }) }).says, /Press “Go”: in the proposal it leads somewhere else/);
+  assert.match(verdictOf({ phone: pressed(WORKS, { ...WORKS, Go: 'f.shown' }) }).says, /Press “Go” with a finger at 390 × 620: in the proposal it leads somewhere else/);
 });
 test('only a press that leads to another state is said to work', () => {
   const says = (to) => verdictOf({ phone: pressed({ Go: 'lost' }, { Go: to }) }).says;
@@ -59,11 +59,11 @@ test('only a press that leads to another state is said to work', () => {
 });
 test('two presses into one state that show or ask something else there are a difference', () => {
   const one = pressed(WORKS, WORKS); one.before.shows = { 'button:Go': '1' }; one.after.shows = { 'button:Go': '2' };
-  assert.match(verdictOf({ phone: one }).says, /Press “Go”: in the proposal something else comes of it/);
+  assert.match(verdictOf({ phone: one }).says, /Press “Go” with a finger at 390 × 620: in the proposal something else comes of it/);
 });
 test('a button and a link of one name are two', () => {
   const controls = ['button:Send', 'link:Send']; const v = verdictOf({ phone: pressed({ 'button:Send': 'lost', 'link:Send': 'f.sent' }, { 'button:Send': 'f.sent', 'link:Send': 'f.sent' }, { controls }) });
-  assert.match(v.says, /^Press “Send \(button\)”: today the first press is lost, in the proposal it works\./);
+  assert.match(v.says, /^Press “Send \(button\)” with a finger at 390 × 620: today the first press is lost, in the proposal it works\./);
 });
 test('what was not looked at is said, and is never the same', () => {
   const some = pressed(WORKS, { Cancel: 'f.closed' }); assert.equal(verdictOf({ phone: some }).verdict, 'unknown'); assert.match(verdictOf({ phone: some }).says, /Not compared: a press on “Go”, which was not tried \(in the proposal\)/);
@@ -75,11 +75,14 @@ test('"same" says what was held together', () => {
   assert.equal(verdictOf({ phone: pressed(WORKS, WORKS) }).says, 'The same words, elements and pictures, from top to bottom, and the same comes of a press on each of the 2 things there are to press.');
   assert.equal(verdictOf({ phone: pressed({}, {}) }).says, 'The same words, elements and pictures, from top to bottom. Nothing was pressed.');
 });
-test('what only a mouse or only a finger loses is said of that one', () => {
-  const finger = pressed({ ...WORKS, Go: 'lost' }, WORKS); const mouse = pressed({ Cancel: 'lost', Go: 'lost' }, WORKS); const fine = pressed(WORKS, WORKS);
-  assert.equal(verdictOf({ phone: finger, desktop: mouse }).says, 'Press “Go”: today the first press is lost, in the proposal it works. With a mouse, the same goes for “Cancel”, but not with a finger. The two look the same until then.');
-  assert.match(verdictOf({ phone: fine, desktop: finger }).says, /^With a mouse, press “Go”: today the first press is lost, in the proposal it works\. Not so with a finger\./);
-  assert.match(verdictOf({ phone: finger, desktop: fine }).says, /^With a finger, press “Go”.*Not so with a mouse\./);
+// Found with a hand: at one window size a finger and a mouse lose the same presses. What
+// decides is the window, so it is named, and that another can do otherwise is said.
+test('what is lost in one window only is put down to that window, not to finger or mouse', () => {
+  const one = pressed({ ...WORKS, Go: 'lost' }, WORKS); const two = pressed({ Cancel: 'lost', Go: 'lost' }, WORKS); const fine = pressed(WORKS, WORKS);
+  assert.equal(verdictOf({ phone: one, desktop: two }).says, 'Press “Go” with a finger at 390 × 620 or a mouse at 1200 × 800: today the first press is lost, in the proposal it works. The same goes for “Cancel” with a mouse at 1200 × 800, but not with a finger at 390 × 620. At another window size, or scrolled further, that can be otherwise. The two look the same until then.');
+  assert.match(verdictOf({ phone: fine, desktop: one }).says, /^Press “Go” with a mouse at 1200 × 800: today the first press is lost, in the proposal it works\. Not so with a finger at 390 × 620\. At another window size/);
+  assert.match(verdictOf({ phone: one, desktop: fine }).says, /^Press “Go” with a finger at 390 × 620: .*Not so with a mouse at 1200 × 800\. At another window size/);
+  assert.doesNotMatch(verdictOf({ phone: pressed({ Go: 'nothing' }, WORKS) }).says, /another window size/);
 });
 test('a difference at one size is a difference, and says where', () => {
   const same = { before: look(), after: look(), share: 0 };
