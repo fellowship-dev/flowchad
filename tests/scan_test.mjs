@@ -443,7 +443,7 @@ test('telling a person of one kind of failure is not telling them of failures: a
   const go = "window.location.href = '/login';";
   for (const bad of [`if (error.response?.status === 401) { ${go} }`, `if (error.response && [401, 403].includes(error.response.status)) toast.error('Sign in again');`, `const { status } = error.response ?? {}; if (status === 401) ${go}`,
     `switch (error.response?.status) { case 401: ${go} break; case 403: toast.error('Not allowed'); break; }`, "if (error.response?.data?.code === 'SESSION_EXPIRED') toast.error('Sign in again');", "if (error.message.includes('401')) toast.error('Sign in again');", "if (error.message.startsWith('Forbidden')) toast.error('Not allowed');",
-    "if (error.response?.status >= 400 && error.response?.status < 500) toast.error('Not accepted');", "if (error instanceof UnauthorizedError) toast.error('Sign in again');"]) only(app({ 'src/api.ts': api(bad), 'src/App.tsx': page }), 'quiet');
+    "if (error.response?.status >= 400 && error.response?.status < 500) toast.error('Not accepted');", "if (error instanceof UnauthorizedError) toast.error('Sign in again');", "if (isUnauthorizedError(error)) toast.error('Sign in again');"]) only(app({ 'src/api.ts': api(bad), 'src/App.tsx': page }), 'quiet');
   for (const bad of ["if (error.response?.status !== 401) toast.error('That did not work');", `if (error.response?.status === 401) { ${go} } else { toast.error('That did not work'); }`, "if (error.response?.status >= 500) toast.error('That did not work');", "if ([500, 502].includes(error.response?.status)) toast.error('That did not work');",
     "if (error.code === 'ERR_NETWORK') toast.error('You are offline');", "if (error instanceof Error) toast.error(error.message);"]) none(app({ 'src/api.ts': api(bad), 'src/App.tsx': page }));
 });
@@ -493,6 +493,17 @@ test('a small part missing beside “Delete my account” is ranked; beside noth
   const f = only(app(page('Delete my account')), 'beside'); assert.equal(f.score, 9); assert.equal(f.harm, 3); assert.equal(scan().aside.length, 0);
   assert.match(f.says, /“Delete my account” can still be pressed without it/);
   none(app(page('Leave'))); assert.equal(scan().aside.length, 1);
+});
+
+test('what one function asks beyond the number the scan tries is counted', ({ app, scan }) => {
+  const asks = (n) => Array.from({ length: n }, (_, i) => `fetch('/api/${i}').then((r) => { if (!r.ok) alert('no'); }, () => alert('no'));`).join('\n'); const over = () => scan().unsure.filter((u) => /one request too many/.test(u.why)).map((u) => u.where);
+  none(app(`export const App = () => <button onClick={() => {\n${asks(15)}\n}}>All</button>;`, { react: '19' })); assert.deepEqual(over(), [['src/App.tsx:16']]);
+  none(app(`${HOOKS}export function App() { useEffect(() => {\n${asks(9)}\n}, []); return <p>Hi</p>; }`, { react: '19' })); assert.deepEqual(over(), [['src/App.tsx:11']]);
+});
+
+test('an answer from an effect that is read before it can be there is a doubt', ({ app, scan }) => {
+  none(app(`${HOOKS}export function App() { const [me, setMe] = useState(null); useEffect(() => { fetch('/api/me').then((r) => r.json()).then(setMe).catch(() => {}); }, []); return <p>{me.name}</p>; }`, { react: '19' }).filter((f) => f.rule !== 5));
+  assert.ok(scan().unsure.some((u) => /takes for granted/.test(u.why)));
 });
 
 test('a link that cannot be checked is counted, and one known to lead somewhere is not', ({ app, scan }) => {

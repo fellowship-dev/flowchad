@@ -82,7 +82,7 @@ export function readLines(r) {
   if (x.unfollowed.length) out.push(`Not followed: ${many(x.unfollowed.length, 'link')} to a file or folder elsewhere (${some(x.unfollowed, 5)}).`);
   const other = Object.entries(x.other); if (other.length) out.push(`Not read: ${other.map(([k, n]) => `${n} ${k}`).join(', ')}.`);
   if (x.unread.length) out.push(`Could not read: ${x.unread.slice(0, 5).map((u) => `${u.file} (${u.why})`).join('; ')}${x.unread.length > 5 ? `; and ${x.unread.length - 5} more` : ''}.`);
-  return out.map(plain);
+  return out;
 }
 
 // Every line may hold words of the repository, so every line is made plain here, at the last moment.
