@@ -17,7 +17,7 @@ import { SIZES, serve } from '../../.flowchad/skills/flow-mock/scripts/photograp
 import { app, openClosed, pick, side } from '../../.flowchad/skills/flow-mock/scripts/photograph-sides.mjs';
 
 const CHECKING = 'Checking which workspaces and Cloudflare connections this affects';
-const FAILED = 'Could not load what will be deleted';
+const FAILED = 'Internal server error';
 const DIFFER = ['delete.checking', 'delete.unchecked', 'delete.typed_checking', 'delete.typed_unchecked', 'invite.not_copied'].sort();
 
 if (!given('sides') || !given('page')) { process.stderr.write('usage: proposal.mjs --sides <sides.json> --page <folder>\n'); process.exit(2); }
@@ -38,6 +38,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     await pick(host, id);
     say(!(await dialog('before').innerText()).includes(words), `${size}, ${id}: today's dialog does not say so`);
     say((await dialog('after').innerText()).includes(words), `${size}, ${id}: the proposal says "${words}"`);
+    if (words === FAILED) say(!/Talk to Max|Still failing|Could not load/.test(await dialog('after').innerText()), `${size}, ${id}: and nothing more than that, with Try again`);
     say(await remove('after').isDisabled(), `${size}, ${id}: the proposal does not delete yet`);
     await show('before'); await use(remove('before'));
     say(await comes('before', 'delete.deleting'), `${size}, ${id}: today, one press deletes the account`);

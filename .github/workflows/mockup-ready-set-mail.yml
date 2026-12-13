@@ -62,6 +62,17 @@ jobs:
       - name: Write the page
         if: always()
         run: node $MOCK/page.mjs --before built/today --after built/proposed --sides out/found/sides.json $PLAN --out out/page --one-file out/ready-set-mail-sides.html
+      - name: The failed check, close up
+        if: always()
+        run: node $MINE/closeup.mjs --page out/ready-set-mail-sides.html --out closeup
+      # the long steps below are not waited for
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ready-set-mail-closeup
+          path: |
+            closeup
+            out/ready-set-mail-sides.html
       - name: Pick every state as a reader would
         if: always()
         run: node $MOCK/photograph-sides.mjs --page out/page --out out/pictures

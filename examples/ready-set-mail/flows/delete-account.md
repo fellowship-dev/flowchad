@@ -90,7 +90,7 @@ stop it, and closing from the two states with a fault leads to `delete.closed` a
 
 **D-1. May the account be deleted when the check of what goes failed?**
 
-- A. No. Say what could not be loaded, offer Try again, and keep Delete my account off until it is there.
+- A. No. Say that it failed, offer Try again, and keep Delete my account off until it is there.
 - B. Yes, after a warning that the list is missing.
 
 Recommend **A**. Basis: the server works out the same list again before it deletes
@@ -98,5 +98,13 @@ Recommend **A**. Basis: the server works out the same list again before it delet
 most likely stop the deletion too, and little is lost by waiting. The app already holds
 back when it cannot be sure: "Cloudflare must be reachable for every domain of every
 workspace that goes, or nothing is deleted" (`src/account/routes.ts`). Its design rules
-forbid showing what is unknown as if there were nothing (`DESIGN.md`, Unknown), and its
-error notice brings Try again and Talk to Max, so nobody is stuck.
+forbid showing what is unknown as if there were nothing (`DESIGN.md`, Unknown).
+
+**D-3. What does the dialog say when the check failed?**
+
+- A. One line and Try again beside it: "Internal server error" when the server answers with 500 or above, the app's own words for anything else, and no Try again without permission (403).
+- B. The app's large error notice, with a title, a second sentence, Try again and Talk to Max.
+
+Decided: **A**. The dialog is about deleting, and the notice took more room than the
+question. The line is the one the dialog already uses when the deletion itself fails
+(`FieldError`). Talk to Max stays where it is in the rest of the app.
