@@ -191,9 +191,9 @@ async function pressEach(page, url, state, size, l) {
       const r = await page.evaluate((k) => {
         const were = [...document.querySelectorAll('*')].filter((x) => x.scrollHeight > x.clientHeight).map((x) => [x, x.scrollTop]);
         const was = globalThis.flowMock.configuration(); const el = globalThis.flowMock.control(k); for (const [x, top] of were) x.scrollTop = top;
-        el?.scrollIntoView({ block: 'nearest' }); globalThis.flowPress = el; const b = el?.getBoundingClientRect(); if (!b?.width || !b.height) return { was, why: 'which has no place on the screen then' };
+        el?.scrollIntoView({ block: 'nearest' }); globalThis.flowPress = el; const b = el?.getBoundingClientRect(); if (!b?.width || !b.height) return { was, why: 'which cannot be reached there' };
         const at = [b.x + b.width / 2, b.y + b.height / 2]; const top = document.elementFromPoint(...at);
-        return { was, at, why: top && (el.contains(top) || top.contains(el)) ? null : 'which something else lies over' };
+        return { was, at, why: top && (el.contains(top) || top.contains(el)) ? null : 'which cannot be reached there' };
       }, key);
       return litIn(r.was) === l.lit ? r : { ...r, why: 'before which the page was not in this state again' };
     };
