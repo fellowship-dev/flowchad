@@ -186,7 +186,7 @@ const CASES = {
   goes: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) location.href = '/site'; };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
   reloads_both: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { location.hash = ''; location.reload(); };", 'same', /./],
   // the same address in two folders is the same, and another one is not
-  goes_both: ["form('<button id=\"x\">Next</button>'); $('i').focus(); $('x').onclick = () => { location.href = 'next.html'; };", 'same', /the same comes of a press on each of the 2 things/],
+  goes_both: ["form('<button id=\"x\">Next</button>'); $('i').focus(); $('x').onclick = () => { location.href = 'next.html'; };", 'same', /the same comes of a press on each of the 3 things/],
   goes_elsewhere: ["form('<button id=\"x\">Next</button>'); $('i').focus(); $('x').onclick = () => { location.search = AFTER ? '?tab=2' : '?tab=1'; };", 'differs', /^Press “Next” with [^:]+: in the proposal something else comes of it/],
   submits: ["root.innerHTML = m() + '<form><input id=\"i\" name=\"n\" aria-label=\"Name\"><button>Find</button></form>'; $('i').focus();", 'same', /the same comes of a press on/],
   downloads: ["form('<button id=\"x\">Save</button>'); $('i').focus(); $('x').onclick = () => { if (AFTER) return done(); const a = document.createElement('a'); a.href = 'data:text/plain,x'; a.download = 'x.txt'; a.click(); };", 'differs', /^Press “Save” with [^:]+: today it does nothing, in the proposal it works/],
