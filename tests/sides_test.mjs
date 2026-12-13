@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { firstOf, pagesOf, sharesOf, unlike, verdictOf } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
-import { buildId } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
+import { buildId, sumOf } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
@@ -99,6 +99,23 @@ test('a difference at one size is a difference, and says where', () => {
   assert.match(verdictOf({ phone: same, desktop: { ...same, share: 0.25 } }).says, /drawn differently: 25\.0% of the picture \(on a desktop only\)\./);
   assert.equal(verdictOf({ phone: same, desktop: same }).verdict, 'same');
 });
+test('a page that was still changing is neither the same nor different, and says what was due', () => {
+  const at = (more, page) => ({ before: look(more), after: look({ ...more, ...(page ? { page } : {}) }), share: 0 }); const due = { still: 'a timer every 3 s' };
+  assert.deepEqual(verdictOf({ phone: at(due), desktop: at({}) }), { verdict: 'moving', says: 'Same when read, but this page was still changing (a timer every 3 s): look at both.' });
+  const apart = verdictOf({ phone: at(due, words('B')) }); assert.equal(apart.verdict, 'moving'); assert.equal(apart.apart, true); assert.equal(apart.says, 'Different when read, while still changing (a timer every 3 s): look at both. When read the proposal showed “B”. When read today’s page showed “A”.');
+  assert.doesNotMatch(verdictOf({ phone: at(due, [...words('A'), el('section')]) }).says, /only the proposal/i);
+  const gap = verdictOf({ phone: at({ ...due, gaps: ['x'] }) }); assert.equal(gap.verdict, 'unknown'); assert.match(gap.says, /still changing \(a timer every 3 s\).*Not compared: x/);
+});
+test('a press after which the page still changes takes nothing from what was found at rest', () => {
+  const one = (to, more) => { const l = pressed(WORKS, { ...WORKS, ...to }, more); for (const s of [l.before, l.after]) s.stills = { 'button:Go': 'a worker' }; return verdictOf({ phone: l }); };
+  assert.equal(one({}).says, 'Same when read, but after a press on “Go” this page was still changing (a worker): look at both.');
+  const loose = one({ Go: 'nothing' }); assert.equal(loose.verdict, 'moving'); assert.match(loose.says, /^Different when read, after a press on “Go”, while still changing \(a worker\): look at both\. Press “Go”/);
+  const sure = one({ Cancel: 'nothing' }); assert.equal(sure.verdict, 'differs'); assert.match(sure.says, /^Press “Cancel”.*it does nothing\. .*After a press on “Go” the page was still changing when read \(a worker\)/);
+});
+test('the sum counts what differs, what was still changing and what is the same apart', () => {
+  const all = [['same'], ['same'], ['moving'], ['moving', true], ['differs'], ['unknown']].map(([verdict, apart]) => ({ verdict, apart }));
+  assert.equal(sumOf(all), '1 of 6 states differs, 2 were still changing when read (1 read differently), 1 could not be compared, 2 are the same.'); assert.equal(sumOf(all.slice(0, 2)), '0 of 2 states differ, 2 are the same.');
+});
 test('a state that one side cannot reach is never the same', () => {
   const lost = { reached: false, why: 'it is in f.shown' };
   for (const [before, after, who] of [[look(), lost, /^The proposal could not be/], [lost, look(), /^Today’s page could not be/], [lost, lost, /^Neither page could be/]]) {
@@ -119,11 +136,11 @@ const ALL = ['--flows', 'flows', '--plan', 'plan.mjs', '--report', 'report.json'
 
 test('the page of two builds holds both, the list and what was found', () => {
   sides({ 'f.one': ONE, 'f.two': { verdict: 'unknown', missed: true, says: 'y', path: null } });
-  const r = run(...TWO); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /0 of 2 states differ, 1 could not be compared/);
+  const r = run(...TWO); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /0 of 2 states differ, 1 could not be compared, 1 is the same/);
   assert.equal(fs.readFileSync(path.join(tmp, 'out/before/app.html'), 'utf8'), 'b'); assert.equal(fs.readFileSync(path.join(tmp, 'out/after/app.html'), 'utf8'), 'a');
   const html = fs.readFileSync(path.join(tmp, 'out/index.html'), 'utf8'); assert.match(html, /"id":"f\.two"[^}]*"verdict":"unknown"/); assert.doesNotMatch(html, /https?:\/\//);
   assert.match(html, /In the other states nothing was pressed/); // what "Same" does not say
-  assert.match(html, /with a finger at 390 × 620 and with a mouse at 1200 × 800/); assert.match(html, /Left out: keys, /);
+  assert.match(html, /with a finger at 390 × 620 and with a mouse at 1200 × 800/); assert.match(html, /it is “Still changing”\. Not seen: keys, /);
 });
 test('what was found on another way to a state, or of a state that is not listed, is refused', () => {
   const two = { verdict: 'same', says: 'x', path: null }; const refused = (states, why) => { sides(states); const r = run(...TWO); assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, why); };

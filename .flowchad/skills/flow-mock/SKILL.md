@@ -67,11 +67,15 @@ under a Today / Proposed switch, and both keep their state.
    list is measured, never written. What is not the same on two visits to one side varies
    by itself, and is "Not compared"; the time of day is the same on every visit.
    Every visit and every press has a fresh browser context, and time in the page stands
-   still until the check lets it go on (`scripts/clock.mjs`, which says what "at rest"
-   means), so the answer does not hang on how many pages are open at once. A page that
-   keeps changing by itself for ten seconds "never came to rest" and is not judged, nor
-   is one with a worker that never answers. A press comes a second after the page came to
-   rest, as a person's does.
+   still until the check lets it go on (`scripts/clock.mjs`), so the answer does not hang
+   on how many pages are open at once. Each step and press has a second and a half of that
+   time to come to something, and then the page is read. If something is still due that
+   changes the page (a timer, an animation, a worker, work that never pauses), the state is
+   neither "Same" nor "Differs" but "Still changing", and says what was due: "Same when
+   read, but this page was still changing: look at both", or "Different when read, while
+   still changing". Do look at both. What a timer or a loop does is seen by letting it come
+   once the page was read: one that changes nothing, such as a poll without an answer, does
+   not count.
    A state that one side cannot be brought to, or where something could not be looked at, is
    "Not compared", never "Same": the page says what, and the command fails.
    Pictures less than 0.05% apart are taken again, up to four times, since a browser does
@@ -87,9 +91,23 @@ under a Today / Proposed switch, and both keep their state.
 4. `scripts/photograph-sides.mjs` picks every state as a reader would, in a closed
    frame under a strict policy. Look at the pictures.
 
-"Same" holds for the states as they look at rest and for those presses. What else a
+"Same" holds for the states as they look when read and for those presses. What else a
 press leads to is not followed, and where no field has the keyboard nothing is
-pressed: one that is dead on one side does not show. The page says so too. The ways
+pressed: one that is dead on one side does not show. Not seen either, as the page says:
+
+- keys, and what only shows while a mouse points at it
+- a part that listens for a press around other buttons
+- what is hidden, names only the code uses, a style that changes nothing in the picture
+- motion. Animations of style sheets are switched off, so what one of them would take away
+  stays; others are seen at one moment
+- what came and went before the page was read
+- a timer or loop that changes nothing in the ten seconds after the reading, and then does
+- work of the browser's own that takes longer than a quarter of a second and is not waited
+  for, such as a large picture made from a canvas
+- movement in an animated WebP or PNG, a GIF in the background, or a drawing that starts
+  with a click
+
+The ways
 come from the check of today's page, so a state that only the proposal has is not
 in the list, and the proposal is not searched for faults of its own: run
 `explore.mjs` on it for that.

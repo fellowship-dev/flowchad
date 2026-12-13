@@ -3,22 +3,21 @@
 // on only when it is told to, so what a page comes to does not hang on how busy the
 // machine is that day: timers, frames, the time of day and animations all follow it.
 //
-// There is one meaning of "at rest", used for every step, reading, picture and press:
-//   - every animation that has an end was run to it, however long it takes
-//   - no timer is due within a second and a half, and what is due again and again changes
-//     nothing that can be seen for as long
-//   - nothing is known to be under way: the page itself, a style sheet, a font, an image, the
-//     browser's own database, a key, a worker that was started or asked and has not answered
-//   - and then nothing changes for a quarter of a second of real time either, for all that
-//     goes on beside the page's clock and is not known of
-// An animation without an end is held at one fixed moment, the same on every visit. A page
-// that still changes after ten seconds of its own time, or waits longer than ten real ones,
-// never comes to rest, and says why.
+// There is one rule about waiting, for every step, reading, picture and press: each has a
+// second and a half of the page's time to come to something, the same on every page, so that
+// two pages that do the same are read at the same moment. What is known to go on beside that
+// clock (the page itself, a style sheet, a font, an image, the browser's own database, a
+// key, a worker that was asked) is waited for, up to ten real seconds, and what is not known
+// of has a quarter of a real second without a change. An animation without an end is held at
+// one moment.
+//
+// Nothing is made of a page that still moves then, but it is known: `goesOn` says what was
+// still due and changes the page, or null when nothing does. Timers and frames are let come
+// to see that, since many an app has one that changes nothing.
 
 export function clock(at) {
-  const SOON = 1500; const LONG = 10_000; const FRAME = 16; // of the page's time
+  const SOON = 1500; const LATER = 10_000; const FRAME = 16; // of the page's time
   const FLOOR = 250; const TOO_LONG = 10_000; // of real time
-  const PERSON = 1000; // what somebody takes to see what came and to press
   const [set, frame, real] = [window.setTimeout.bind(window), window.requestAnimationFrame.bind(window), performance.now.bind(performance)];
   const Channel = MessageChannel; const { postMessage: send } = MessagePort.prototype;
   let now = 100; let made = 0; const jobs = new Map(); // a timer or a frame -> when, and what to do
@@ -30,6 +29,7 @@ export function clock(at) {
   window.setTimeout = (fn, ms, ...args) => add(fn, now + Math.max(1, +ms || 0), args);
   window.setInterval = (fn, ms, ...args) => { const every = Math.max(4, +ms || 0); return add(fn, now + every, args, every); };
   window.requestAnimationFrame = (fn) => add((...a) => fn(...a), (Math.floor(now / FRAME) + 1) * FRAME, null);
+  if (window.scheduler?.postTask) { const post = scheduler.postTask.bind(scheduler); scheduler.postTask = (fn, { delay = 0, ...how } = {}) => (delay > 0 ? new Promise((go) => { add(go, now + delay, []); }).then(() => post(fn, how)) : post(fn, how)); }
   window.requestIdleCallback = (fn) => add(fn, now + 1, [{ didTimeout: false, timeRemaining: () => 50 }]);
   for (const name of ['clearTimeout', 'clearInterval', 'cancelAnimationFrame', 'cancelIdleCallback']) window[name] = (id) => void jobs.delete(id);
   Object.defineProperty(performance, 'now', { value: () => now, configurable: true });
@@ -58,10 +58,12 @@ export function clock(at) {
   around(window.SubtleCrypto?.prototype, promise); // what takes long on purpose
   // A framework passes its own work on in messages to itself, which take no time of the page's.
   MessagePort.prototype.postMessage = function (...args) { stir(); return send.apply(this, args); };
-  // A worker has its own time. It was asked when it was started and each time it is told something.
-  const asks = (Kind) => Kind && new Proxy(Kind, { construct(target, args) { const w = new target(...args); waits.add(w); for (const type of ['message', 'messageerror', 'error']) (w.port || w).addEventListener(type, () => { waits.delete(w); stir(); }); return w; } });
+  // A worker has its own time. It was asked when it was started and each time it is told
+  // something, and may say more than it was asked for as long as it is there.
+  const workers = new Set();
+  const asks = (Kind) => Kind && new Proxy(Kind, { construct(target, args) { const w = new target(...args); waits.add(w); workers.add(w); for (const type of ['message', 'messageerror', 'error']) (w.port || w).addEventListener(type, () => { waits.delete(w); stir(); }); return w; } });
   const { postMessage: ask, terminate } = Worker.prototype; window.Worker = asks(Worker); window.SharedWorker = asks(window.SharedWorker);
-  Worker.prototype.postMessage = function (...args) { waits.add(this); stir(); return ask.apply(this, args); }; Worker.prototype.terminate = function () { waits.delete(this); stir(); return terminate.call(this); };
+  Worker.prototype.postMessage = function (...args) { waits.add(this); stir(); return ask.apply(this, args); }; Worker.prototype.terminate = function () { waits.delete(this); workers.delete(this); stir(); return terminate.call(this); };
   // A style sheet from a file of its own, which React waits for before it shows anything
   // new. The window is not told of these, the document is.
   const files = new Set(); for (const type of ['load', 'error']) document.addEventListener(type, (e) => { if (files.delete(e.target)) stir(); }, true);
@@ -114,54 +116,51 @@ export function clock(at) {
 
   const turn = () => new Promise((go) => { const { port1, port2 } = new Channel(); port1.onmessage = () => { port1.close(); go(); }; send.call(port2, 0); });
   const drawn = () => new Promise((go) => { frame(() => go()); });
-  let never = null; const give = () => { never ||= [...waits].some((w) => w instanceof Worker || w instanceof SharedWorker) ? 'waited in vain for a worker' : 'never came to rest'; return false; };
+  let stuck = false; // something took longer than ten real seconds: it is not waited for again
   // What was set off is done: `calm` frames in a row in which nothing happened.
   async function quiet(calm) {
     const from = real();
-    for (let n = 0; n < calm;) { const was = stirs; await turn(); await drawn(); await turn(); n = was === stirs && !busy() ? n + 1 : 0; if (n < calm && (never || real() - from > TOO_LONG)) return give(); }
+    for (let n = 0; n < calm;) { const was = stirs; await turn(); await drawn(); await turn(); n = was === stirs && !busy() ? n + 1 : 0; if (n < calm && (stuck ||= real() - from > TOO_LONG)) return false; }
     return true;
   }
   // Nor does anything change in real time, while the page's own stands still.
   let calmAt = -1;
   async function floor() {
-    if (calmAt === moved && !busy()) return true;
+    if (stuck || (calmAt === moved && !busy())) return true;
     const [from, s, k, was] = [real(), stirs, made, looks()];
-    while (busy() || real() - moved < FLOOR) { await drawn(); if (stirs !== s || made !== k || real() - from > TOO_LONG) return false; }
+    while (busy() || real() - moved < FLOOR) { await drawn(); if (stirs !== s || made !== k) return false; if (real() - from > TOO_LONG) return (stuck = true); }
     if (looks() !== was) { moved = real(); return false; } calmAt = moved; return true;
   }
-  const due = () => Math.min(...[...jobs.values(), ...moving.values()].map((j) => j.at));
+  const first = () => [...jobs.values(), ...moving.values()].reduce((a, b) => (b.at < a.at ? b : a), { at: Infinity }); const due = () => first().at;
   async function run(to) {
     now = Math.max(now, to); const was = stirs; move();
     for (const j of [...jobs.values()].filter((x) => x.at <= now).sort((a, b) => a.at - b.at)) {
       if (!jobs.has(j.id)) continue; if (j.every) j.at = now + j.every; else jobs.delete(j.id);
       moved = real(); try { j.fn.apply(window, j.args || [now]); } catch (e) { reportError(e); } await null;
     }
-    await turn(); hold(); return (was === stirs && !busy()) || quiet(1);
+    await turn(); hold(); if (was !== stirs || busy()) await quiet(1);
   }
+  async function on(ms) { await quiet(1); hold(); const to = now + ms; while (due() <= to) await run(due()); now = to; move(); await quiet(1); }
   function looks() {
     return [...roots].filter((root) => root.isConnected).flatMap((root) => [root === document ? document.documentElement.outerHTML : root.innerHTML,
       ...[...root.querySelectorAll('input, textarea, select')].map((el) => `${el.value} ${el.checked}`), ...[...root.querySelectorAll('canvas')].map((c) => { try { return c.toDataURL(); } catch { return made; } })]).join('\n');
   }
-  // Does what goes on again and again change anything that can be seen?
-  async function changesOn() { const was = looks(); for (const end = now + SOON; due() <= end;) if (!await run(due()) || looks() !== was) return true; return false; }
-  async function come() {
-    if (never) { await quiet(1); return false; }
-    const from = now; let calm = now; let lost = 0; if (!await quiet(1)) return false;
-    for (;;) {
-      hold(); const ends = [...moving.values()].map((m) => m.at).filter((ms) => ms < Infinity); const next = due(); const over = now - from > LONG;
-      if (ends.length ? Math.max(...ends) > from + LONG : over && next <= now + SOON && await changesOn()) return give();
-      if (!ends.length && (over || next > calm + SOON)) {
-        if (!over && next <= now + SOON && await changesOn()) { calm = now; continue; }
-        const began = real(); const still = await floor(); hold(); if (still && ![...moving.values()].some((m) => m.at < Infinity)) return true;
-        if ((lost += real() - began) > TOO_LONG) return give(); calm = now; continue;
-      }
-      if (!await run(next)) return false;
-    }
+  async function come() { for (const from = real(); ;) { await on(SOON); if (await floor()) return; stuck ||= real() - from > TOO_LONG; } }
+  // What is seen to move, or has a time of its own, is told at once. All else is let come:
+  // each thing once at least, and what comes again and again for ten seconds.
+  async function goesOn() {
+    const moves = () => ([...moving.values()].some((m) => m.rate && m.at < Infinity) ? 'an animation that was not over'
+      : [...moving.values()].some((m) => m.rate) || [...roots].some((r) => r.querySelector('svg [repeatCount=indefinite], svg [repeatDur=indefinite]')) ? 'an animation without an end' : null);
+    if (workers.size) return 'a worker that may still say something'; if (stuck) return 'something that never paused'; if (moves()) return moves();
+    const was = looks(); const from = now; const end = now + LATER; const left = [...jobs.values()].filter((j) => j.at > end).sort((a, b) => a.at - b.at); const secs = (ms) => `${+(ms / 1000).toFixed(1)} s`;
+    const after = async (to) => { const j = first(); const what = j.every ? `a timer every ${secs(j.every)}` : j.args ? `a timer due in ${secs(j.at - from)}` : 'something done frame by frame'; await run(to); return moves() || looks() !== was ? what : null; };
+    while (due() <= end) { const what = await after(due()); if (what) return what; }
+    for (const j of left) if (jobs.has(j.id)) { const what = await after(j.at); if (what) return what; }
+    return null;
   }
   // One after the other: whoever asks while time goes on is answered after that.
   let line = Promise.resolve(); let going = 0;
   const next = (fn) => { going++; const p = line.then(fn).finally(() => { going--; }); line = p.catch(() => {}); return p; };
-  const pass = (ms) => next(async () => { await quiet(1); hold(); const to = now + ms; while (due() <= to) await run(due()); now = to; move(); await quiet(1); });
   // `fn` becomes true, in real time and with the page's own standing still.
   async function until(fn, ms) { for (const from = real(); !fn();) { if (real() - from > ms) return false; await drawn(); } return true; }
   // The app starts: until something in the page asks for rest, its first timers are run here.
@@ -172,5 +171,5 @@ export function clock(at) {
     }
     return true;
   }
-  globalThis.flowTime = { rest: () => next(come), why: () => never, pass, person: () => pass(PERSON), until, started, turn, watch, atMost: (p, ms) => Promise.race([p, new Promise((go) => { set(go, ms); })]) };
+  globalThis.flowTime = { rest: () => next(come), goesOn: () => next(goesOn), pass: (ms) => next(() => on(ms)), until, started, turn, watch, atMost: (p, ms) => Promise.race([p, new Promise((go) => { set(go, ms); })]) };
 }
