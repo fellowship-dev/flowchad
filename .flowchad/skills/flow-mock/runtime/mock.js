@@ -217,7 +217,7 @@ export function installMock(config) {
   }
   function reachable(el) {
     if (el.matches(':disabled, [aria-disabled=true]') || el.closest('[inert]') || !drawn(el)) return false;
-    el.scrollIntoView({ block: 'nearest' });
+    el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); // a page that scrolls smoothly would not be there yet
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return false; // there for a screen reader only
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);

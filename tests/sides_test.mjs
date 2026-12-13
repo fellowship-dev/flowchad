@@ -11,16 +11,19 @@ import { buildId } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
-const look = (more = {}) => ({ reached: true, why: null, screen: 'A', texts: ['A'], controls: ['button:Cancel', 'button:Go'], links: [], keyboard: null, presses: { 'button:Cancel': 'f.closed', 'button:Go': 'f.saving' }, shows: {}, gaps: [], ...more });
+const el = (tag, name, has = {}) => ({ tag, what: name ? `${tag} “${name}”` : tag, depth: 0, has }); const words = (...list) => list.map((text) => ({ text, depth: 0 }));
+const look = (more = {}) => ({ reached: true, why: null, page: words('A'), controls: ['button:Cancel', 'button:Go'], keyboard: null, presses: { 'button:Cancel': 'f.closed', 'button:Go': 'f.saving' }, shows: {}, gaps: [], ...more });
 
 test('two looks that agree in everything are the same, and any one thing is a difference', () => {
   assert.deepEqual(unlike(look(), look(), 0), []);
-  assert.deepEqual(unlike(look(), look({ texts: ['A', 'Try again'] }), 0.1), ['only the proposal shows “Try again”']);
-  assert.deepEqual(unlike(look({ texts: ['A', 'Old'] }), look(), 0.1), ['only today’s page shows “Old”']);
-  assert.match(unlike(look(), look({ controls: [] }), 0)[0], /not the same things to press/);
-  assert.match(unlike(look(), look({ screen: 'B' }), 0)[0], /another order or role/);
-  assert.match(unlike(look(), look({ links: [['link:More', '/other']] }), 0)[0], /another address/);
-  assert.equal(unlike(look({ keyboard: 'textbox:Name' }), look(), 0)[0], 'the same words, but the keyboard is in “Name” today and nowhere in the proposal');
+  assert.deepEqual(unlike(look(), look({ page: words('A', 'Try again') }), 0.1), ['only the proposal shows “Try again”']);
+  assert.deepEqual(unlike(look({ page: words('A', 'Old') }), look(), 0.1), ['only today’s page shows “Old”']);
+  const says = (a, b) => unlike(look({ page: a }), look({ page: b }), 0)[0];
+  assert.equal(says([el('a', 'Billing', { href: '/billing' })], [el('a', 'Billing', { href: '/wrong' })]), 'the same words, but a “Billing” has href “/billing” today and href “/wrong” in the proposal');
+  assert.equal(says([el('switch', 'Dark', { checked: '' })], [el('switch', 'Dark')]), 'the same words, but switch “Dark” has checked today and no checked in the proposal');
+  assert.equal(says([...words('A'), el('section')], words('A')), 'the same words, but only today’s page has section there');
+  assert.equal(says(words('A'), words('A', 'A')), 'the same words, but only the proposal has the words “A” there'); assert.match(says(words('A', 'B'), words('B', 'A')), /another order or grouping/);
+  assert.equal(unlike(look({ keyboard: { at: 0, what: 'h1 “Name”' } }), look(), 0)[0], 'the same words, but the keyboard is in the h1 “Name” today and nowhere in the proposal');
   assert.match(unlike(look(), look(), 0.1, true)[0], /drawn differently where one has to scroll: 10\.0%/);
   assert.match(unlike(look(), look(), 0.0001)[0], /drawn differently: under 0\.1%/);
   assert.match(unlike(look(), look(), null)[0], /picture of another size/);
@@ -28,8 +31,8 @@ test('two looks that agree in everything are the same, and any one thing is a di
 const keyed = (presses) => Object.fromEntries(Object.entries(presses).map(([name, to]) => [name.includes(':') ? name : `button:${name}`, to]));
 test('pictures that agree in one take of each are the same, and the rest of the screens still count', () => {
   const [a, b, c] = ['a', 'b', 'c'].map((x) => Buffer.from(x));
-  assert.deepEqual(sharesOf([[a, a], [b, a]], [[b, a]]), { share: 0, below: true });
-  assert.deepEqual(sharesOf([[a, a]], [[a]]), { share: null, below: false });
+  assert.deepEqual(sharesOf([[a, a], [b, a]], [[b, a]]), { share: 0, below: true, faint: 0 });
+  assert.deepEqual(sharesOf([[a, a]], [[a]]), { share: null, below: false, faint: 0 });
   assert.throws(() => sharesOf([[a, a], [b, a]], [[b, c]])); // not the same: their pictures are read
 });
 test('that pictures were taken again is said, with how it ended', () => {
@@ -69,8 +72,8 @@ test('what was not looked at is said, and is never the same', () => {
   const differs = verdictOf({ phone: { ...one, share: 0.5 } }); assert.equal(differs.verdict, 'differs'); assert.match(differs.says, /Not compared: a press on “Go”/);
 });
 test('"same" says what was held together', () => {
-  assert.equal(verdictOf({ phone: pressed(WORKS, WORKS) }).says, 'The same words, controls and pictures, from top to bottom, and the same comes of a press on each of its 2 buttons.');
-  assert.equal(verdictOf({ phone: pressed({}, {}) }).says, 'The same words, controls and pictures, from top to bottom. No button was pressed.');
+  assert.equal(verdictOf({ phone: pressed(WORKS, WORKS) }).says, 'The same words, elements and pictures, from top to bottom, and the same comes of a press on each of the 2 things there are to press.');
+  assert.equal(verdictOf({ phone: pressed({}, {}) }).says, 'The same words, elements and pictures, from top to bottom. Nothing was pressed.');
 });
 test('what only a mouse or only a finger loses is said of that one', () => {
   const finger = pressed({ ...WORKS, Go: 'lost' }, WORKS); const mouse = pressed({ Cancel: 'lost', Go: 'lost' }, WORKS); const fine = pressed(WORKS, WORKS);
@@ -106,7 +109,7 @@ test('the page of two builds holds both, the list and what was found', () => {
   const r = run(...TWO); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /0 of 2 states differ, 1 could not be compared/);
   assert.equal(fs.readFileSync(path.join(tmp, 'out/before/app.html'), 'utf8'), 'b'); assert.equal(fs.readFileSync(path.join(tmp, 'out/after/app.html'), 'utf8'), 'a');
   const html = fs.readFileSync(path.join(tmp, 'out/index.html'), 'utf8'); assert.match(html, /"id":"f\.two"[^}]*"verdict":"unknown"/); assert.doesNotMatch(html, /https?:\/\//);
-  assert.match(html, /In the other states no button was pressed/); // what "Same" does not say
+  assert.match(html, /In the other states nothing was pressed/); // what "Same" does not say
 });
 test('what was found on another way to a state, or of a state that is not listed, is refused', () => {
   const two = { verdict: 'same', says: 'x', path: null }; const refused = (states, why) => { sides(states); const r = run(...TWO); assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, why); };
