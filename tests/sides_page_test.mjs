@@ -192,6 +192,8 @@ await test('a page that waits for a file of its own, a message to itself or the 
     assert.equal(await at(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css'; l.onload = () => { document.body.textContent = 'Ready'; }; document.head.append(l); }), 'Ready');
     assert.equal(await at(() => { const { port1, port2 } = new MessageChannel(); let n = 0; port1.onmessage = () => { if (++n < 30) port2.postMessage(0); else document.body.textContent = 'Ready'; }; port2.postMessage(0); }), 'Ready');
     assert.equal(await at(() => { document.body.innerHTML = '<style>@keyframes k { from { opacity: 0; } } b { animation: k 900ms; }</style><b>Wait</b>'; document.body.onanimationend = () => { document.body.textContent = 'Ready'; }; }), 'Ready');
+    // one that never ends is always shown at the same moment, however long the page took
+    await at(() => { document.body.innerHTML = '<style>@keyframes k { from { opacity: 0; } } i { animation: k 900ms infinite; }</style><i>Wait</i>'; }); assert.deepEqual(await page.evaluate(() => document.getAnimations().map((a) => [a.playState, a.currentTime])), [['paused', 225]]);
     assert.equal(await at(() => { new Blob(['Ready']).text().then((text) => { document.body.textContent = text; }); }), 'Ready');
   } finally { await b.close(); }
 });
