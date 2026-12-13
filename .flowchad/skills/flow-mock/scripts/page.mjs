@@ -56,16 +56,24 @@ export function buildId(dir) {
   return hash.digest('hex');
 }
 
-// The same list of states, with what was found of the two builds in each.
+// The same list of states, with what was found of the two builds in each. It was found
+// of the states as they were then reached: another list, or another way, is refused.
+const wayOf = (way) => (way ? JSON.stringify([way.scenario, way.steps]) : null);
 export function sidesData(flows, plan, report, found) {
   const data = pageData(flows, plan, { paths: report.paths, findings: [] });
   for (const g of data.groups) g.states = g.states.map(({ id, hash, name, path: way }) => {
     if (!found[id]) throw new PageError(`nothing was found of ${id}: run sides.mjs on these flow files`);
-    return { id, hash, name, path: way, verdict: found[id].verdict, says: found[id].says };
+    if (found[id].path === undefined || wayOf(found[id].path) !== wayOf(way)) throw new PageError(`what was found of ${id} was found on another way than this report has: run sides.mjs with the same report`);
+    return { id, hash, name, path: way, verdict: found[id].verdict, missed: !!found[id].missed, says: found[id].says };
   });
-  const all = data.groups.flatMap((g) => g.states); const count = (v) => all.filter((s) => s.verdict === v).length; const [differ, unknown] = [count('differs'), count('unknown')];
-  return { ...data, wide: plan.wide || 800, sum: `${differ} of ${all.length} states ${differ === 1 ? 'differs' : 'differ'}${unknown ? `, ${unknown} could not be reached on both sides` : ''}.` };
+  const all = data.groups.flatMap((g) => g.states); const extra = Object.keys(found).find((id) => !all.some((s) => s.id === id));
+  if (extra) throw new PageError(`something was found of ${extra}, which these flow files do not have: run sides.mjs on them`);
+  const count = (v) => all.filter((s) => s.verdict === v).length; const [differ, unknown] = [count('differs'), count('unknown')];
+  return { ...data, wide: plan.wide || 800, sum: `${differ} of ${all.length} states ${differ === 1 ? 'differs' : 'differ'}${unknown ? `, ${unknown} could not be compared` : ''}.`, compared: COMPARED };
 }
+
+// What "Same" stands for, and what it does not.
+const COMPARED = 'Compared in each state, on a phone and a desktop: words, controls, links, where the keyboard is, and the picture from top to bottom, without motion. Where a field has the keyboard, also what a press on each button comes to; of a list, only in its first row. In the other states no button was pressed: one that works on one side only does not show there.';
 
 const checked = (dir) => {
   if (!fs.existsSync(path.join(dir, 'app.html'))) throw new PageError(`${dir} has no app.html: build the mockup first`);

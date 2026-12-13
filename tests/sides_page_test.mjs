@@ -47,20 +47,64 @@ await test('what differs is read off the two pages', () => {
   assert.match(found['f.help'].says, /The proposal could not be brought to this state.*Help/);
 });
 const made = run('page.mjs', ...ALL, '--sides', 'found/sides.json', '--out', 'out'); assert.equal(made.status, 0, made.stderr);
-await test('every state is picked in a closed frame, on a phone and on a desktop', () => { const r = run('photograph-sides.mjs', '--page', 'out', '--out', 'pictures'); assert.equal(r.status, 0, r.stdout + r.stderr); });
+await test('every state is picked in a closed frame, on a phone and on a desktop', () => { const r = run('photograph-sides.mjs', '--page', 'out', '--out', 'pictures'); assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^8 times both sides were in the state that was picked, in a closed frame; 2 times one was not, and the page says so; 0 things wrong/m); // Help, at two sizes
+});
+
+// What a tool that did not look would call the same. Each state is a page of its own;
+// AFTER is the proposal.
+const CASES = {
+  control: ["root.innerHTML = m();", 'same', /^The same words.*No button was pressed\.$/],
+  below: ["root.innerHTML = m() + '<div style=\"height:2000px\"></div><div style=\"height:200px;background:' + (AFTER ? 'red' : 'green') + '\"></div>';", 'differs', /where one has to scroll/],
+  above: ["root.innerHTML = m() + '<div style=\"height:100px;background:' + (AFTER ? 'red' : 'green') + '\"></div><div style=\"height:2000px\"></div><button>End</button>';", 'differs', /drawn differently/],
+  inside: ["root.innerHTML = m() + '<div style=\"height:1500px\"></div><div style=\"height:200px;overflow:auto\"><div style=\"height:700px\"></div><div style=\"height:50px;background:' + (AFTER ? 'red' : 'green') + '\"></div></div>';", 'differs', /where one has to scroll/],
+  endless: ["root.innerHTML = m() + '<div style=\"height:40000px\"></div>';", 'unknown', /Not compared: what comes after 20 screens of scrolling \(on both sides\)/],
+  restless: ["root.innerHTML = m() + '<i></i>'; const i = root.querySelector('i'); const on = () => { i.dataset.n = i.dataset.n === '1' ? '2' : '1'; requestAnimationFrame(on); }; on();", 'unknown', /Not compared: .*never comes to/],
+  link: ["root.innerHTML = m() + '<a href=\"#' + (AFTER ? 'b' : 'a') + '\">More</a>';", 'differs', /a link has another address/],
+  works: ["form(); $('i').focus(); $('send').onclick = done;", 'same', /the same comes of a press on its one button/],
+  dead: ["form(); $('i').focus(); $('i').onblur = () => { if (AFTER) $('t').style.visibility = 'hidden'; else $('t').remove(); }; $('send').onclick = AFTER ? () => {} : done;", 'differs', /Press “Send”: today the first press is lost, in the proposal it does nothing/],
+  unfocused: ["form(); $('i').onblur = () => $('t').remove(); $('send').onclick = done; if (!AFTER) $('i').focus();", 'differs', /the keyboard is in “Name” today and nowhere in the proposal.*Press “Send”: today the first press is lost, in the proposal it works/],
+  throws: ["form(); $('i').focus(); $('send').onclick = () => { if (AFTER) setTimeout(() => { throw new Error('boom'); }); };", 'differs', /Press “Send”: today it does nothing, in the proposal it ends in a script error/],
+  named: ["form('<p><a id=\"l\" href=\"#\">Send</a></p>'); $('i').focus(); $('i').onblur = () => { if (AFTER) return; $('t').style.height = '0'; $('t').style.marginBottom = '120px'; $('send').style.position = 'relative'; $('send').style.top = '-120px'; }; $('send').onclick = done; $('l').onclick = (e) => { e.preventDefault(); done(); };", 'differs', /Press “Send \(button\)”: today the first press is lost, in the proposal it works/],
+  short: ["form('<style>@media (max-height: 700px) { #send { display: none; } }</style>'); $('i').focus(); $('send').onclick = done;", 'unknown', /Not compared: a press on “Send”, which has no place on the screen/],
+  covered: ["form('<style>#over { display: none; } @media (max-height: 700px) { #over { display: block; position: fixed; inset: 0; } }</style><div id=\"over\"></div>'); $('i').focus(); $('send').onclick = done;", 'unknown', /Not compared: a press on “Send”, which something else lies over/],
+  asks: ["form(); $('i').focus(); $('send').onclick = () => { mock.call('save', AFTER ? 1 : 2); };", 'differs', /Press “Send”: in the proposal something else comes of it/],
+};
+const cases = (after) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>* { outline: none !important; }</style><body><div id="root"></div><script>${runtime}
+let S; const AFTER = ${after}; const mock = installMock({ reads: {}, writes: { save: () => null }, data: () => null, onPage: () => true,
+  scenarios: { ${Object.keys(CASES).map((s) => `${s}() { S = '${s}'; }`).join(', ')} }, regions: { c: { ${[...Object.keys(CASES), 'done'].map((s) => `'c.${s}': (see) => see.sees('#m', '${s}.')`).join(', ')} } } });
+const root = document.querySelector('#root'); const $ = (id) => document.getElementById(id); const m = () => '<p id="m">' + S + '.</p>'; const done = () => { root.innerHTML = '<p id="m">done.</p>'; };
+const form = (more = '') => { root.innerHTML = m() + '<input id="i" aria-label="Name"><p id="t" style="height:120px;margin:0">Taken</p><button id="send">Send</button>' + more; };
+({ ${Object.entries(CASES).map(([s, [code]]) => `${s}() { ${code} }`).join(',\n')} })[S](); mock.start();
+</script></body>`;
+for (const [dir, after] of [['cb', false], ['ca', true]]) { put(`${dir}/app.html`, cases(after)); put(`${dir}/NOTICES.txt`, 'none'); }
+put('cases/c.md', `# C\n\n\`\`\`mermaid\nstateDiagram-v2\n${Object.keys(CASES).map((s) => `    state "c.${s}<br/>The ${s}" as ${s}`).join('\n')}\n    [*] --> control\n${Object.keys(CASES).slice(1).map((s) => `    control --> ${s} : go`).join('\n')}\n\`\`\`\n`);
+put('cases.json', JSON.stringify({ paths: Object.fromEntries(Object.keys(CASES).map((s) => [`c.${s}`, { scenario: s, steps: [] }])) }));
+const tried = run('sides.mjs', '--before', 'cb', '--after', 'ca', '--flows', 'cases', '--plan', 'plan.mjs', '--report', 'cases.json', '--out', 'cfound');
+const told = fs.existsSync(path.join(tmp, 'cfound/sides.json')) ? JSON.parse(fs.readFileSync(path.join(tmp, 'cfound/sides.json'), 'utf8')).states : {};
+for (const [s, [, verdict, says]] of Object.entries(CASES)) await test(`held against each other: ${s}`, () => { const got = told[`c.${s}`]; assert.ok(got, tried.stderr); assert.equal(got.verdict, verdict, got.says); assert.match(got.says, says); });
 
 const browser = await chromium.launch(); const { url, close } = await serve(path.join(tmp, 'out'));
 const chip = (host) => host.locator('#what .chip').innerText(); const lit = (host, key) => side(host, key).getAttribute('data-states');
 await test('on a desktop either side can be used, and the other stays where it is', async () => {
   const { page, host } = await openClosed(browser, url, { width: 1200, height: 800 });
-  assert.equal(await host.locator('h1 + p').textContent(), '3 of 5 states differ, 1 could not be reached on both sides.');
+  assert.equal(await host.locator('h1 + p').textContent(), '3 of 5 states differ, 1 could not be compared.');
   await pick(host, 'f.failed'); assert.equal(await chip(host), 'Differs'); await app(host, 'after').getByRole('button', { name: 'Try again' }).click();
   await host.waitForFunction(() => document.querySelector('[data-side=after]').dataset.states === 'f.shown'); assert.equal(await lit(host, 'before'), 'f.failed');
   assert.equal(await side(host, 'after').locator('h2 span').innerText(), 'now: The shown');
-  await pick(host, 'f.help'); assert.equal(await chip(host), 'Not reached'); assert.match(await side(host, 'after').locator('.say.bad').innerText(), /could not be reached/);
+  await pick(host, 'f.help'); assert.equal(await chip(host), 'Not compared'); assert.match(await side(host, 'after').locator('.say.bad').innerText(), /could not be reached/);
   await pick(host, 'f.loading'); assert.equal(await chip(host), 'Same'); await side(host, 'before').getByRole('button', { name: 'Fail' }).click();
   await host.waitForFunction(() => document.querySelector('[data-side=before]').dataset.states === 'f.failed'); assert.equal(await lit(host, 'after'), 'f.loading');
   await host.locator('#next').click(); assert.equal(await host.locator('#what b').innerText(), 'The shown'); await page.context().close();
+});
+// In a frame the browser does not give an app the keyboard before it is touched. The app
+// is told that it has it (runtime/mock.js), or the fault that is listed would not show.
+await test('a first press in a closed frame loses what it loses on the page itself, and the other side is left alone', async () => {
+  const { page, host } = await openClosed(browser, url, { width: 1200, height: 800 }); await pick(host, 'f.form');
+  const send = (key) => app(host, key).getByRole('button', { name: 'Send' }); const taken = (key) => app(host, key).getByText('Taken').count();
+  await send('before').click({ delay: 50 }); await page.waitForTimeout(400);
+  assert.equal(await lit(host, 'before'), 'f.form', 'the press was not lost'); assert.equal(await taken('before'), 0); assert.equal(await taken('after'), 1, 'the other side was told');
+  await send('after').click({ delay: 50 }); await host.waitForFunction(() => document.querySelector('[data-side=after]').dataset.states === 'f.shown'); await page.context().close();
 });
 await test('from 360 to 600 pixels one side is in sight at a time, at its full size', async () => {
   for (const width of [360, 600]) {

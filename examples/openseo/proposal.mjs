@@ -31,7 +31,7 @@ async function main(argv) {
   if (!given('sides') || !given('page')) { process.stderr.write('usage: proposal.mjs --sides <sides.json> --page <folder>\n'); process.exitCode = 2; return; }
   let wrong = 0; const say = (ok, text) => { if (!ok) wrong++; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'} ${text}\n`); };
   const { states } = JSON.parse(fs.readFileSync(given('sides'), 'utf8')); const of = (v) => Object.keys(states).filter((id) => states[id].verdict === v).sort();
-  say(!of('unknown').length, `both pages were brought to every state: ${of('unknown').join(', ') || `all ${Object.keys(states).length}`}`);
+  say(!of('unknown').length, `both pages were brought to every state, and nothing there was left uncompared: ${of('unknown').join(', ') || `all ${Object.keys(states).length}`}`);
   say(JSON.stringify(of('differs')) === JSON.stringify(DIFFER), `what differs is what was meant to: ${of('differs').join(', ') || 'nothing'}`);
 
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
@@ -54,7 +54,7 @@ async function main(argv) {
       // the message goes for a moment also when the press works: only where it leads tells
       for (const key of ['before', 'after']) { await show(key); await use(app(host, key).getByRole('button', { name: button, exact: true })); works[key] = await comes(key, to); }
       // what the page says of a press is what a hand finds on it
-      const lost = states[id].looks[size].before.presses[button] === 'lost';
+      const lost = states[id].looks[size].before.presses[`button:${button}`] === 'lost';
       say(works.before !== lost, `${size}, ${id}: today, the first press on ${button} ${works.before ? 'works' : 'only takes the message away'}, and the page ${works.before !== lost ? 'says so' : 'says otherwise'}`);
       if (!narrow && id === 'create.name_refused') say(lost, `${size}: with a mouse, today's press on ${button} is lost`);
       say(works.after, `${size}, ${id}: in the proposal, the first press on ${button} does its work`);
