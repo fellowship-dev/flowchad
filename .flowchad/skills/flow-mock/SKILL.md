@@ -142,6 +142,8 @@ builds against the build in a frame of its own. `apart.mjs` keeps the builds apa
   the host's. A build whose state never arrives says so in the bar.
 - Where `<body>` has a margin of its own, the first thing on the page can stand some pixels
   lower than in a frame. The check says so.
+- On a screen with one point to a pixel, letters on a page that scrolls can have grey edges
+  where in a frame they are coloured. The check leaves that out.
 - The check compares states as they open: places and words of the whole page, and the picture
   of what is in the window. What presses lead to from there is not tried.
 

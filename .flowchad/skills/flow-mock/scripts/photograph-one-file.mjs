@@ -60,11 +60,12 @@ function looks() {
   walk(document.body); out.push(`the keyboard is in ${at && at !== document.body ? about(at) : 'nothing'}`); return out;
 }
 const without = (a, b) => { const left = [...b]; return a.filter((x) => { const i = left.indexOf(x); if (i >= 0) left.splice(i, 1); return i < 0; }); };
-// Pixels that a person could tell apart; null when the two are not of one size.
+// How many pixels a person could tell apart, and between which corners; null when the two
+// are not of one size.
 function apart(a, b) {
-  if (a.width !== b.width || a.height !== b.height) return null; let n = 0;
-  for (let i = 0; i < a.rgb.length; i += 3) if (Math.abs(a.rgb[i] - b.rgb[i]) + Math.abs(a.rgb[i + 1] - b.rgb[i + 1]) + Math.abs(a.rgb[i + 2] - b.rgb[i + 2]) > 12) n++;
-  return n;
+  if (a.width !== b.width || a.height !== b.height) return null; let n = 0; const box = [a.width, a.height, 0, 0];
+  for (let i = 0; i < a.rgb.length; i += 3) if (Math.abs(a.rgb[i] - b.rgb[i]) + Math.abs(a.rgb[i + 1] - b.rgb[i + 1]) + Math.abs(a.rgb[i + 2] - b.rgb[i + 2]) > 12) { n++; const x = i / 3 % a.width; const y = Math.floor(i / 3 / a.width); box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); }
+  return { n, box };
 }
 
 // The build in a closed frame of its own, as high as the app's screen is in the one file.
@@ -88,10 +89,10 @@ async function one(browser, size, { file, dir, out, states, no }) {
     all++; const name = `${note}${state.id}-${size}-${key === 'before' ? 'today' : 'fix'}`; await away(page); await page.waitForTimeout(60);
     const wrong = []; const height = await host.evaluate(() => innerHeight); const read = await host.evaluate(looks); const lit = await bar(host).getAttribute('data-states');
     const shot = await page.screenshot({ clip: { x: 0, y: 0, width: viewport.width, height } }); save(name, await page.screenshot());
-    const truth = await framed(other, builds.url, key, state, height); const n = apart(readPng(shot), readPng(truth.shot));
+    const truth = await framed(other, builds.url, key, state, height); const off = apart(readPng(shot), readPng(truth.shot));
     if (lit !== truth.lit) wrong.push(`is in ${lit || 'no state'}, in its own frame in ${truth.lit || 'none'}`); else if (!lit.split(' ').includes(state.id) && !state.missed) wrong.push(`is in ${lit}`);
     const [gone, more] = [without(truth.read, read), without(read, truth.read)]; if (gone.length || more.length) wrong.push(`reads otherwise: ${JSON.stringify(gone.slice(0, 3))} in its own frame, ${JSON.stringify(more.slice(0, 3))} here`);
-    if (n === null) wrong.push('has a picture of another size'); else { most = Math.max(most, n); if (n > SPECK) wrong.push(`is ${n} pixels apart`); }
+    if (!off) wrong.push('has a picture of another size'); else { most = Math.max(most, off.n); if (off.n > SPECK) wrong.push(`is ${off.n} pixels apart, between ${off.box.slice(0, 2)} and ${off.box.slice(2)}`); }
     const says = (await bar(host, '#which [aria-pressed=true]').allInnerTexts()).join(); if (says !== { before: 'Today', after: 'The fix' }[key]) wrong.push(`is called ${says}`);
     const left = await bar(host).getAttribute('data-stuck'); if (left) wrong.push(`comes after something was left behind: ${left}`);
     if (wrong.length) { no(`${size}: ${note}${state.id}, ${key === 'before' ? 'today' : 'the fix'}: ${wrong.join('; ')}`); save(`${name}-framed`, truth.shot); } else right++;
@@ -115,8 +116,10 @@ async function main(argv) {
   const data = dir && fs.existsSync(path.join(dir, 'index.html')) ? dataIn(fs.readFileSync(path.join(dir, 'index.html'), 'utf8')) : null; const states = data?.groups.flatMap((g) => g.states).filter((s) => !only || only.includes(s.id)) ?? [];
   if (!file || !fs.existsSync(file) || !out || !states.length || sizes.some((s) => !SIZES[s]) || (only && states.length !== only.length)) { process.stderr.write('usage: photograph-one-file.mjs --file <file.html> --page <folder> --out <folder> [--size phone|desktop] [--only <state,state>]\n'); process.exitCode = 2; return; }
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
-  // what changed is drawn with all that is around it, as in sides.mjs, or round edges come out otherwise
-  const browser = await chromium.launch({ args: ['--disable-partial-raster'] }); fs.mkdirSync(out, { recursive: true }); let wrong = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); };
+  // What changed is drawn with all that is around it, as in sides.mjs, or round edges come out
+  // otherwise. And letters have grey edges: where the screen has one point to a pixel, a browser
+  // colours them or not by what it is that scrolls, which is <body> in the one file.
+  const browser = await chromium.launch({ args: ['--disable-partial-raster', '--disable-lcd-text'] }); fs.mkdirSync(out, { recursive: true }); let wrong = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); };
   const done = await Promise.all(sizes.map((size) => one(browser, size, { file, dir, out, states, no }))); await browser.close();
   const sum = (name) => done.reduce((n, d) => n + d[name], 0);
   process.stdout.write(`${sum('right')} of ${sum('all')} times the one file showed what the build shows in a frame of its own, at most ${Math.max(...done.map((d) => d.most))} pixels apart (${sizes.join(' and ')}, ten switches among them); ${wrong} things wrong\n`);
