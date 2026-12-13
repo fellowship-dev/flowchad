@@ -182,7 +182,7 @@ for (const [s, [, verdict, says]] of Object.entries(CASES)) await test(`held aga
 
 // React shows nothing new until its style sheet is there. Half a second is long for a file
 // and short for a busy machine, and nothing else goes on in the page meanwhile.
-await test('a page that waits for a file of its own, or for a message to itself, is not at rest', async () => {
+await test('a page that waits for a file of its own, a message to itself or the end of an animation is not at rest', async () => {
   const { clock } = await import('../.flowchad/skills/flow-mock/scripts/clock.mjs'); const b = await chromium.launch();
   try {
     const page = await b.newPage(); await page.addInitScript({ content: `(${clock})(${Date.now()});` }); const html = { contentType: 'text/html' };
@@ -191,7 +191,17 @@ await test('a page that waits for a file of its own, or for a message to itself,
     const at = (fn) => page.evaluate(async (text) => { document.body.textContent = 'Wait'; (0, eval)(`(${text})()`); await globalThis.flowTime.rest(); return document.body.textContent; }, String(fn));
     assert.equal(await at(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css'; l.onload = () => { document.body.textContent = 'Ready'; }; document.head.append(l); }), 'Ready');
     assert.equal(await at(() => { const { port1, port2 } = new MessageChannel(); let n = 0; port1.onmessage = () => { if (++n < 30) port2.postMessage(0); else document.body.textContent = 'Ready'; }; port2.postMessage(0); }), 'Ready');
+    assert.equal(await at(() => { document.body.innerHTML = '<style>@keyframes k { from { opacity: 0; } } b { animation: k 900ms; }</style><b>Wait</b>'; document.body.onanimationend = () => { document.body.textContent = 'Ready'; }; }), 'Ready');
     assert.equal(await at(() => { new Blob(['Ready']).text().then((text) => { document.body.textContent = text; }); }), 'Ready');
+  } finally { await b.close(); }
+});
+await test('once a finger\'s press is over, the mouse goes away from what was pressed and stays away', async () => {
+  const { clock } = await import('../.flowchad/skills/flow-mock/scripts/clock.mjs'); const { eyes } = await import('../.flowchad/skills/flow-mock/scripts/read.mjs'); const b = await chromium.launch();
+  try {
+    const page = await (await b.newContext({ viewport: { width: 390, height: 620 }, hasTouch: true })).newPage(); await page.addInitScript({ content: `(${clock})(${Date.now()}); (${eyes})(); globalThis.flowMock = { configuration: () => ({}) };` });
+    await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><body><p>Words</p><button>Send</button>' })); await page.goto('http://app.test/');
+    const { point } = await page.evaluate(() => globalThis.flowEyes.ready('button:Send', false)); await page.touchscreen.tap(...point); assert.equal(await page.evaluate(() => globalThis.flowEyes.tapped()), true);
+    await page.mouse.move(...await page.evaluate(() => globalThis.flowEyes.off())); await page.waitForTimeout(400); assert.equal(await page.evaluate(() => document.querySelector('button').matches(':hover')), false);
   } finally { await b.close(); }
 });
 await test('at one window size a finger and a mouse lose the same press, and in another size neither does', async () => {
