@@ -22,7 +22,7 @@ concurrency:
 jobs:
   sides:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       READY_SET_MAIL: 880d9f93d1ae17962cd08e9beb5cf41c57738e11
       APP: ${{ github.workspace }}/../ready-set-mail

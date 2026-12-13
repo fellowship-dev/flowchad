@@ -62,7 +62,7 @@ jobs:
   sides:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # measuring takes 8 to 12 of them, by how fast the machine is, and the rest 4
+    timeout-minutes: 35 # measuring takes 8 to 12 of them, by how fast the machine is, and the rest 4, with the one file some more
     env:
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
       # How to get to each state, as the full check last found it. A way that no
@@ -90,6 +90,11 @@ jobs:
       - name: Pick every state as a reader would
         if: always()
         run: node $MOCK/photograph-sides.mjs --page out/page --out out/pictures
+      - name: Pack it into one file without frames, and see that it shows the same
+        if: always()
+        run: |
+          node $MOCK/one-file.mjs --page out/page --out out/one-file/openseo.html
+          node $MOCK/photograph-one-file.mjs --file out/one-file/openseo.html --page out/page --out out/one-file/pictures
       - name: The two faults show today and are gone in the proposal, and the rest is the same
         if: always()
         run: node examples/openseo/proposal.mjs --sides out/found/sides.json --page out/page
