@@ -19,6 +19,7 @@ Last updated: 2026-12-12
 | flow-pulse | B | 2026-11-14 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S6 ❌ |
 | flow-gate | B | 2026-11-15 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S5 ✅ (gate, changed tests), S6 ❌ |
 | flow-atlas | B | 2026-11-16 | S1 ✅, S3 ✅ (visual-flow purpose reconciled), S4 ✅ (0 open), S5 N/A (spec and templates only; JSON/links/reader scenarios checked), S6 ❌ |
+| flow-mock | B | 2026-12-11 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S5 ✅ (mock tests; browser runs in mockup.yml), S6 ❌ |
 | flow-scan | B | 2026-12-12 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S5 ✅ (scan test), S6 ❌ |
 
 ## Signal Matrix
@@ -38,6 +39,7 @@ Last updated: 2026-12-12
 | flow-pulse | ✅ | N/A | ✅ (new 2026-11-14) | ✅ (0) | N/A | ❌ |
 | flow-gate | ✅ | N/A | ✅ (new 2026-11-15) | ✅ (0) | ✅ | ❌ |
 | flow-atlas | ✅ | N/A | ✅ (new 2026-11-16) | ✅ (0) | N/A | ❌ |
+| flow-mock | ✅ | N/A | ✅ (new 2026-12-11) | ✅ (0) | ✅ | ❌ |
 | flow-scan | ✅ | N/A | ✅ (new 2026-12-12) | ✅ (0) | ✅ | ❌ |
 
 ## Signal Applicability
@@ -54,7 +56,7 @@ Last updated: 2026-12-12
 ## Grade Summary
 
 - A: 0
-- B: 10 (flowchad-setup, flow-suggest, flow-diff, flow-diagram, evidence-upload, flow-reproduce, flow-pulse, flow-gate, flow-atlas, flow-scan)
+- B: 11 (flowchad-setup, flow-suggest, flow-diff, flow-diagram, evidence-upload, flow-reproduce, flow-pulse, flow-gate, flow-atlas, flow-mock, flow-scan)
 - C: 4 (flow-walk, flow-report, flow-add, flow-update)
 - D: 0
 
@@ -79,4 +81,4 @@ Last updated: 2026-12-12
 | 2026-11-15 | rules, measures and gate | 12 domains. Added flow-gate (B), the rule set in flow-walk/rules (44 rules, admission lint), measures, flow maps, walk records. Other grades unchanged. |
 
 | 2026-11-16 | atlas purpose correction | Atlas now leads with visual user-flow maps, branches and outcomes. Findings are optional; systematic QA and code health retain separate owners. No grade change or runtime-test claim. |
-| 2026-12-12 | first scan | 14 domains. Added flow-scan (B): reads a repository's source with no setup and ranks faults in how its screens handle failure, waiting and emptiness. Other grades unchanged. |
+| 2026-12-12 | first scan | 15 domains. Added flow-scan (B): reads a repository's source with no setup and ranks faults in how its screens handle failure, waiting and emptiness. Other grades unchanged. |

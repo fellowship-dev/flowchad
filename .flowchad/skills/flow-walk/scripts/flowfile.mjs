@@ -232,7 +232,7 @@ export function readFlowFiles(paths) {
 
 // The chart's arrows between states. A choice is not a state: what leads to it
 // leads to what follows it, under the label of the last arrow.
-function stateEdges({ nodes, edges }) {
+export function stateEdges({ nodes, edges }) {
   const choice = (id) => nodes.get(id).shape === 'decision';
   const through = (id, label, seen) => {
     if (!choice(id)) return [[id, label]];
