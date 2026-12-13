@@ -60,8 +60,10 @@ for (const [size, viewport] of Object.entries(SIZES)) {
   await pick(host, 'invite.not_copied'); await show('after');
   // the person is told to select the link: all of it has to be in sight, with nothing over it, and the words too
   const inSight = (el) => el.evaluate((x) => {
-    const r = x.getBoundingClientRect(); if (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth) return false;
-    return [0.02, 0.25, 0.5, 0.75, 0.98].every((h) => [0.02, 0.5, 0.98].every((w) => x.contains(document.elementFromPoint(r.left + r.width * w, r.top + r.height * h))));
+    // line by line of its text: the rounded corners of a box are not part of it
+    const text = document.createRange(); text.selectNodeContents(x); const lines = [...text.getClientRects()];
+    return lines.length > 0 && lines.every((r) => r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth
+      && [0.1, 0.5, 0.9].every((h) => [0.01, 0.25, 0.5, 0.75, 0.99].every((w) => x.contains(document.elementFromPoint(r.left + r.width * w, r.top + r.height * h)))));
   });
   const seen = async (when) => {
     say(await inSight(app(host, 'after').getByText(REFUSED)), `${size}, invite.not_copied: in the proposal${when}, it says "${REFUSED}" in sight`);
