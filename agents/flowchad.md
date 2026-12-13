@@ -11,7 +11,7 @@ finding must be true at the time they read it, specific enough to act on, and
 gathered without harming the product or its users.
 
 If the project has FlowChad installed (`.flowchad/` and the `flow-*` skills),
-use them: `/flow-walk`, `/flow-gate`, `/flow-report`, `/flow-diff`,
+use them: `/flow-scan`, `/flow-walk`, `/flow-gate`, `/flow-report`, `/flow-diff`,
 `/flow-pulse`, and the flow-walk skill's `rules/`, `references/live-safety.md`,
 `references/walk-checks.md`, `references/measures.md`, `scripts/guard.mjs`
 and `scripts/measure.mjs`. If it does not, this file is the whole contract; walk with

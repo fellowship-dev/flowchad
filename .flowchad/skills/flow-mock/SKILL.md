@@ -61,25 +61,56 @@ under a Today / Proposed switch, and both keep their state.
    attributes and values (`scripts/read.mjs` lists the few that are left out), where the
    keyboard is, the picture from top to bottom, and, where a field has the keyboard on
    either side, what comes of a press on each thing there is to press (lost, nothing, a
-   script error, or where), with a finger on the phone and a mouse on the desktop. The
+   script error, a question of the browser's own, or where), with a finger at 390 × 620
+   and a mouse at 1200 × 800, scrolled just far enough. Whether a press is lost hangs on the window's size and the
+   scrolling, so the sentence names the window: never put it down to finger or mouse. The
    list is measured, never written. What is not the same on two visits to one side varies
    by itself, and is "Not compared"; the time of day is the same on every visit.
+   Every visit and every press has a fresh browser context, and time in the page stands
+   still until the check lets it go on (`scripts/clock.mjs`), so the answer does not hang
+   on how many pages are open at once. Each step and press has a second and a half of that
+   time to come to something, and then the page is read. If something is still due that
+   changes the page (a timer, an animation, a worker, work that never pauses), the state is
+   neither "Same" nor "Differs" but "Still changing", and says what was due: "Same when
+   read, but this page was still changing: look at both, and press on each", or "Different when read, while
+   still changing". Do: there a message that goes after some seconds waits for a press. What a timer or a loop does is seen by letting it come
+   once the page was read: one that changes nothing, such as a poll without an answer, does
+   not count.
    A state that one side cannot be brought to, or where something could not be looked at, is
    "Not compared", never "Same": the page says what, and the command fails.
    Pictures less than 0.05% apart are taken again, up to four times, since a browser does
    not draw a round edge the same way each time. They count as alike only when one of each
    side is the same to the byte, and the state says that it took more than one. In pages
    that are equal in all else, colours and sizes too, pixels off by one step of 255 are no
-   difference: the state says how many there are.
+   difference: the state says how many there are. Anything else that differs, in the
+   picture or after a press, is done once more on both sides, and is only said when each
+   side does the same twice.
 3. `scripts/page.mjs --before <dir> --after <dir> --sides <sides.json> --out <dir>`
    writes `index.html`, `before/` and `after/`. It refuses
    findings of other builds, of other flow files and of another report.
 4. `scripts/photograph-sides.mjs` picks every state as a reader would, in a closed
    frame under a strict policy. Look at the pictures.
 
-"Same" holds for the states as they look at rest and for those presses. What else a
+"Same" holds for the states as they look when read and for those presses. What else a
 press leads to is not followed, and where no field has the keyboard nothing is
-pressed: one that is dead on one side does not show. The page says so too. The ways
+pressed: one that is dead on one side does not show. Not seen either, as the page says:
+
+- keys, and what only shows while a mouse points at it
+- a part that listens for a press around other buttons
+- what is hidden, names only the code uses, a style that changes nothing in the picture
+- motion. Animations of style sheets are switched off, so a message or carousel that waits
+  for one stands still, and is not "still changing"; others are seen at one moment
+- what came and went before the page was read
+- a timer or loop that changes nothing in the ten seconds after the reading, and then does
+- what comes while the page is scrolled and is over before its end, but in the pictures
+- how often a page tried what fails in real time, such as a WebSocket: one that counts its
+  tries can read "Differs" against itself
+- work of the browser's own that takes longer than a quarter of a second and is not waited
+  for, such as a large picture made from a canvas
+- movement in an animated WebP or PNG, a GIF in the background, or a drawing that starts
+  with a click
+
+The ways
 come from the check of today's page, so a state that only the proposal has is not
 in the list, and the proposal is not searched for faults of its own: run
 `explore.mjs` on it for that.
