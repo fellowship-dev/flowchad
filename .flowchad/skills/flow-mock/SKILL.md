@@ -63,6 +63,9 @@ under a Today / Proposed switch, and both keep their state.
    a finger on the phone and a mouse on the desktop. The list is measured, never
    written. A state that one side cannot be brought to, or where something could not be
    looked at, is "Not compared", never "Same": the page says what, and the command fails.
+   Pictures less than 0.05% apart are taken again, up to four times, since a browser does
+   not draw a round edge the same way each time. They count as alike only when one of each
+   side is the same to the byte, and the state says that it took more than one.
 3. `scripts/page.mjs --before <dir> --after <dir> --sides <sides.json> --out <dir>`
    writes `index.html`, `before/` and `after/`. It refuses
    findings of other builds, of other flow files and of another report.
