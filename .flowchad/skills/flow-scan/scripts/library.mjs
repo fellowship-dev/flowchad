@@ -358,6 +358,7 @@ export function globalValue(m, name) {
     case 'Array': case 'Object': return sym(name, { t: true });
     case 'React': return { k: 'lib', spec: 'react' };
     case 'axios': return client('axios', 'axios');
+    case '__DEV__': return FALSE;
     default: return sym(name);
   }
 }
@@ -432,7 +433,11 @@ function statics(m, f, n) {
   return /Method$/.test(c.type) ? { k: 'fn', node: c, env: f.env, name: n, bound: f, props: new Map() } : c.value ? m.eval(c.value, m.env(f.env, { self: f })) : UNDEF;
 }
 
+// The app as people use it: built for them, and their own connection up. A failure told only in development, or only to
+// those who are offline, is not told.
+const LIVE = { 'navigator.onLine': true, 'process.env.NODE_ENV': 'production', 'import.meta.env.DEV': false, 'import.meta.env.PROD': true, 'import.meta.env.MODE': 'production' };
 function symMember(m, v, n, name, node) {
+  if (Object.hasOwn(LIVE, `${v.id}.${n}`)) return lit(LIVE[`${v.id}.${n}`]);
   if (v.id === 'window' || v.id === 'globalThis' || v.id === 'self') return m.heap.has(`${v.id}.${n}`) ? null : globalValue(m, n);
   if (n === 'isSubmitting' || n === 'isMutating') return m.submitting?.v ? TRUE : null;
   if (v.id === 'document' && n === 'getElementById') return native(n, ([x], at) => sym(`#${x?.k === 'lit' ? x.v : spot(at)}`));
@@ -510,6 +515,7 @@ function list(m, v, n, node) {
 
 // ---------- calls to what nobody here knows ----------
 
+const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {
   if (f.k === 'signal' || f.k === 'lit') return UNDEF;
   if (f.k === 'client') return clientCall(m, f, args, node);
@@ -538,6 +544,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   const path = args.slice(0, 2).find((x) => x && ((x.k === 'lit' && typeof x.v === 'string') || x.parts));
   const start = path && (path.k === 'lit' ? path.v : path.parts[0].k === 'lit' ? path.parts[0].v : '');
   if (start && /^(?:\/api\/|https?:\/\/)/.test(start) && !m.initial && !/^(?:startsWith|endsWith|includes|open\w*|\w*URL|\w*[lL]ink|match|navigate|push|replace|split|test|cn|replaceAll)$/.test(name)) return m.request({ node, what: id, url: start, path: pathOf(m, path), data: arr(args), write: !READS.test(name) && args.some((x) => x?.k === 'lit' && /^(?:POST|PUT|PATCH|DELETE)$/.test(x.v)) || /^(?:post|put|patch|delete)/i.test(name) });
+  if (OUTSIDE.test(id) && !m.inner && !m.writing) m.outside.add(spot(node));
   const ran = args.filter(isFn).map((a) => tryOnce(m, a, node));
   const bad = ran.find((p) => p?.s === 'fail' && p.f); const wait = ran.find((p) => p?.s === 'pending');
   if (QUIET.test(id)) return /^(?:localStorage|sessionStorage)/.test(id) && name === 'getItem' ? sym(`${id}(${args.map((x) => m.ser(x))})`) : out();

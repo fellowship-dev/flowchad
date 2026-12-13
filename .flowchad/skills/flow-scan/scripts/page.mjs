@@ -1,6 +1,6 @@
 // page.mjs — the scan as one page: nothing loaded from elsewhere, and every
 // word that came from the repository written as text.
-import { readLines } from './scan.mjs';
+import { doubtLines, readLines } from './scan.mjs';
 import { plain } from './source.mjs';
 
 export const esc = (s) => plain(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -33,11 +33,12 @@ const fault = (f, i) => `<li class="fault" id="f${i + 1}"><h3><span class="n">${
 <p class="soft">${esc(f.why)} Score ${f.score}. How sure: ${esc(f.sure)}. Rule ${f.rule}: ${esc(f.title.toLowerCase())}.${f.note ? ` ${esc(f.note[0].toUpperCase() + f.note.slice(1))}.` : ''}</p>
 ${f.screens.length ? `<p class="soft">Screens: ${f.screens.slice(0, 12).map(esc).join(', ')}${f.screens.length > 12 ? ` and ${f.screens.length - 12} more` : ''}</p>` : ''}</li>`;
 
-export function page(r) {
+export function page(r, doubts) {
   const n = r.findings.length;
   const faults = r.trouble ? `<p class="trouble">${esc(r.headline.text)}</p>` : `<h2>${esc(r.headline.text)}</h2>${n ? `<ol>${r.findings.map(fault).join('\n')}</ol>` : ''}`;
   const aside = !r.trouble && r.aside.length ? `<h2>Apart</h2><details><summary>${r.aside.length} ${r.aside.length === 1 ? 'part' : 'parts'} of a screen quietly missing when a request fails</summary><p class="soft">Often meant: a banner or a hint that is better left out. Worth one look.</p><ul>${r.aside.map((f) => `<li class="row">${esc(f.says)}<p class="where">${esc(f.file)}:${f.line}</p></li>`).join('')}</ul></details>` : '';
-  const unsure = r.unsure.length ? `<h2>Could not tell</h2><ul>${r.unsure.map((u) => `<li class="row"><details><summary>${esc(u.why)} (${u.count}${u.changes ? `, ${u.changes} of them to change or remove something` : ''})</summary><p class="where">${u.where.slice(0, 60).map(esc).join('<br>')}</p></details></li>`).join('')}</ul>` : '';
+  const [told, ...places] = doubtLines(r, doubts);
+  const unsure = told ? `<h2>Could not tell</h2><p class="soft">${esc(told)}</p><ul>${places.map((l) => `<li class="row">${esc(l)}</li>`).join('')}</ul>` : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">

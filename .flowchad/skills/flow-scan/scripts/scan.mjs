@@ -3,18 +3,18 @@
 // a request fails, is slow or comes back empty? A ranked list, from the code
 // alone: no model call, nothing to install, nothing of the repository is run.
 //
-//   node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>]
+//   node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]
 //
 // The questions, the ranking and the limits are in ../SKILL.md.
 //
-// Exit: 0 scanned, 1 not an app it understands, 2 bad input, 3 the scan itself broke, 4 scanned, and no fault
-// found, but not everything could be judged. Node built-ins and the parser in vendor/.
+// Exit: 0 scanned, with faults or with none, 1 not an app it understands, 2 bad input, 3 the scan itself broke,
+// 4 scanned in part: time ran out or a file could not be read. Node built-ins and the parser in vendor/.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { MapError, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { page } from './page.mjs';
-import { Scan } from './rules.mjs';
+import { Scan, worth } from './rules.mjs';
 import { at, plain, Repo } from './source.mjs';
 
 export const RULES = {
@@ -46,7 +46,7 @@ export function scan(root, minutes = MINUTES) {
   const ui = [...repo.deps].filter((d) => /^(?:react|preact|@preact\/signals(?:-react)?|@tanstack\/react-query|swr|next|react-router(?:-dom)?|@tanstack\/react-router)$/.test(d)).sort();
   const read = {
     files: repo.modules.size, left: [...repo.left].map(([why, list]) => ({ why, count: list.reduce((n, x) => n + x.count, 0), where: list.map((x) => x.file) })), unfollowed: repo.unfollowed, unread: repo.unread, other: { ...repo.other }, libraries: ui,
-    components: s.components, handlers: s.seen.handlers, screens: new Set(s.found.leaves.flatMap((r) => r.path)).size, asks: s.asks.all, followed: s.asks.led, links: s.linked,
+    components: s.components, handlers: s.seen.handlers, screens: new Set(s.found.leaves.flatMap((r) => r.path)).size, asks: s.asks.all, followed: s.asks.led, offScreen: s.asks.off, outside: s.outside, links: s.linked,
     stopped: s.went.over || repo.unreached ? { minutes, took: Math.round((Date.now() - start) / 6000) / 10, shown: s.went.looked, pressed: s.went.pressed, unreached: repo.unreached, cut: [...s.went.cut] } : null,
   };
   const all = [...s.findings.values()].map((f) => ({
@@ -54,28 +54,23 @@ export function scan(root, minutes = MINUTES) {
     screens: f.screens.slice().sort(), sure: f.sure, harm: f.harm, final: !!f.final, score: rank(f), note: f.note || f.also || (f.at.size > 1 ? `the same in this function at line${f.at.size > 2 ? 's' : ''} ${[...f.at].filter((n) => n !== f.line).sort((a, b) => a - b).join(', ')}` : null), asks: f.asks ? at(f.asks) : null, by: f.by || null,
     why: `${HARM[f.harm][0].toUpperCase()}${HARM[f.harm].slice(1)} (harm ${f.harm} of 5)${f.final ? `, times ${FINAL_TIMES} because ${f.kind === 'over' ? 'what was there is lost' : `“${f.act}” cannot be taken back`}` : ''}, ${f.screens.length === 1 ? 'on 1 screen' : f.screens.length ? `on ${f.screens.length} screens` : 'on no screen the scan could name, counted as 1'}.`,
   })).sort(worse);
-  // The doubts, those that may lose what a person did first: the places that change something, then the rest.
-  const unsure = [...s.unsure].map(([why, places]) => ({ why, count: places.size, changes: [...places.values()].filter((p) => p.writes).length, where: [...places.values()].sort((a, b) => b.writes - a.writes || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map((p) => p.at) })).sort((a, b) => b.changes - a.changes || b.count - a.count || (a.why < b.why ? -1 : 1));
-  const places = new Map(); for (const list of s.unsure.values()) for (const [id, p] of list) places.set(id, p.writes || places.get(id));
+  // The doubts, those most worth a look first: what was tried before what was not, what changes something before what only reads.
+  const first = (a, b) => worth(a.why) - worth(b.why) || b.writes - a.writes || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+  const doubts = [...s.unsure].flatMap(([why, places]) => [...places.values()].map((p) => ({ why, ...p }))).sort(first);
+  const unsure = [...new Set(doubts.map((d) => d.why))].map((why) => { const of = doubts.filter((d) => d.why === why); return { why, count: of.length, changes: of.filter((d) => d.writes).length, where: of.map((d) => d.at) }; });
   const findings = all.filter((f) => !apart(f)); const why = trouble(read, s);
-  return { repo: path.basename(path.resolve(root)), headline: headline(read, findings, places, why), read, trouble: why, findings, aside: all.filter(apart), unsure };
+  return { repo: path.basename(path.resolve(root)), headline: headline(read, findings, why), read, trouble: why, findings, aside: all.filter(apart), look: doubts.slice(0, 5).map((d) => ({ at: d.at, why: d.why })), unsure };
 }
 
-// The one place that says how the scan went, for the terminal, the page and the JSON. “No fault found” is said only
-// when nothing that could hold a request was left unread, untried or in doubt.
-function headline(read, findings, places, why) {
-  if (why) return { kind: 'trouble', text: `Not scanned. ${why}` };
-  const changes = [...places.values()].filter(Boolean).length; const shut = unopened(read); const gaps = [];
-  if (places.size) gaps.push(`could not judge ${many(places.size, 'place')}${changes ? ` (${changes} where something is changed or removed)` : ''}`);
-  if (shut) gaps.push(`did not read ${many(shut, 'file')}`);
-  if (read.stopped) gaps.push('ran out of time');
-  const left = gaps.length && `it ${gaps.join(', and ')}`;
-  if (findings.length) return { kind: 'faults', text: `${many(findings.length, 'fault')}, worst first.${left ? ` That is not everything: ${left}.` : ''}` };
-  if (left) return { kind: 'unsure', text: `In what it could judge, no fault was found. That is not everything: ${left}.` };
-  return { kind: 'clean', text: `No fault found by these eight rules, and every place that asks a server (${read.asks}) was tried. That is not a promise that there is none.` };
+// The one place that says how the scan went, for the terminal, the page and the JSON: what was looked for and what
+// was found, never that the app is fine.
+const broken = (read) => read.unread.filter((u) => !/\.json$/.test(u.file)).length;
+function headline(read, findings, why) {
+  if (why) return { kind: 'trouble', partial: false, text: `Not scanned. ${why}` };
+  const n = read.followed; const cut = [read.stopped && 'it ran out of time', broken(read) && `${many(broken(read), 'file')} could not be read`].filter(Boolean);
+  const found = findings.length ? `${many(findings.length, 'fault')} found, worst first.` : `None of the ${Object.keys(RULES).length} faults this looks for was found in ${n < read.asks ? `the ${n} it could follow of ${read.asks} places that ask a server` : `${many(n, 'place that asks', 'places that ask')} a server`}.`;
+  return { kind: findings.length ? 'faults' : 'none', partial: cut.length > 0, text: `${found}${cut.length ? ` Only a part was scanned: ${cut.join(', and ')}.` : ''} It reads source only and can miss some: walk the flow to be sure.` };
 }
-// Files that may hold a request, whatever a plain reading of them says.
-const unopened = (read) => read.unread.filter((u) => !u.apart && !/\.json$/.test(u.file)).length + read.unfollowed.length + screens(read).reduce((n, [, k]) => n + k, 0);
 const screens = (read) => Object.entries(read.other).filter(([k]) => k !== 'MDX');
 
 // Why an empty list would be a lie here, or null.
@@ -84,8 +79,8 @@ function trouble(read, s) {
   if (!read.files) return `No JavaScript or TypeScript was read${foreign ? `: this looks like ${foreign[0]} (${foreign[1]} files)` : ''}.`;
   if (foreign && foreign[1] > s.components) return `Most of its screens are ${foreign[0]} (${foreign[1]} files), which the scan does not read.`;
   if (!s.components && !s.seen.handlers) return 'No React or Preact component and no page script was found.';
-  if (read.unread.filter((u) => !u.apart && !/\.json$/.test(u.file)).length > read.files) return 'More files failed to parse than were read.';
-  if (!read.asks && !s.seen.requests.size) return 'No request to a server was found, so there is no failure to follow.' + (s.asks.theirs ? ` ${many(s.asks.theirs, 'place')} that ask one are in folders named as a server names them, and no screen led there.` : '');
+  if (broken(read) > read.files) return 'More files failed to parse than were read.';
+  if (!read.asks && !s.seen.requests.size) return 'No request to a server was found, so there is no failure to follow.' + (read.offScreen ? ` ${many(read.offScreen, 'place that asks', 'places that ask')} one ${read.offScreen === 1 ? 'is' : 'are'} in code for a server or in scripts, and no screen led there.` : '');
   if (!s.seen.requests.size && !s.seen.queries) return `${many(read.asks, 'place')} in it ${read.asks === 1 ? 'asks' : 'ask'} a server, and the scan could not reach any from a screen.`;
   return null;
 }
@@ -95,7 +90,8 @@ const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 export function readLines(r) {
   const { read: x } = r; const out = [];
   out.push(`Read ${many(x.files, 'file')}: ${many(x.components, 'component')}, ${many(x.handlers, 'handler')}, ${many(x.screens, 'screen')}${x.libraries.length ? ` (${x.libraries.join(', ')})` : ''}.`);
-  out.push(`Followed ${x.followed} of the ${many(x.asks, 'place')} that ask a server.${x.asks > 7 && x.followed * 2 < x.asks ? ' That is less than half: a short list here says little about this app.' : ''}`);
+  out.push(`Followed ${x.followed} of the ${many(x.asks, 'place that asks', 'places that ask')} a server.${x.offScreen ? ` Not counted: ${x.offScreen} in code for a server or in scripts, where no screen led.` : ''}${x.asks > 7 && x.followed * 2 < x.asks ? ' That is less than half: a short list here says little about this app.' : ''}`);
+  out.push(x.outside.length ? `Not followed: ${many(x.outside.length, 'call')} through packages or clients it does not know, as far as it can tell them apart (${some(x.outside.map((c) => `${c.call} at ${c.at}`), 5)}).` : 'Calls through packages or clients it does not know are not followed; it recognised none here.');
   if (x.stopped) out.push(`Stopped after ${many(x.stopped.minutes, 'minute')}, the time it was given (--minutes)${x.stopped.took > x.stopped.minutes * 1.05 && x.stopped.minutes >= 1 ? `, and ${x.stopped.took} in all` : ''}. ${x.stopped.unreached ? `${many(x.stopped.unreached, 'file or folder', 'files or folders')} not opened. ` : ''}Of ${many(x.components, 'component')}, the most used first, it saw what ${x.stopped.shown} show and what happens when a person uses ${x.stopped.pressed}. The rest is not judged.${x.stopped.cut.length ? ` Given up on the way: ${x.stopped.cut.join(', ')}.` : ''}`);
   if (x.left.length) out.push(`Left out ${many(x.left.reduce((n, l) => n + l.count, 0), 'file')}: ${x.left.map((l) => `${l.count} ${l.why} (${some(l.where)})`).join('; ')}.`);
   if (x.unfollowed.length) out.push(`Not followed: ${many(x.unfollowed.length, 'link')} to a file or folder elsewhere (${some(x.unfollowed, 5)}).`);
@@ -104,9 +100,16 @@ export function readLines(r) {
   return out;
 }
 
+// The doubts: how many and the five most worth a look, or all of them by reason.
+export function doubtLines(r, all) {
+  if (!r.unsure.length) return []; const sum = (k) => r.unsure.reduce((n, u) => n + u[k], 0); const n = sum('count');
+  return [`Could not tell: ${many(n, 'place')}${sum('changes') ? `, ${sum('changes')} of them where something is changed or removed` : ''}.${all || n <= r.look.length ? '' : ` The ${r.look.length} most worth a look (--doubts and --json give all):`}`,
+    ...(all ? r.unsure.map((u) => `${u.why} (${u.count}): ${u.where.join(', ')}`) : r.look.map((d) => `${d.at}: ${d.why}`))];
+}
+
 // Every line may hold words of the repository, so every line is made plain here, at the last moment.
 const print = (lines) => lines.map(plain).join('\n');
-function report(r, top) {
+function report(r, top, doubts) {
   const out = [r.repo, '', ...readLines(r), '', r.headline.text];
   if (r.trouble) return print(out);
   out.push('');
@@ -117,21 +120,21 @@ function report(r, top) {
   });
   if (r.findings.length > top) out.push(`${many(r.findings.length - top, 'more fault')}: use --top, --json or --html.`, '');
   if (r.aside.length) out.push(`Apart: ${many(r.aside.length, 'part')} of a screen quietly missing when a request fails. Often meant; listed in --json and --html.`);
-  for (const u of r.unsure) out.push(`Could not tell: ${u.why} (${u.count}${u.changes ? `, ${u.changes} of them to change or remove something` : ''}): ${some([...new Set(u.where)])}.`);
+  doubtLines(r, doubts).forEach((l, i) => out.push(i ? `   ${l}` : l));
   return print(out);
 }
 
 function main(argv) {
-  const o = { repo: null, json: false, html: null, top: 15, minutes: MINUTES };
+  const o = { repo: null, json: false, html: null, top: 15, minutes: MINUTES, doubts: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]; const next = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw new MapError(`${a} needs a value`); return v; };
-    if (a === '--json') o.json = true; else if (a === '--html') o.html = next(); else if (a === '--top') { o.top = Number(next()); if (!Number.isInteger(o.top) || o.top < 1) throw new MapError('--top needs a whole number'); } else if (a === '--minutes') { o.minutes = Number(next()); if (!(o.minutes > 0)) throw new MapError('--minutes needs a number above 0'); } else if (a.startsWith('--')) throw new MapError(`unknown option ${a}`); else if (o.repo === null) o.repo = a; else throw new MapError('one repository at a time');
+    if (a === '--json' || a === '--doubts') o[a.slice(2)] = true; else if (a === '--html') o.html = next(); else if (a === '--top') { o.top = Number(next()); if (!Number.isInteger(o.top) || o.top < 1) throw new MapError('--top needs a whole number'); } else if (a === '--minutes') { o.minutes = Number(next()); if (!(o.minutes > 0)) throw new MapError('--minutes needs a number above 0'); } else if (a.startsWith('--')) throw new MapError(`unknown option ${a}`); else if (o.repo === null) o.repo = a; else throw new MapError('one repository at a time');
   }
-  if (!o.repo) throw new MapError('usage: node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>]');
+  if (!o.repo) throw new MapError('usage: node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]');
   const r = scan(o.repo, o.minutes);
-  if (o.html) fs.writeFileSync(o.html, page(r));
-  process.stdout.write(`${o.json ? JSON.stringify(r, null, 2).replace(/[\u007f-\uffff]/g, (c) => (plain(c) === c ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)) : report(r, o.top)}\n`);
-  process.exitCode = { trouble: 1, unsure: 4 }[r.headline.kind] || 0;
+  if (o.html) fs.writeFileSync(o.html, page(r, o.doubts));
+  process.stdout.write(`${o.json ? JSON.stringify(r, null, 2).replace(/[\u007f-\uffff]/g, (c) => (plain(c) === c ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)) : report(r, o.top, o.doubts)}\n`);
+  process.exitCode = r.trouble ? 1 : r.headline.partial ? 4 : 0;
 }
 
 if (isCommand(import.meta.url)) {

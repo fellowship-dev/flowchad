@@ -220,7 +220,7 @@ function fits(link, route) {
   return a.length === b.length;
 }
 export function deadLinks(repo, found, late = () => false) {
-  const out = []; let checked = 0; const unsure = []; // [why, node]
+  const out = []; let checked = 0;
   const paths = found.routes.filter((r) => !r.page).map((r) => r.path);
   const shape = (n) => (n?.type === 'StringLiteral' ? n.value : n?.type === 'TemplateLiteral' ? n.quasis.map((q, i) => q.value.cooked + (i < n.expressions.length ? '\0' : '')).join('') : n?.type === 'JSXExpressionContainer' ? shape(n.expression) : null);
   const links = []; const linkNodes = new Set();
@@ -233,7 +233,7 @@ export function deadLinks(repo, found, late = () => false) {
     if (!p.startsWith('/') || p.startsWith('//') || p === '/' || p.startsWith('/\0')) return true;
     links.push({ p, node: n, how }); return true;
   });
-  if (paths.length < 3) return { out, checked, unsure: links.map((l) => ['a link that was not checked, because fewer than three pages were found to check it against', l.node]) };
+  if (paths.length < 3) return { out, checked }; // too few pages to say that one is missing
   const said = new Set(); // every other text that names an address: a server's routes, a rewrite
   for (const mod of repo.modules.values()) visit(mod.ast.program, (n) => { if (linkNodes.has(n)) return true; const s = n.type === 'StringLiteral' ? n.value : n.type === 'TemplateElement' ? n.value.cooked : n.type === 'RegExpLiteral' ? n.pattern.replace(/\\\//g, '/').replace(/^\^/, '') : null; if (s && s.includes('/')) for (const x of s.split(/[\s|()]+/)) if (x.startsWith('/')) said.add(tidy(x.replace(/[?#$].*$/, ''))); return true; });
   const onDisk = (p) => [...repo.modules.values()].length && ['public', 'static', 'web/public', 'docs'].some((d) => [p, `${p}.html`, `${p}/index.html`, `${p}.md`, `${p}.mdx`].some((x) => fs.existsSync(path.join(repo.root, d, x))));
@@ -242,8 +242,8 @@ export function deadLinks(repo, found, late = () => false) {
     if (paths.some((r) => fits(l.p, r))) continue;
     const first = `/${split(l.p.replace(/\0.*$/, ''))[0] || ''}`;
     if (said.has(tidy(l.p.replace(/\0.*$/, ''))) || onDisk(l.p.replace(/\0.*$/, ''))) continue;
-    if (/\.\w{2,5}$/.test(l.p) || /^\/(?:api|auth|docs|blog|cdn|static|assets|_next|rss|feed|sitemap)\b/.test(l.p) || (l.how === 'a' && !paths.some((r) => `/${split(r)[0] || ''}` === first))) { unsure.push(['a link to an address that is none of the pages found, and that something else may answer', l.node]); continue; }
+    if (/\.\w{2,5}$/.test(l.p) || /^\/(?:api|auth|docs|blog|cdn|static|assets|_next|rss|feed|sitemap)\b/.test(l.p) || (l.how === 'a' && !paths.some((r) => `/${split(r)[0] || ''}` === first))) continue; // something else may answer
     out.push({ path: l.p.replace(/\0/g, '…'), node: l.node, at: at(l.node) });
   }
-  return { out, checked, unsure };
+  return { out, checked };
 }

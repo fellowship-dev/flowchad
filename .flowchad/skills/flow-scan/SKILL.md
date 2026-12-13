@@ -16,27 +16,27 @@ One command on a repository with no setup: what would leave a person stuck, misl
 ```
 
 ```bash
-node .flowchad/skills/flow-scan/scripts/scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>]
+node .flowchad/skills/flow-scan/scripts/scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]
 ```
 
 Node 18 or later. It stops after 10 minutes unless `--minutes` says otherwise, and then says how many components it got to; the most used come first. Nothing is installed, nothing of the repository is run, nothing leaves the machine.
 | Exit | Headline |
 |------|----------|
-| 0 | Scanned. Faults are listed, or "No fault found": nothing that could hold a request was left unread, untried or in doubt |
-| 4 | Scanned, and no fault in what it could judge, but that was not everything. The headline says how many places it could not judge and how many files it did not read. Not a pass |
+| 0 | Scanned. The faults found, or how many places were looked at and that none of the eight faults was found there |
+| 4 | The same, but only a part was scanned: time ran out, or a file could not be read |
 | 1 | Not an app it understands; it says why |
 | 2 | Bad input |
 | 3 | The scan itself broke and judged nothing |
 
-The terminal, the page and the JSON (`headline`) say the same sentence. A real app of any size mostly ends in 0 with faults or in 4.
+The terminal, the page and the JSON (`headline`) say the same sentence. **No finding is not a pass.** The scan reads source only and misses some silent failures: walk the flow to be sure. Never report "no faults".
 
 ## How it knows
 
-It does not search for patterns. It parses the code and works through every component, effect and handler with unknown values, then asks one thing at a time: this request fails; the server answers with an error; it never answers; it answers with nothing. It compares what is drawn and what is said in each case. A wrapper hook, a shared error component or one `onError` for the whole app is followed like any other code, so a failure told three files away counts as told. Telling only of some failures does not count. The failure it asks about is a lost connection or a server that breaks (500), so a check for 401 is worked out and is silent here. A condition it cannot work out (`isAuthError(error)` from a package, a word in the message) is a doubt at the place that asks, neither told nor silent.
+It does not search for patterns. It parses the code and works through every component, effect and handler with unknown values, then asks one thing at a time: this request fails; the server answers with an error; it never answers; it answers with nothing. It compares what is drawn and what is said in each case. A wrapper hook, a shared error component or one `onError` for the whole app is followed like any other code, so a failure told three files away counts as told. Telling only of some failures does not count. The failure it asks about is a lost connection or a server that breaks (500), so a check for 401 is worked out and is silent here; so is a message only for people who are offline, or only in development. Comparing a status, or asking what kind of error it is, it understands; whatever else is done with the failure (`isAuthError(error)`, `SIGNED_OUT.has(error.status)`, `parseInt`, a word in the message) is a doubt at the place that asks, neither told nor silent.
 
 | Rule | What a person meets |
 |------|---------------------|
-| 1 | A request fails and nothing on the screen says so, or a whole list is gone as if it were empty |
+| 1 | A request fails and nothing on the screen says so, or a whole list is gone as if it were empty. Also a PUT, PATCH or DELETE the screen sends without a button (autosave), and an error kept in state that nothing reads |
 | 2 | "Nothing here yet", "Not connected", "0" shown while loading or after a failure, as if it were the truth |
 | 3 | A button switched off or a spinner left on for good, because the request threw |
 | 4 | A form or button that makes something, live while the first press is under way |
@@ -62,23 +62,25 @@ It does not search for patterns. It parses the code and works through every comp
 
 ## Process
 
-1. Run it. If it exits 1, tell the user what it could not read, and stop: an app it does not understand has not passed. If it exits 4, say so in those words, and open the first places it could not judge.
+1. Run it. If it exits 1, tell the user what it could not read, and stop: an app it does not understand has not passed. If it finds nothing, say what it looked at in the headline's own words, name what it did not follow, and open the five doubts it shows.
 2. Open the source of each finding you are about to report, at least the first ten. On five apps, 7 of the 34 findings in their top tens were wrong: first measured when the scan had never seen them, and the same after later fixes, when it had. So say which you confirmed.
-3. Report: what was read and what was not, then the confirmed faults worst first, each with what a person would see, `file:line` and the smallest fix. Put "could not tell" last, with its counts.
+3. Report: what was read and what was not, then the confirmed faults worst first, each with what a person would see, `file:line` and the smallest fix. Put what was not followed and "could not tell" last, with their counts.
 4. Offer the next step: fix the first one, or `/flow-add` a flow for the screen with the worst fault so `/flow-walk` can prove it in a browser.
 
 ## What it says when it is not sure
 
-- **Could not tell**: every place listed as `file:line` with the reason, those that change or remove something first (a component too large, a failure handed to a package, a form from a package that may stop a second press itself, an answer the screen takes for granted, a request no screen led to or that it has no way to make fail, such as an `XMLHttpRequest`, a failure told only on a condition it cannot work out, a call into a file it did not find, work given to a function the parent handed down, a central place for failures the scan did not find, a link it could not check).
-  So are the requests it sets aside: those that by their whole name only measure or keep alive (`track`, `trackEvent`, `/api/ping`; not `addTrack`), unless they change or remove a thing, and those sent on the way out.
-  Weak evidence belongs here, not in the ranked list. Never reported as a fault, never as a pass.
-- **Left out**: whatever is not opened is counted by reason and named. Tests, stories, type declarations, configuration, generated and minified code, files over 1.5 MB, code nested more than 1,000 deep, folders that start with a dot; `dist`, `build`, `out`, `target`, `coverage`, `vendor` and `vendors` only at the top of a project or under `public`, `static` or `assets`, because elsewhere they are part of the app. Tests, declarations, configuration, built folders, other people's code and dot folders are not the app, so they do not change the headline. Every other file it does not work through (generated, too large, MDX, Vue) is still read as plain text, and each place in it that asks a server is a doubt. Links to files elsewhere are not followed, and are named. Only `node_modules` and `.git` go without a word.
+- **Could not tell**: a place where the scan met something it could not work out: a failure told only on a condition it does not understand, a failure handed to a package or to a function the parent handed down, a write no part of the app ever tells of, a form from a package that may stop a second press itself, a component too large, a request it did not follow from a screen to its failure. The report shows how many, and the five most worth a look: what was tried and could not be settled before what was never tried, what changes something before what only reads. `--doubts` lists all of them, by reason; so does `--json` (`look`, `unsure`). Most are nothing. Never report one as a fault.
+- **Counted only**: requests in code for a server and in scripts (folders named `server`, `scripts`, `app/api` and the like, and packages without React or Preact beside one that has it), where no screen led.
+- **Left out**: files not opened are counted by reason and named: tests, stories, type declarations, configuration, generated and minified code, files over 1.5 MB, code nested more than 1,000 deep, folders that start with a dot; `dist`, `build`, `out`, `target`, `coverage`, `vendor` and `vendors` only at the top of a project or under `public`, `static` or `assets`, because elsewhere they are part of the app. Links to files elsewhere are not followed, and are named. Only `node_modules` and `.git` go without a word.
 - **Apart**: small parts quietly missing when a request fails, a copy button that stays quiet, and failures the code says are meant. A part missing beside something that cannot be undone is ranked, not apart. Often right; listed in `--json` and `--html`, not ranked.
 
 ## What it does not see
 
 - React and Preact only (TanStack Query, SWR, Apollo, axios, Zustand, Jotai, signals, plain `fetch`), and scripts in HTML pages. Vue, Svelte, Angular, and screens drawn by a server are counted, not read.
-- Requests through a package it does not know (an SDK's `api.user.remove(id)`, gRPC, GraphQL codegen) are missed unless they go through a query or mutation hook or name an address. They go without a word and do not change the headline: "No fault found" speaks of the requests the scan knows as requests.
+- Requests through a package or client it does not know (an SDK's `api.user.remove(id)`, gRPC, GraphQL codegen, a client that was generated) are not followed, unless they go through a query or mutation hook or name an address. The report counts the ones it can tell apart, by name (`create…`, `remove…`, `fetch…`) and by being waited for, and names five.
+- A POST a screen sends by itself is not judged: too many only ask. Nor is a write that waits behind a condition on state (`if (!dirty) return`).
+- An error kept in state counts as told unless the source shows plainly that nothing reads it: the name is never used, or every caller of the hook drops it.
+- A link is checked only in an app with three pages or more, and not when something else may answer it (`/docs`, `/api`, a file).
 - A request in a shared function counts as tried once one screen led there; a second button that uses it and that the scan could not press is not named.
 - A request handed as a value to a home-made hook (`useApi(fn)`) is followed only as far as that hook can be read.
 - A very large app takes minutes: the scan works through every screen several times, on purpose. One clock holds for every step; what it gave up is named. Stopped by it, two runs may reach different screens; a finished run always gives the same list.

@@ -2,7 +2,7 @@
 // fault. One request at a time is left unanswered, refused or answered with
 // nothing; the rest of the app is taken to work.
 import { at, spot, visit } from './source.mjs';
-import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, called, isLit, obj, sym, treeText } from './machine.mjs';
+import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bound, called, isLit, obj, sym, treeText } from './machine.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
 const FUEL = 400_000;
@@ -25,6 +25,14 @@ const GRANTED = 'an answer the screen takes for granted, so something has to loa
 const HINGES = 'a failure the screen tells of only on a condition, and the scan could not work out when that holds';
 const HANDED = 'a failure handed to code the scan cannot read';
 const LOST = 'a request the scan met once and could not reach again to make it fail';
+const UNTOLD = 'a failed write this app shows nowhere: either it tells of none, or it does so in one place the scan did not find';
+const CENTRAL = "the app's own query client was not found, and it may report every failure";
+const UNLED = 'a request the scan did not follow from a screen to its failure';
+// How much a look at a doubt is worth: first what was tried and could not be settled, last what was never tried.
+export const worth = (why) => (why === UNLED ? 9 : [UNTOLD, HINGES, HANDED, LOST, CENTRAL].indexOf(why) + 1 || 8);
+// What a call into code that is not here has to be named, to be taken for one that asks a server; it also has to be
+// waited for, or to change something on a client (`api.user.remove(id)`).
+const REMOTE = /^(?:create|add|update|edit|delete|remove|destroy|save|upsert|insert|patch|put|post|send|submit|mutate|query|fetch|list|load|find|search|get|upload|invite|revoke|cancel|publish|archive|invoke|sign(?:In|Out|Up)|login|logout)(?:[A-Z]\w*)?$/;
 
 const GAP = '⋯'; // a value nobody can know, told apart from the dots an app writes itself
 const words = (tree, may = false, out = []) => { // what can be read, one line for each element
@@ -73,6 +81,7 @@ export class Scan {
   constructor(repo, { start = Date.now(), end = Infinity } = {}) {
     this.end = end; this.half = start + (end - start) / 2; this.went = { looked: 0, pressed: 0, over: false, cut: new Set() };
     this.tried = new Set(); // every place whose request was made to fail, or is named as a doubt
+    this.outside = []; // calls that seem to ask a server through code that is not here
     this.repo = repo; this.m = new Machine(repo); this.findings = new Map(); this.unsure = new Map(); this.seen = { requests: new Set(), handlers: 0, queries: 0, told: 0, toldWrites: 0 };
     this.left = []; this.hands = []; // what failed reads leave behind, and the handlers that read it
   }
@@ -85,8 +94,6 @@ export class Scan {
     places.set(id, { at: node ? at(node) : '?', writes: writes || !!places.get(id)?.writes });
   }
   unsureOf(why, q) { this.doubt(why, where(q), q.write); }
-  // A call into a file of this app that was not found: it may ask a server.
-  missing(log) { for (const e of log) if (e.type === 'unknown' && /^(?:\.\.?|[@~])\//.test(e.name)) this.doubt('a call into a file of this app that the scan did not find or did not read', e.node); }
   mark(q) { for (const n of [...q.stack, q.node]) if (n?.mod) this.tried.add(spot(n)); }
 
   run() {
@@ -111,15 +118,16 @@ export class Scan {
     for (const f of this.findings.values()) if (f.after) f.says += f.acts.size > 1 ? ` It runs after ${f.acts.size} different actions, ${f.after} among them.` : ` It runs after ${f.after}.`;
     return this;
   }
-  // Places in the code that ask a server, and how many of them a screen or a handler led to.
+  // Places in the code that ask a server, and how many of them a screen or a handler led to. Those of a server or a
+  // script are only counted, unless a screen led there.
   sites() {
-    const server = /(?:^|\/)(?:server|api|functions|workers?|scripts|bin|cli|migrations|e2e)\//i; this.asks = { all: 0, led: 0, theirs: 0 };
-    for (const mod of this.repo.modules.values()) visit(mod.ast.program, (n) => {
-      const ask = asking(n); if (!ask) return true; const id = spot(n); const tried = this.tried.has(id); const past = this.m.ran.has(id); const theirs = server.test(mod.file);
-      if (theirs) this.asks.theirs++; if (!theirs || tried || past) this.asks.all++; if (tried) { this.asks.led++; return true; }
-      this.doubt(past ? 'a request the scan came past and had no way to make fail' : theirs ? 'a request in a folder named as a server names them (api, server, functions, scripts…), which no screen led to' : 'a request no screen or handler led the scan to', n, ask.writes); return true;
-    });
-    for (const x of this.repo.asking) this.doubt('a request in a file the scan did not open or could not parse', x);
+    this.asks = { all: 0, led: 0, off: 0 };
+    for (const mod of this.repo.modules.values()) { const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
+      const ask = asking(n); const id = spot(n);
+      if (!ask) { if (/CallExpression$/.test(n.type) && this.m.outside.has(id) && !off && !this.tried.has(id) && REMOTE.test(called(n).split('.').pop()) && (up.type === 'AwaitExpression' || /^(?:then|catch|finally)$/.test(up.property?.name) || /\..*\.(?:delete|remove|update|save|upsert|insert|mutate|submit|invite|revoke|publish|archive)(?:[A-Z]\w*)?$/.test(called(n)))) this.outside.push({ call: called(n), at: at(n) }); return true; }
+      if (this.tried.has(id)) { this.asks.all++; this.asks.led++; } else if (off) this.asks.off++; else { this.asks.all++; this.doubt(UNLED, n, ask.writes); }
+      return true;
+    }); }
     for (const n of this.m.dropped) this.doubt('a part of a file too large to work through', n);
   }
 
@@ -209,7 +217,7 @@ export class Scan {
   // What a query's own function asks for.
   inside(t) {
     const fn = t.options.k === 'obj' ? t.options.props.get('queryFn')?.v : undefined;
-    const call = (mode) => this.ask((m) => m.later(false, () => m.callValue(fn, [sym('query', { t: true })], fn.node, null)), { mode });
+    const call = (mode) => { this.m.inner = true; try { return this.ask((m) => m.later(false, () => m.callValue(fn, [sym('query', { t: true })], fn.node, null)), { mode }); } finally { this.m.inner = false; } };
     return { call, asked: fn?.k === 'fn' ? call(null).log.filter((e) => e.type === 'request') : [] };
   }
   // A query whose own function turns a failure into an answer.
@@ -329,8 +337,8 @@ export class Scan {
   oneCause() {
     const quiet = [...this.findings].filter(([, f]) => f.kind === 'quiet' && f.rule === 1 && f.harm >= 4); const has = (n) => this.m.clients.some((c) => c.props.get(n)?.v?.k === 'obj'); const made = (re) => [...this.repo.modules.values()].some((x) => re.test(x.text));
     const central = this.repo.deps.has('@tanstack/react-query') && (!this.m.clients.length || (!has('queryCache') && made(/new QueryCache\(/)) || (!has('mutationCache') && made(/new MutationCache\(/)));
-    if (quiet.length > 3 && !this.seen.toldWrites) for (const [k, f] of quiet) { this.findings.delete(k); this.doubt('a failed write this app shows nowhere: either it tells of none, or it does so in one place the scan did not find', f.node, true); }
-    if (central) for (const [k, f] of this.findings) if (/^(?:none|other|gone|blank|beside|quiet)$/.test(f.kind) && f.library) { this.findings.delete(k); this.doubt("the app's own query client was not found, and it may report every failure", f.node, f.kind === 'quiet'); }
+    if (quiet.length > 3 && !this.seen.toldWrites) for (const [k, f] of quiet) { this.findings.delete(k); this.doubt(UNTOLD, f.node, true); }
+    if (central) for (const [k, f] of this.findings) if (/^(?:none|other|gone|blank|beside|quiet)$/.test(f.kind) && f.library) { this.findings.delete(k); this.doubt(CENTRAL, f.node, f.kind === 'quiet'); }
   }
 
   addQuery({ key, t, verdict: v, swallowed, r, act = null }, screens) {
@@ -361,7 +369,7 @@ export class Scan {
         const after = then ? r.draw(m) : []; m.log.length = n;
         return { after, out };
       }, { mode, initial: true });
-      const first = start(null); this.missing(first.log); const asked = unique(first.log.filter((x) => x.type === 'request'));
+      const first = start(null); const asked = unique(first.log.filter((x) => x.type === 'request'));
       for (const q of asked) {
         if (this.late()) return; this.seen.requests.add(spot(where(q))); this.mark(q);
         const runs = {}; let big = false;
@@ -372,6 +380,10 @@ export class Scan {
         if (heard.told) { this.seen.told++; continue; }
         if (heard.part || heard.unsure) { this.unsureOf(heard.part ? HINGES : HANDED, q); continue; }
         const s = Object.fromEntries(Object.entries(runs).map(([n, g]) => [n, { tree: g.value.after, text: treeText(g.value.after) }]));
+        if (/^(?:PUT|PATCH|DELETE)$/.test(q.verb)) { // it changes a thing (a POST may only ask): silent when the screen is as it is after it went well, or as it was before
+          if (!q.aside && (s.error.text === s.full.text || s.error.text === treeText(this.ask((m) => r.draw(m), { initial: true }).value || []))) this.addPress({ node: e.node, fn: e.fn, attr: 'effect' }, r, q, 'fail', runs.error, runs.full, null, heard);
+          continue;
+        }
         const over = this.fills(r, { id: `answer@${spot(q.node)}*`, path: q.path, names: q.stack.map((n) => called(n)), run: (how, m) => { m.mode = { key: q.key, how, mark: true }; } });
         if (over) { this.addFill(over, thing({ node: where(q), options: UNDEF, url: q.url, what: q.what }, this.m), r, { node: where(q), asks: where(q), key: spot(where(q)) }); continue; }
         const v = judge(s, spot(q.node));
@@ -405,23 +417,23 @@ export class Scan {
     const call = (mode, more, listen) => this.ask((m) => { if (listen) m.reads = new Set(); let out; try { out = m.callValue(h.fn, [event], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; out = { threw: e, paused: e instanceof Paused }; } return { out, more: more?.(m) }; }, { mode, assume: h.assume, contexts: h.contexts });
     const good = call(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads });
     if (good.tooMuch) { this.doubt('a handler too large to work through', h.node); return good.handlers; }
-    const asked = unique(good.log.filter((x) => x.type === 'request')); for (const e of good.log) if (e.type === 'mutate') this.tried.add(spot(e.slot.node)); this.missing(good.log);
+    const asked = unique(good.log.filter((x) => x.type === 'request')); for (const e of good.log) if (e.type === 'mutate') this.tried.add(spot(e.slot.node));
     for (const [i, q] of asked.entries()) {
       if (i > 13 && !q.write && this.tried.has(spot(where(q)))) continue; // a long chain of reads that other presses share: each is tried once at least
       if (this.late()) break; this.seen.requests.add(spot(where(q))); this.mark(q);
       if (q.aside) { this.unsureOf('a request sent on the way out (keepalive) or put in the query cache by hand, so its failure was not judged', q); continue; }
       if (measures(q)) { this.unsureOf('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', q); continue; }
-      for (const how of q.http ? ['fail', 'http'] : ['fail']) {
+      let noticed = false; for (const how of q.http ? ['fail', 'http'] : ['fail']) {
         const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
         const bad = call(mode, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
         if (bad.tooMuch) { this.doubt('a handler too large to work through', h.node); break; }
         if (this.lost(bad, q)) continue;
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.doubt('a handler too large to work through', h.node); break; }
         const heard = this.heard(bad, fine, r, h, q);
-        if (heard.told) { this.seen.told++; if (q.write) this.seen.toldWrites++; continue; }
+        if (heard.told) { noticed = true; this.seen.told++; if (q.write) this.seen.toldWrites++; continue; }
         const stuck = this.stays(mode.during, bad, fine, r, h, q);
         if (heard.part || (heard.unsure && !stuck)) { this.unsureOf(heard.part ? HINGES : HANDED, q); continue; }
-        this.addPress(h, r, q, how, bad, fine, stuck, heard);
+        this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed });
         break;
       }
       if (r && q === asked.find((x) => x.write)) this.twice(h, r, q);
@@ -434,7 +446,7 @@ export class Scan {
     const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map();
     const id = (e) => `${e.type} ${e.node ? spot(e.node) : ''}`;
     for (const e of good.log) { if (e.may) sometimes.add(id(e)); else ok.add(id(e)); if (e.slot && e.val) { if (!states.has(e.slot)) states.set(e.slot, new Set()); for (const v of leaves(e.val)) if (!e.may || v.k === 'lit') states.get(e.slot).add(m.ser(v)); } if (e.type === 'dom' && !e.may) ok.add(`${e.key} ${m.ser(e.val)}`); }
-    const fresh = (e) => !ok.has(id(e)) && !(e.may && sometimes.has(id(e)));
+    const fresh = (e) => !ok.has(id(e)) && !(e.may && !e.when.length && sometimes.has(id(e)));
     let unsure = false; const out = { told: false, part: false, unsure: false, done: null, reverts: false }; const tells = [];
     const before = new Map();
     let asked = !q; for (const e of bad.log) {
@@ -446,8 +458,9 @@ export class Scan {
         case 'tell': case 'go': if (fresh(e)) tells.push(e.when); break;
         case 'boundary': tells.push(e.when); break;
         case 'state': {
+          if (this.unread(e.slot)) { out.kept = e.slot.name; break; }
           const other = states.get(e.slot) || new Set(); const init = m.ser(e.slot.init ?? UNDEF); const was = h?.assume?.get(`=${e.slot.key}`);
-          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s)) { out.bad = true; continue; } if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ if (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
+          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s)) { out.bad = true; continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ if (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
           break;
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
@@ -470,6 +483,26 @@ export class Scan {
     if (h && h.attr === 'action') unsure = true;
     out.unsure = unsure; out.rejects = !!rejects;
     return out;
+  }
+
+  // State nothing reads, when the source shows it plainly: its name is never used again, or it only leaves a hook and
+  // every caller of that hook drops it.
+  unread(slot) {
+    if (slot.unread !== undefined || !slot.node?.mod) return !!slot.unread;
+    const program = slot.node.mod.ast.program; const home = around(program, slot.node); slot.unread = false; let from = null; if (!home) return false;
+    visit(home, (n, up) => { if (n === slot.node && up.type === 'VariableDeclarator' && up.id.type === 'ArrayPattern') from = up.id; return !from; }); if (!from) return false;
+    const name = from.elements[0]?.name; const uses = name ? reads(home, name, from) : []; if (!uses.length) return (slot.unread = true);
+    const given = new Map(); const give = (o) => { if (o?.type === 'ObjectExpression') for (const p of o.properties) if (p.value?.name === name && !p.computed) given.set(p.value, p.key.name); };
+    visit(home, (n) => { if (n !== home && /Function|Method/.test(n.type)) return false; if (n.type === 'ReturnStatement') give(n.argument); return true; }); give(home.body);
+    let hook = home.id?.name; visit(program, (n) => { if (n.type === 'VariableDeclarator' && n.init === home) hook = n.id.name; return true; });
+    if (!/^use[A-Z]/.test(hook || '') || !uses.every((n) => given.has(n))) return false;
+    const names = new Set(given.values()); let calls = 0; let plain = true;
+    for (const mod of this.repo.modules.values()) if (mod.text.includes(hook)) visit(mod.ast.program, (n, up) => {
+      if (n.type === 'ImportSpecifier' && n.imported.name === hook && n.local.name !== hook) plain = false; // it goes by another name there
+      if (n.type !== 'Identifier' || n.name !== hook || /^(?:Import|Export)|^Function|^VariableDeclarator$/.test(up.type)) return plain;
+      calls++; plain &&= up.type === 'CallExpression' && up.callee === n && drops(mod.ast.program, up, names); return plain;
+    });
+    return (slot.unread = plain && calls > 0);
   }
 
   // Something set for the wait that the failure leaves set.
@@ -524,7 +557,7 @@ export class Scan {
     const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const what = press(h);
     const server = how === 'http' ? 'the server answers with an error' : /clipboard/.test(q.what) ? 'the browser refuses' : 'the request fails';
     const label = labelOf(h); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL_CALL.test(split(inner || h.fn.name || '')));
-    const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation' };
+    const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
     const reads = !q.write; const clip = /clipboard/.test(q.what); const home = homeOf(base.node) || (h.fn.node?.mod ? h.fn.node : base.node);
     if (heard.bad) { this.add({ ...base, rule: 1, kind: 'body', harm: 3, says: `${what}: when ${server}, the error is kept as if it were the answer.`, node: here, sure: 'medium', key: `body ${spot(here)}` }); return; }
     if (stuck) { this.add({ ...base, rule: 3, kind: 'stuck', harm: 5, says: `${what}: if ${server}, the ${stuck.how === 'dead' ? 'button stays switched off' : 'screen stays busy'}${stuck.says ? ` at “${stuck.says}”` : ''} until the page is reloaded${heard.told ? '' : ', and nothing says why'}.`, node: here, sure: heard.unsure ? 'medium' : 'high', key: `stuck ${stuck.slot.key}`, note: `${stuck.slot.name || stuck.slot.key} is set before the request and not put back when it fails` }); return; }
@@ -533,7 +566,7 @@ export class Scan {
     if (claim) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked: “${claim}”.`, node: here, sure: 'high', key: `done ${at(here)}` }); return; }
     if (clip) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${what}: if the browser refuses to copy, nothing on the screen says so.`, sure: 'high', key: `copy ${at(here)}` }); return; }
     if (lost && explained(lost)) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so, and the code says that is meant.`, sure: 'high', key: `meant ${at(lost)}` }); return; }
-    const noun = inner && reads && inner.match(/^(?:re)?(?:load|fetch|get|read|refresh)\s+(.+)$/)?.[1]; const only = how === 'http' ? ' Only a lost connection is noticed.' : '';
+    const noun = inner && reads && inner.match(/^(?:re)?(?:load|fetch|get|read|refresh)\s+(.+)$/)?.[1]; const only = heard.noticed ? ' Only a lost connection is noticed.' : '';
     const says = (f) => {
       const it = f.things.length > 1 ? list(f.things, 'or') : noun ? `“${noun}”` : f.things[0];
       if (f.lie) return `If ${it || 'this'} cannot be loaded, the page says “${f.lie}”, as if that were the truth.`;
@@ -542,7 +575,7 @@ export class Scan {
       return inner ? `If ${it || `“${inner}”`} cannot be loaded, the page keeps what it had, or stays empty, and nothing says so.${only}` : `${what}: if ${server}, nothing on the screen says so.${only}`;
     };
     const key = `quiet ${spot(home)}`; const seg = last(q.path);
-    this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: reads ? 2 : 4, things: seg ? [`“${seg}”`] : [], what: noun ? `“${noun}”` : seg && `“${seg}”`, says, after: inner && `${what[0].toLowerCase()}${what.slice(1)}`, sure: r ? 'high' : 'medium', key });
+    this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: reads ? 2 : 4, things: seg ? [`“${seg}”`] : [], what: noun ? `“${noun}”` : seg && `“${seg}”`, says, after: inner && h.attr !== 'effect' && `${what[0].toLowerCase()}${what.slice(1)}`, sure: r ? 'high' : 'medium', key });
     if (!reads) return;
     const f = this.findings.get(key); const mine = `answer@${spot(q.node)}*`;
     const slots = [...fine.writes].filter(([s, v]) => v && typeof v === 'object' && (s.state || s.top || /\.value$/.test(s.key || '')) && ids(v).some((x) => x.includes(mine))).map(([slot, good]) => ({ slot, good, bad: bad.writes.get(slot) ?? slot.init ?? UNDEF })).filter((s) => typeof s.bad === 'object' && bare(s.bad));
@@ -570,7 +603,7 @@ export class Scan {
 
   links() {
     const late = () => this.late(this.end, 'where its links go'); this.linked = 0; if (late()) return;
-    const d = deadLinks(this.repo, this.found, late); this.linked = d.checked; for (const [why, n] of d.unsure) this.doubt(why, n);
+    const d = deadLinks(this.repo, this.found, late); this.linked = d.checked;
     for (const l of d.out) this.add({ rule: 6, kind: 'link', harm: 4, says: `This link goes to ${l.path}, and the app has no such page.`, node: l.node, component: null, screens: this.reach.screens(l.node), sure: 'high', key: `link ${spot(l.node)}` });
   }
   deadStates() {
@@ -695,7 +728,6 @@ function homeOf(node) { let best = null; visit(node.mod.ast.program, (n, up) => 
 const split = (s) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_/.-]/g, ' ');
 const r0 = (log) => log.find((e) => e.type === 'request' && e.write);
 const unique = (list) => [...new Map(list.map((x) => [x.key, x])).values()];
-const named = (q) => [q.url, q.what, ...q.stack.map((n) => called(n))].filter(Boolean).join(' ');
 function now(m) { const out = new Map(); for (const j of m.journals) for (const slot of j.keys()) if ((slot.state || slot.key) && slot.v !== null && typeof slot.v === 'object') out.set(slot, slot.v); return out; }
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };
 function labelOf(h) {
@@ -706,6 +738,7 @@ function press(h) {
   const s = labelOf(h); const short = s.length > 48 ? `${s.slice(0, 45)}…` : s;
   if (h.attr === 'onSubmit' || h.attr === 'onsubmit') return short ? `Sending the form with “${short}”` : 'Sending this form';
   if (/change|select|toggle|value/i.test(h.attr)) return short ? `Changing “${short}”` : 'Changing this field';
+  if (h.attr === 'effect') return 'What this screen sends without a button';
   if (/key/i.test(h.attr)) return 'Pressing a key here';
   if (/click|press|action/i.test(h.attr)) return short ? `Pressing “${short}”` : `Pressing ${frameOf(h) && !h.fn.name ? `a button in ${(h.fn.node?.mod && owner(h.fn.node)) || frameOf(h)}` : 'this button'}${h.fn.name && h.fn.name.length > 2 && h.fn.node ? ` (${h.fn.name})` : h.el?.k === 'sym' && h.el.id.startsWith('#') ? ` (${h.el.id})` : ''}`;
   return `Using this control (${h.attr})`;
@@ -732,6 +765,23 @@ function thing(t, m) {
   return s ? `“${split(s.replace(/:/g, ' ')).replace(/\s+/g, ' ').trim().toLowerCase().replace(/^.*\bservice (?:get|list) (?=\w)/, '')}”` : 'this data';
 }
 const offNear = (el, m) => !!el && anyNode([el], (n) => n === el && n.name === 'fieldset' && m.truth(n.props.get('disabled') ?? FALSE) !== false);
+// Where a name is read inside a function, not where an inner one of the same name is.
+function reads(home, name, but) {
+  const out = []; const own = (n) => (n.type === 'CatchClause' ? [n.param] : /Function|Method/.test(n.type) && n !== home ? n.params : []).some((p) => bound(p).includes(name));
+  visit(home, (n, up) => { if (n === but || own(n)) return false; if (/^(?:JSX)?Identifier$/.test(n.type) && n.name === name && !(/Member/.test(up.type) && up.property === n && !up.computed) && !(/^Object(?:Property|Method)$/.test(up.type) && up.key === n && !up.computed)) out.push(n); return true; });
+  return out;
+}
+// Does what calls a hook leave these parts of its answer alone?
+function drops(program, call, names) {
+  const home = around(program, call) || program; let yes = false; const kept = (k) => names.has(k.name ?? k.value);
+  visit(home, (n, up) => {
+    if (n !== call) return true; if (up.type === 'ExpressionStatement') yes = true; if (up.type !== 'VariableDeclarator') return false;
+    if (up.id.type === 'ObjectPattern') yes = up.id.properties.every((p) => p.type === 'ObjectProperty' && !p.computed && !kept(p.key));
+    else if (up.id.type === 'Identifier') { const uses = new Set(reads(home, up.id.name, up.id)); visit(home, (x) => { if (/MemberExpression$/.test(x.type) && uses.has(x.object) && !x.computed && !kept(x.property)) uses.delete(x.object); return true; }); yes = !uses.size; }
+    return false;
+  });
+  return yes;
+}
 function around(root, n) { let best = null; visit(root, (x) => { if (x.start > n.start || x.end < n.end) return x === root; if (/Function|ObjectMethod|ClassMethod/.test(x.type)) best = x; return true; }); return best; }
 // A catch with a reason written in it, not a note to come back to it.
 const passes = (n) => { const b = n.body?.body?.body ?? n.body?.body; return Array.isArray(b) && b[b.length - 1]?.type === 'ThrowStatement'; }; // a catch that only hands it on

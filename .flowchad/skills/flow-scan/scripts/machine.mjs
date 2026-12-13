@@ -47,6 +47,8 @@ export const called = (node) => {
 // what hangs on it is a doubt (see `told` in rules.mjs).
 export const CALLED_OFF = /abort|cancel/i;
 export const BROKEN = { k: 'lit', v: 500, err: true };
+export const MISSING = { k: 'lit', v: undefined, err: true }; // what this failure does not have, such as the status of a lost connection
+const kin = (v, ...from) => (typeof v.v === 'number' && from.some((x) => x.err) ? { ...v, err: true } : v); // a number worked out from one of these is one of them
 // Is this failure of the kind with this name? Undefined when that cannot be known.
 export function kindOf(m, v, name, cls) {
   if (v.k === 'obj' && v.cls && cls) { for (let c = v.cls; c?.k === 'fn'; c = c.node.superClass && m.settle(m.eval(c.node.superClass, c.env))) if (c.node === cls.node) return true; return false; }
@@ -73,6 +75,7 @@ export class Machine {
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
     this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
+    this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
   }
 
   // ---------- slots, and taking a side ----------
@@ -510,7 +513,7 @@ export class Machine {
         if (node.operator === '!') return this.not(v);
         if (node.operator === 'void') return UNDEF;
         if (node.operator === 'typeof') return v.k === 'lit' ? lit(v.v === null ? 'object' : typeof v.v) : v.whole ? lit('object') : v.k === 'fn' || v.k === 'native' ? lit('function') : v.k === 'sym' ? sym(`typeof ${v.id}`, { t: true }) : lit('object');
-        return v.k === 'lit' && node.operator === '-' ? lit(-v.v) : v.k === 'lit' && node.operator === '+' ? lit(+v.v) : sym(`${node.operator}${this.ser(v)}`);
+        return v.k === 'lit' && /^[-+]$/.test(node.operator) ? kin(lit(node.operator === '-' ? -v.v : +v.v), v) : sym(`${node.operator}${this.ser(v)}`);
       }
       case 'UpdateExpression': { const v = this.eval(node.argument, env); const n = v.k === 'lit' && typeof v.v === 'number' ? lit(v.v + (node.operator === '++' ? 1 : -1)) : sym(`${this.ser(v)}${node.operator}`); this.assign(node.argument, n, env); return node.prefix ? n : v; }
       case 'AssignmentExpression': {
@@ -529,7 +532,7 @@ export class Machine {
       case 'NewExpression': return this.make(node, env);
       case 'CallExpression': return this.call(node, env);
       case 'MemberExpression': return this.get(this.eval(node.object, env), this.key(node, env), node);
-      case 'OptionalMemberExpression': case 'OptionalCallExpression': { const v = this.chain(node, env); return v === SHORT ? UNDEF : v; }
+      case 'OptionalMemberExpression': case 'OptionalCallExpression': { const v = this.chain(node, env); return v === SHORT ? this.short : v; }
       case 'ImportExpression': return this.importing(node.source, env);
       case 'Import': return sym('import');
       case 'TSAsExpression': case 'TSNonNullExpression': case 'TSSatisfiesExpression': case 'TSTypeAssertion': case 'TSInstantiationExpression': case 'TypeCastExpression': case 'ParenthesizedExpression': return this.eval(node.expression, env);
@@ -567,7 +570,7 @@ export class Machine {
   maybe(v, optional, run) {
     if (!optional) return run(v);
     v = this.settle(v); const n = this.isNull(v);
-    if (n === true) return SHORT;
+    if (n === true) { this.short = v.err ? MISSING : UNDEF; return SHORT; }
     if (n === false || v.k === 'sym') return run(v); // an unknown is taken to be there
     if (v.k === 'cond') { const got = (x) => { const r = this.isNull(x) === true ? UNDEF : this.maybe(x, true, run); return r === SHORT ? UNDEF : r; }; return this.choose(v.c, () => got(v.a), () => got(v.b)); }
     return run(v);
@@ -577,12 +580,12 @@ export class Machine {
     a = this.settle(a);
     if (op === '??') {
       const n = this.isNull(a);
-      if (n === true) return right(); if (n === false) return a;
+      if (n === true) return kin(right(), a); if (n === false) return a;
       if (a.k === 'cond') return this.choose(n, right, () => this.settle(a));
       return this.choose(n, right, () => a);
     }
     const t = this.truth(a);
-    if (typeof t === 'boolean') return (op === '&&') === t ? right() : a;
+    if (typeof t === 'boolean') return (op === '&&') === t ? kin(right(), a) : a;
     const keep = a.k === 'sym' && (a.bool || a.not || a.eq) ? bool(op === '||') : a;
     return op === '&&' ? this.choose(t, right, () => (keep === a ? this.falsy(a) : keep)) : this.choose(t, () => this.settle(keep), right);
   }
@@ -601,7 +604,7 @@ export class Machine {
     const num = (x) => (x.k === 'lit' ? x.v : x.k === 'empty' ? 0 : undefined);
     const [x, y] = [num(a), num(b)];
     if ((a.k === 'lit' || a.k === 'empty') && (b.k === 'lit' || b.k === 'empty')) {
-      switch (op) { case '<': return bool(x < y); case '>': return bool(x > y); case '<=': return bool(x <= y); case '>=': return bool(x >= y); case '-': return lit(x - y); case '*': return lit(x * y); case '/': return lit(x / y); case '%': return lit(x % y); default: }
+      switch (op) { case '<': return bool(x < y); case '>': return bool(x > y); case '<=': return bool(x <= y); case '>=': return bool(x >= y); case '-': return kin(lit(x - y), a, b); case '*': return kin(lit(x * y), a, b); case '/': return kin(lit(x / y), a, b); case '%': return kin(lit(x % y), a, b); default: }
     }
     if (op === 'instanceof') { const is = kindOf(this, a, b.name || last(b.id || ''), b.k === 'fn' && b.cls ? b : null); if (is !== undefined) return bool(is); }
     if (a.pos && typeof y === 'number') { if (op === '>' && y <= 0) return TRUE; if (op === '>=' && y <= 1) return TRUE; if (op === '<' && y <= 1) return FALSE; if (op === '<=' && y <= 0) return FALSE; }
@@ -663,7 +666,7 @@ export class Machine {
     }
   }
   prop(id, name, of = {}) { const s = this.heap.get(`${id}.${String(name)}`); if (s) this.reads?.add(s); if (s && s.v !== null) return s.v;
-    if (of.whole && of.from && of.from !== 'axios' && !/^(?:message|name|stack|cause)$/.test(String(name))) return UNDEF; // a plain error, given nothing more
+    if (of.whole && of.from && of.from !== 'axios' && !/^(?:message|name|stack|cause)$/.test(String(name))) return MISSING; // a plain error, given nothing more
     if (of.err && /^the error\b/.test(id) && /^(?:status|statusCode|httpStatus)$/.test(String(name))) return BROKEN;
     return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && /^(?:message|name|stack)$/.test(String(name)) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
   crash(v, name, node) { throw new Thrown(ERROR, { node, name }); }
@@ -941,7 +944,7 @@ export class Machine {
 
 const jsxName = (n) => (n.type === 'JSXMemberExpression' ? `${jsxName(n.object)}.${n.property.name}` : n.type === 'JSXNamespacedName' ? `${n.namespace.name}:${n.name.name}` : n.name);
 
-function bound(p) {
+export function bound(p) {
   switch (p?.type) {
     case 'Identifier': return [p.name];
     case 'ObjectPattern': return p.properties.flatMap((x) => bound(x.type === 'RestElement' ? x.argument : x.value));
