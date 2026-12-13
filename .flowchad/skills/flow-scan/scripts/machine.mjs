@@ -657,7 +657,7 @@ export class Machine {
     const key = `${o.id}.${String(name)}`;
     let s = this.heap.get(key); if (!s) { s = { v: null, key }; this.heap.set(key, s); }
     this.write(s, v);
-    if (/^on[a-z]+$/.test(String(name)) && (v.k === 'fn' || v.k === 'native')) { this.listen({ fn: v, attr: String(name), el: o, node, host: true }); return; }
+    if (/^on(?!message|open$|error|close$|load|progress|timeout|abort|readystate)[a-z]+$/.test(String(name)) && (v.k === 'fn' || v.k === 'native')) { this.listen({ fn: v, attr: String(name), el: o, node, host: true }); return; }
     if (/^location\b|^window\.location/.test(key)) this.note('go', { key, val: v, node }); else this.note('dom', { key, slot: s, val: v, node });
   }
   listen(h) { if (h.fn.k === 'fn' || h.fn.k === 'native') this.handlers.push({ assume: new Map(this.assume), contexts: this.contexts.slice(), frames: this.frames.slice(), ...h }); }

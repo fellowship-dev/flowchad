@@ -398,7 +398,7 @@ export function member(m, v, name, node) {
       return { ...v, path: `${v.path}.${n}` };
     }
     case 'native': return v.props?.get(n)?.v ?? (n === 'call' || n === 'bind' ? native(n, (a, at) => (n === 'bind' ? v : v.call(a.slice(1), at))) : null);
-    case 'fn': return n === 'call' || n === 'apply' ? native(n, (a, at) => m.callFn(v, n === 'apply' ? (a[1]?.items || []) : a.slice(1), at, a[0])) : n === 'bind' ? native(n, (a, at) => (a.length > 1 ? native('bound', (b) => m.callFn(v, [...a.slice(1), ...b], at, a[0])) : { ...v, bound: a[0] })) : n === 'toString' ? ident(n) : n === 'name' ? lit(v.name || '') : statics(m, v, n);
+    case 'fn': return v.props?.has(n) ? m.readSlot(v.props.get(n)) : n === 'call' || n === 'apply' ? native(n, (a, at) => m.callFn(v, n === 'apply' ? (a[1]?.items || []) : a.slice(1), at, a[0])) : n === 'bind' ? native(n, (a, at) => (a.length > 1 ? native('bound', (b) => m.callFn(v, [...a.slice(1), ...b], at, a[0])) : { ...v, bound: a[0] })) : n === 'toString' ? ident(n) : n === 'name' ? lit(v.name || '') : statics(m, v, n);
     case 'obj': return v.open ? null : n === 'hasOwnProperty' ? native(n, () => sym('has own', { bool: true })) : null;
     case 'empty':
       if (n === 'length' || n === 'size') return lit(0);
@@ -440,7 +440,7 @@ function symMember(m, v, n, name, node) {
 function objectStatic(m, n) {
   return native(n, ([x = UNDEF, y], node) => {
     x = m.settle(x);
-    if (n === 'assign') { if (x.k === 'obj' && y) m.spread(x, m.settle(y)); return x; }
+    if (n === 'assign') { if (x.k === 'obj' && y) m.spread(x, m.settle(y)); else if (isFn(x) && y) { const more = obj(); m.spread(more, m.settle(y)); return { ...x, props: more.props }; } return x; }
     if (n === 'freeze' || n === 'seal') return x;
     if (/^(?:keys|values|entries)$/.test(n)) {
       if (x.k === 'empty') return arr([]);
@@ -476,6 +476,7 @@ function list(m, v, n, node) {
       }
       case 'some': case 'every': {
         if (!open && !items.length) return bool(n === 'every');
+        if (isFn(f) && open && items.length && n === 'some' && m.hit.v && items.some((x, i) => m.truth(call(x, i)) === true)) return TRUE; // the one that failed is in the list
         if (!open && isFn(f)) { const all = items.map((x, i) => m.truth(call(x, i))); if (n === 'some' && all.includes(true)) return TRUE; if (n === 'every' && all.includes(false)) return FALSE; if (all.every((t) => typeof t === 'boolean')) return bool(n === 'every'); }
         return sym(`${cut(m.ser(v))}.${n}(${cut(m.ser(f))})`, { bool: true });
       }
@@ -500,7 +501,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (f.k === 'signal' || f.k === 'lit') return UNDEF;
   if (f.k === 'client') return clientCall(m, f, args, node);
   if (f.k === 'store') return UNDEF;
-  const c = node.callee; const id = f.k === 'sym' ? f.id : m.ser(f).replace(/^native /, '');
+  const c = node.callee; const id = (f.k === 'sym' ? f.id : m.ser(f)).replace(/^native /, '');
   const name = c?.property?.name && !c.computed ? c.property.name : c?.type === 'Identifier' && f.k === 'sym' && !/[:.]/.test(id) ? c.name : last(id);
   const out = (more) => sym(`${id}(${cut(args.map((x) => m.ser(x, 2)).join(','))})`, more);
   if (isNew) {
@@ -508,7 +509,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
     for (const a of args) if (isFn(a)) tryOnce(m, a, node);
     return sym(`new ${id}@${spot(node)}`, { t: true });
   }
-  if (f.toast || /^(?:sonner|react-hot-toast|react-toastify):/.test(id)) { m.note('tell', { name: id, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
+  if (f.toast || /^(?:sonner|react-hot-toast|react-toastify):/.test(id) || (/(?:toast|snackbar)/i.test(id) && /^(?:add|show|open|create|push|present|error|warning|success|message|toast\w*|enqueue\w*)$/i.test(name))) { m.note('tell', { name: id, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
   if (/Promise\.(?:all|allSettled|race|any)$/.test(id)) return together(m, name, args[0]);
   if (id === 'Promise.resolve') return ok(args[0] ?? UNDEF);
   if (id === 'Promise.reject') return { ...fail(args[0] ?? UNDEF), f: m.failed.v };

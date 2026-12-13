@@ -77,6 +77,15 @@ test('2: plain state and fetch in an effect', ({ app }) => {
   none(app(page('.catch(() => setBad(true))')));
 });
 
+test('2: an answer read before it can be there is loaded somewhere else first, so it is a doubt', ({ app, scan }) => {
+  const page = (guard) => `${QUERY}export function Alerts() {
+  const { data, isPending } = useQuery({ queryKey: ['alerts'], queryFn: () => send('/api/alerts').then((r) => r.json()) });
+  ${guard} const [first] = data.alerts; return <p>{first}</p>;
+}`;
+  none(app(page(''))); assert.match(JSON.stringify(scan().unsure), /takes for granted/);
+  only(app(page('if (isPending) return <p>Loading</p>;')), 'crash');
+});
+
 test('a query told of by the whole app (a global onError that shows a toast) is not a fault', ({ app }) => {
   const page = LIST("return data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>;");
   const client = (body) => `import { QueryClient, QueryCache } from '@tanstack/react-query';\nimport { toast } from 'sonner';\nexport const client = new QueryClient({ queryCache: new QueryCache({ onError: (e) => { ${body} } }) });\n`;
@@ -126,6 +135,42 @@ test('a request sent on the way out (keepalive) is not judged', ({ app }) => {
   only(app(page('')), 'quiet');
 });
 
+test('1: what an axios client does with every failure is heard', ({ app }) => {
+  const api = (bad) => `import axios from 'axios';\nimport { toast } from 'sonner';\nexport const api = axios.create({});\napi.interceptors.response.use((r) => r.data, (e) => { ${bad} return Promise.reject(e); });\n`;
+  const page = "import { api } from './api';\nexport const Remove = ({ id }) => <button onClick={() => { api.delete('/x/' + id); }}>Remove</button>;";
+  only(app({ 'src/api.ts': api('console.error(e);'), 'src/App.tsx': page }), 'quiet');
+  none(app({ 'src/api.ts': api("toast.error('That did not work');"), 'src/App.tsx': page }));
+});
+
+test('1: a toast of the app\'s own making is heard', ({ app }) => {
+  const page = "import { say } from './say';\nexport const Remove = () => <button onClick={async () => { try { await fetch('/x', { method: 'DELETE' }).then((r) => { if (!r.ok) throw new Error('no'); }); } catch { say('Could not remove it'); } }}>Remove</button>;";
+  const made = (body) => `import { Toast } from '@base-ui/react/toast';\nconst toasts = Toast.createToastManager();\nexport const say = (title) => { ${body} };\n`;
+  none(app({ 'src/say.ts': made('toasts.add({ title });'), 'src/App.tsx': page }));
+  none(app({ 'src/say.ts': made('toasts.add({ title });').replace('const say', 'const plain') + "export const say = Object.assign(plain, { error: plain });\n", 'src/App.tsx': page.replace("say('Could", "say.error('Could") }));
+  only(app({ 'src/say.ts': made('console.log(title);'), 'src/App.tsx': page }), 'quiet');
+});
+
+test('7: a catch that says why it is silent is listed apart; a note to come back to it is not', ({ app, scan }) => {
+  const page = (why) => `export const Leave = () => <button onClick={async () => { try { await fetch('/out', { method: 'POST' }); } catch { // ${why}\n } }}>Leave</button>;`;
+  none(app(page('leaving this device matters more than telling the server'))); assert.equal(scan().aside.length, 1);
+  only(app(page('TODO: show the person an error here')), 'quiet');
+});
+
+test('1: a failure that comes inside the answer, from code the scan cannot see, is a doubt', ({ app, scan }) => {
+  const page = (then) => `${QUERY}export function Save({ api }) {
+  const [error, setError] = useState(null); const save = useMutation({ mutationFn: () => api.save(), onSuccess: (res) => { ${then} } });
+  return <div>{error && <p>{error}</p>}<button disabled={save.isPending} onClick={() => save.mutate()}>Save</button></div>;
+}`.replace('import {', "import { useState } from 'react';\nimport {");
+  none(app(page("if (!res.ok) setError('Could not save');"))); assert.match(JSON.stringify(scan().unsure), /cannot read/);
+  only(app(page('')), 'quiet');
+});
+
+test('a cache refresh is not a request of its own', ({ app }) => {
+  const page = (act) => `import useSWR, { mutate } from 'swr';\nexport const Again = () => <button onClick={() => { ${act} }}>Again</button>;`;
+  none(app(page("mutate('/api/rooms'); fetch('/api/x', { method: 'DELETE' }).then((r) => { if (!r.ok) alert('That did not work'); }, () => alert('That did not work'));"), { react: '19', swr: '2' }));
+  only(app(page("fetch('/api/rooms', { method: 'POST' });"), { react: '19', swr: '2' }), 'quiet');
+});
+
 // ---------- 3: stuck ----------
 
 test('3: a busy flag left on when the request throws fires, and one put back in finally does not', ({ app }) => {
@@ -158,6 +203,15 @@ test('4: a create button live while pending fires; switched off, or guarded, it 
   none(app(page('', 'if (create.isPending) return;')));
 });
 
+test('4: a form from a package may switch its own button off, so it is a doubt', ({ app, scan }) => {
+  const page = (from, F, B) => `${QUERY}${from}export function New() {
+  const create = useMutation({ mutationFn: () => send('/api/rooms', { method: 'POST' }) });
+  return <${F} onSubmit={() => create.mutate()}>{create.isError && <p>Could not create it</p>}<${B} type="submit">Create room</${B}></${F}>;
+}`;
+  none(app(page("import { Form, SubmitButton } from 'some-kit';\n", 'Form', 'SubmitButton'))); assert.match(JSON.stringify(scan().unsure), /package/);
+  only(app(page('', 'form', 'button')), 'twice');
+});
+
 test('4: a toggle pressed twice is two presses, not a double send', ({ app }) => {
   none(app(`${QUERY}export function Star() { const star = useMutation({ mutationFn: () => send('/api/star', { method: 'POST' }) }); return <div>{star.isError && <p>Could not star it</p>}<button onClick={() => star.mutate()}>Toggle star</button></div>; }`));
 });
@@ -185,6 +239,22 @@ export const App = () => <Routes><Route path="/" element={<Home />} /><Route pat
 });
 
 // ---------- reach and rank ----------
+
+test('6: routes made one by one are put together, and a screen that names one does not draw it', ({ app, scan }) => {
+  const files = (to) => ({
+    'src/router.tsx': `import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';\nimport { Home } from './home';\nimport { Bill } from './bill';
+const root = createRootRoute(); const shop = createRoute({ getParentRoute: () => root, path: 'shop/$shop' });
+export const home = createRoute({ getParentRoute: () => shop, path: 'home', component: Home });
+export const bill = createRoute({ getParentRoute: () => shop, path: 'bill', component: Bill });
+export const about = createRoute({ getParentRoute: () => root, path: 'about', component: () => <p>About</p> });
+export const router = createRouter({ routeTree: root.addChildren([shop.addChildren([home, bill]), about]) });\n`,
+    'src/home.tsx': `import { Link } from '@tanstack/react-router';\nimport { home } from './router';\nimport { Bill } from './bill';\nexport const Home = () => { home.useParams(); return <div><Link to="${to}">Bill</Link></div>; };\n`,
+    'src/bill.tsx': "import { bill } from './router';\nexport const Bill = () => { bill.useParams(); return <button onClick={() => { fetch('/pay', { method: 'DELETE' }); }}>Drop</button>; };\n",
+  });
+  const deps = { react: '19', '@tanstack/react-router': '1' };
+  const f = only(app(files('/shop/$shop/bill'), deps), 'quiet'); assert.deepEqual(f.screens, ['/shop/$shop/bill']);
+  assert.ok(kinds(app(files('/shop/$shop/bills'), deps)).includes('link'));
+});
 
 test('a fault is ranked by harm and by the screens that reach it', ({ app }) => {
   const bad = (name, url) => `export function ${name}() { return <button onClick={async () => { try { const r = await fetch('${url}', { method: 'PUT' }); if (!r.ok) throw 1; } catch {} }}>${name}</button>; }\n`;

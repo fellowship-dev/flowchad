@@ -55,6 +55,8 @@ export class Scan {
     for (const r of roots) { this.loadsOf(r); this.handlersOf(r); }
     this.loose();
     this.links(); this.deadStates(); this.sites();
+    for (const f of this.findings.values()) if (f.after) f.says += f.acts.size > 1 ? ` It runs after ${f.acts.size} different actions, ${f.after} among them.` : ` It runs after ${f.after}.`;
+    for (const b of new Set((this.broke || []).map((e) => e.message))) this.unsure.set(`the scan itself failed there (${b})`, new Set((this.broke || []).filter((e) => e.message === b).map((e, i) => i)));
     return this;
   }
   // Places in the code that ask a server, and how many of them a screen or a handler led to.
@@ -137,6 +139,7 @@ export class Scan {
       if (!swallowed && s.error.text !== s.unseen.text) { r.told.add(key); this.seen.told++; continue; }
       const verdict = judge(s, key);
       if (verdict.kind === 'told') { r.told.add(key); this.seen.told++; continue; }
+      if (verdict.kind === 'before') { this.doubt('an answer the screen takes for granted, so something has to load it first', t.node); continue; }
       if (verdict.kind === 'same') continue;
       r.lies.push({ key, t, verdict, swallowed, r });
     }
@@ -205,7 +208,7 @@ export class Scan {
         if (heard.unsure) { this.doubt('a failure handed to code the scan cannot read', q.node); continue; }
         const s = Object.fromEntries(Object.entries(runs).map(([n, g]) => [n, { tree: g.value.after, text: treeText(g.value.after) }]));
         const v = judge(s, spot(q.node));
-        if (v.kind === 'same' || v.kind === 'told' || v.kind === 'flash') continue;
+        if (v.kind === 'same' || v.kind === 'before' || v.kind === 'told' || v.kind === 'flash') continue;
         this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url, what: q.what }, verdict: v, r }, this.reach.screens(r.node));
       }
     }
@@ -344,15 +347,15 @@ export class Scan {
   }
 
   addPress(h, r, q, how, bad, good, stuck, heard) {
-    const lost = [...bad.log].reverse().find((e) => e.type === 'catch' && e.node.mod)?.node; const here = where(q, h); const at0 = lost || here; const inner = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const what = press(h);
+    const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const inner = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const what = press(h);
     const server = how === 'http' ? 'the server answers with an error' : /clipboard/.test(q.what) ? 'the browser refuses' : 'the request fails';
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node) };
     const reads = !q.write; const clip = /clipboard/.test(q.what);
     if (heard.bad) { this.add({ ...base, rule: 1, kind: 'body', harm: 3, says: `${what}: when ${server}, the error is kept as if it were the answer.`, node: here, sure: 'medium', key: `body ${spot(here)}` }); return; }
     if (stuck) { this.add({ ...base, rule: 3, kind: 'stuck', harm: 5, says: `${what}: if ${server}, the ${stuck.how === 'dead' ? 'button stays switched off' : 'screen stays busy'}${stuck.says ? ` at “${stuck.says}”` : ''} until the page is reloaded${heard.told ? '' : ', and nothing says why'}.`, node: here, sure: heard.unsure ? 'medium' : 'high', key: `stuck ${stuck.slot.key}`, note: `${stuck.slot.name || stuck.slot.key} is set before the request and not put back when it fails` }); return; }
-    if (heard.done) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked${quoted(heard.done, this.m)}.`, node: heard.done.node, sure: 'high', key: `done ${spot(heard.done.node)}` }); return; }
-    if (lost && MEANT.test(commentIn(lost))) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so, and the code says that is meant.`, sure: 'high', key: `meant ${at(lost)}` }); return; }
-    this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: clip ? 2 : reads ? 2 : 4, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so${how === 'http' ? ' (only a lost connection is noticed)' : ''}.${inner ? ` It runs after ${what[0].toLowerCase()}${what.slice(1)}.` : ''}`, sure: r ? 'high' : 'medium', key: `quiet ${at(base.node)}` });
+    if (heard.done) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked${quoted(heard.done, this.m)}.`, node: [...heard.done.stack, heard.done.node].find((n) => n.mod === here.mod && n !== h.node) || heard.done.node, sure: 'high', key: `done ${at(here)}` }); return; }
+    if (lost && explained(lost)) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so, and the code says that is meant.`, sure: 'high', key: `meant ${at(lost)}` }); return; }
+    this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: clip ? 2 : reads ? 2 : 4, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so${how === 'http' ? ' (only a lost connection is noticed)' : ''}.`, after: inner && `${what[0].toLowerCase()}${what.slice(1)}`, sure: r ? 'high' : 'medium', key: `quiet ${at(base.node)}` });
   }
 
   // ---------- links, and values nothing sets ----------
@@ -388,8 +391,8 @@ export class Scan {
     const was = this.findings.get(f.key);
     const line = f.node.loc.start.line; const mod = f.node.mod;
     const g = { ...f, file: mod.file, line, lines: excerpt(mod, f.node), places: 1 };
-    if (!was) { this.findings.set(f.key, g); return; }
-    was.places++; was.screens = [...new Set([...was.screens, ...f.screens])];
+    if (!was) { this.findings.set(f.key, { ...g, acts: new Set([f.by]) }); return; }
+    was.places++; was.acts.add(f.by); was.screens = [...new Set([...was.screens, ...f.screens])];
     if (f.harm > was.harm) Object.assign(was, { harm: f.harm, says: f.says });
   }
 }
@@ -403,6 +406,7 @@ function judge(s, key) {
   const only = e.filter((w) => !w.may && !has(f.filter((x) => !x.may), w));
   if (only.some((w) => SORRY.test(w.s)) || e.some((w) => w.may && SORRY.test(w.s) && !has(f, w) && !has(p, w)) || sure(E.tree, (n) => n.t === 'el' && /error|fail|notfound|retry|alert/i.test(n.name) && !sure(F.tree, (y) => y.name === n.name))) return { kind: 'told' };
   const broke = E.tree.find((n) => n.t === 'crash') || (sure(E.tree, (n) => n.t === 'crash') && { name: '' });
+  if (broke && sure(P.tree, (n) => n.t === 'crash')) return { kind: 'before' }; // it would break on every visit: something loads this first
   if (broke && !anyNode(F.tree, (n) => n.t === 'crash')) return { kind: 'crash', name: typeof broke.name === 'string' ? broke.name : '', sure: true };
   const waits = sure(E.tree, busyNode) && !anyNode(F.tree, busyNode) && sure(P.tree, busyNode);
   const wait = only.find((w) => BUSY_WORD.test(w.s) && has(p, w));
@@ -452,7 +456,7 @@ function owner(node) {
 // The nearest named function, when it is not the handler itself.
 function nearest(s) { let name = null; if (!s.mod) return null; visit(s.mod.ast.program, (n, up) => { if (n.start > s.start || n.end < s.end) return n === s.mod.ast.program; const own = /Function|ClassMethod|ObjectMethod/.test(n.type) ? n.id?.name || n.key?.name || (up?.type === 'VariableDeclarator' ? up.id.name : up?.type === 'ObjectProperty' || up?.type === 'ClassProperty' ? up.key.name : null) : null; if (own) name = own; return true; }); return name && !/^use[A-Z]|^[A-Z]|^(?:mutationFn|queryFn)$/.test(name) ? split(name).toLowerCase() : null; }
 const frameOf = (h) => h.frames?.[h.frames.length - 1]?.f.name || null;
-const quoted = (e, m) => { const a = (e.args || []).map((x) => (x.k === 'lit' ? x : x.k === 'obj' ? x.props.get('title')?.v : null)).find((x) => x?.k === 'lit' && typeof x.v === 'string'); void m; return a ? `: “${a.v}”` : ''; };
+const quoted = (e, m) => { const a = (e.args || []).map((x) => (x.k === 'lit' ? x : x.k === 'obj' ? x.props.get('title')?.v : null)).find((x) => x?.k === 'lit' && typeof x.v === 'string' && !/^(?:success|error|info|warning|default)$/.test(x.v)); void m; return a ? `: “${a.v}”` : ''; };
 // The call that names the address, not the helper every request goes through.
 function where(q, h = null) { const s = q.stack.filter((n) => n.mod); for (let i = s.length - 1; i >= 0; i--) if ((s[i].arguments || []).some((a) => /^(?:StringLiteral|TemplateLiteral)$/.test(a.type) && /^\/|^https?:/.test(a.value ?? a.quasis?.[0].value.cooked ?? ''))) return s[i]; if (owner(q.node)) return q.node; const near = h && [...s].reverse().find((n) => owner(n)); if (near) return near; return q.what === 'fetch' && s.length > 1 ? s[s.length - 2] : q.node; }
 function callIn(t, r) { const inside = [...t.stack, t.node].find((n) => n.mod === r.node.mod && n.start >= r.node.start && n.end <= r.node.end && n.type === 'CallExpression'); return inside || t.node; }
@@ -465,6 +469,8 @@ function thing(t, m) {
 }
 const offNear = (el, m) => !!el && anyNode([el], (n) => n === el && n.name === 'fieldset' && m.truth(n.props.get('disabled') ?? FALSE) !== false);
 function around(root, n) { let best = null; visit(root, (x) => { if (x.start > n.start || x.end < n.end) return x === root; if (/Function|ObjectMethod|ClassMethod/.test(x.type)) best = x; return true; }); return best; }
-const MEANT = /regardless|ignor|best.effort|on purpose|deliberate|optional|not critical|non.?critical|non.?fatal|harmless|no.?op\b|expected|does not matter|doesn.t matter|fine\b|never mind|anyway/i;
+// A catch with a reason written in it, not a note to come back to it.
+const passes = (n) => { const b = n.body?.body?.body ?? n.body?.body; return Array.isArray(b) && b[b.length - 1]?.type === 'ThrowStatement'; }; // a catch that only hands it on
+const explained = (n) => { const c = commentIn(n); return c.split(/\s+/).length > 3 && !/todo|fixme|hack|xxx|set (?:the )?error|handle (?:the |this )?error|show (?:an? |the )?error|eslint|@ts-/i.test(c); };
 const commentIn = (n) => (n.mod.text.slice(n.start, n.end).match(/\/\/[^\n]*|\/\*[^]*?\*\//g) || []).join(' ');
 function excerpt(mod, node) { const from = node.loc.start.line; const to = Math.min(node.loc.end.line, from + 5); return mod.lines.slice(from - 1, to).map((s, i) => ({ n: from + i, s: s.length > 220 ? `${s.slice(0, 217)}…` : s })); }
