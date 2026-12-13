@@ -47,13 +47,14 @@ async function main(argv) {
     say((await side(host, 'before').getAttribute('data-states')).includes('archived.failed'), `${size}: what is done on one side stays on that side`);
 
     for (const button of ['Cancel', 'Create project']) {
-      await pick(host, 'create.name_refused'); const gone = {};
-      for (const [key, after] of [['before', 'create.open'], ['after', button === 'Cancel' ? 'create.closed' : 'create.saving']]) { await show(key); await use(app(host, key).getByRole('button', { name: button, exact: true })); gone[key] = await comes(key, after); }
+      await pick(host, 'create.name_refused'); const works = {}; const to = button === 'Cancel' ? 'create.closed' : 'create.saving';
+      // the message goes for a moment also when the press works: only where it leads tells
+      for (const key of ['before', 'after']) { await show(key); await use(app(host, key).getByRole('button', { name: button, exact: true })); works[key] = await comes(key, to); }
       // what the page says of a press is what a hand finds on it
       const lost = states['create.name_refused'].looks[size].before.presses[button] === 'lost';
-      say(gone.before === lost, `${size}: today, the first press on ${button} ${gone.before ? 'only takes the message away' : 'works'}, and the page ${gone.before === lost ? 'says so' : 'says otherwise'}`);
+      say(works.before !== lost, `${size}: today, the first press on ${button} ${works.before ? 'works' : 'only takes the message away'}, and the page ${works.before !== lost ? 'says so' : 'says otherwise'}`);
       if (!narrow) say(lost, `${size}: with a mouse, today's press on ${button} is lost`);
-      say(gone.after, `${size}: in the proposal, the first press on ${button} does its work`);
+      say(works.after, `${size}: in the proposal, the first press on ${button} does its work`);
     }
     await page.context().close();
   }
