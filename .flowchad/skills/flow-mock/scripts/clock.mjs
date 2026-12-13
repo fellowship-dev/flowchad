@@ -160,7 +160,7 @@ export function clock(at) {
     const moves = () => ([...moving.values()].some((m) => m.rate && m.at < Infinity) ? 'an animation that was not over'
       : [...moving.values()].some((m) => m.rate) || [...roots].some((r) => r.querySelector('svg [repeatCount=indefinite], svg [repeatDur=indefinite]')) ? 'an animation without an end' : null);
     if (workers.size) return 'a worker that may still say something'; if (stuck) return 'something that never paused'; if (moves()) return moves();
-    const was = looks(); const from = now; const end = now + LATER; const left = [...jobs.values()].filter((j) => j.at > end).sort((a, b) => a.at - b.at); const secs = (ms) => `${+(ms / 1000).toFixed(1)} s`;
+    const was = looks(); const from = now; const end = now + LATER; const left = [...jobs.values()].filter((j) => j.at > end).sort((a, b) => a.at - b.at); const secs = (ms) => `${+(ms / 1000).toFixed(2)} s`;
     const after = async (to) => { const j = first(); const what = j.every ? `a timer every ${secs(j.every)}` : j.args ? `a timer due in ${secs(j.at - from)}` : 'something done frame by frame'; await run(to); return moves() || looks() !== was ? what : null; };
     while (due() <= end) { const what = await after(due()); if (what) return what; }
     for (const j of left) if (jobs.has(j.id)) { const what = await after(j.at); if (what) return what; }

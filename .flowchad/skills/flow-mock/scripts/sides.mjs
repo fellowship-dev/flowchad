@@ -134,7 +134,7 @@ function againIn(looks) {
 // Pixels that are off by the least a screen can show, in pages that are equal in all else.
 const faintIn = (looks) => { const by = Object.entries(looks).filter(([, l]) => l.faint); return by.length ? ` ${by.map(([size, l]) => `On a ${size}, ${l.faint} ${l.faint === 1 ? 'pixel differs' : 'pixels differ'} by one shade, which nobody can see.`).join(' ')}` : ''; };
 
-const BOTH = 'look at both, and press on each: a message that goes after some seconds waits for that.';
+const BOTH = 'look at both, and press on each to let its timers run.';
 // What could still change the page when it was read: of the state itself, and by control of
 // what a press in it came to.
 function stillIn(looks) {
