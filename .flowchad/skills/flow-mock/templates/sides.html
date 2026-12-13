@@ -46,7 +46,7 @@ main { display: flex; flex-direction: column; min-height: 0; }
 #what { flex: 1; min-height: 66px; }
 #what div { display: flex; align-items: center; gap: 10px; }
 #what b { font-size: 19px; line-height: 1.2; }
-#what p { margin: 4px 0 0; max-width: 95ch; font-size: 15px; line-height: 1.35; }
+#what p { margin: 4px 0 0; max-width: 95ch; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
 #more { display: none; }
 .tools { display: flex; gap: 8px; }
 .tools button { white-space: nowrap; }
@@ -70,7 +70,8 @@ iframe { position: absolute; top: 0; left: 0; display: block; border: 0; backgro
   #what b { font-size: 17px; }
   #what p { font-size: 14px; }
   #what:not(.full) p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-  #more { display: block; margin: -8px -8px -8px auto; padding: 0 8px; border: 0; background: none; font-size: 14px; text-decoration: underline; }
+  #what.full p { max-height: 40vh; overflow-y: auto; }
+  #more { display: block; flex: none; margin: -6px -8px -10px auto; padding: 0 8px; border: 0; background: none; font-size: 14px; text-decoration: underline; }
   .tools button { flex: 1 1 auto; padding: 0 6px; font-size: 15px; }
   [data-view] { display: none; }
   aside { width: 100%; border: 0; }
