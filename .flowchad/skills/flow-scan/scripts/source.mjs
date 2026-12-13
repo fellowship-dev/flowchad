@@ -6,39 +6,85 @@ import { createRequire } from 'node:module';
 
 const { parse } = createRequire(import.meta.url)('./vendor/babel-parser.cjs');
 
-const SKIP_DIR = new Set(['node_modules', 'vendor', 'vendors', 'third_party', 'dist', 'build', 'out', 'coverage', 'target', 'storybook-static', '__tests__', '__mocks__', '__fixtures__', 'test', 'tests', 'e2e', 'cypress', 'playwright', 'fixtures', 'mocks']);
 const CODE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const NOT_OURS = /(?:\.d\.[cm]?ts|\.min\.[cm]?js|\.(?:\w*tests?|\w*spec|stories|story|fixture|mock|bench)\.[cm]?[jt]sx?|\.(?:gen|generated)\.[jt]sx?|\.config\.[cm]?[jt]s)$/;
+const PAGE = /\.html?$/;
 const OTHER = { '.vue': 'Vue', '.svelte': 'Svelte', '.astro': 'Astro', '.erb': 'Rails views', '.blade.php': 'Blade', '.hbs': 'Handlebars', '.ejs': 'EJS', '.swift': 'Swift', '.kt': 'Kotlin', '.dart': 'Dart' };
 const BIG = 1_500_000;
+const PAGE_SCRIPTS = 200;
+
+// What is left out, and the words the report uses for it. Nothing is left out without being counted there,
+// except node_modules and .git.
+const TESTS = 'tests, stories and mocks'; const BUILT = 'built or minified'; const BORROWED = "other people's code"; const HIDDEN = 'in folders whose name starts with a dot';
+const LEFT_FILES = [
+  [/\.d\.[cm]?ts$/, 'type declarations'], [/\.min\.[cm]?js$/, BUILT], [/\.(?:\w*tests?|\w*spec|stories|story|fixture|mock|bench)\.[cm]?[jt]sx?$/, TESTS],
+  [/\.(?:gen|generated)\.[jt]sx?$/, 'generated'], [/\.config\.[cm]?[jt]s$/, 'configuration'],
+];
+const TEST_DIR = new Set(['__tests__', '__mocks__', '__fixtures__', 'test', 'tests', 'e2e', 'cypress', 'playwright', 'fixtures', 'mocks']);
+// These are also ordinary names for a part of an app (src/vendors, app/build), so they are left out only
+// where such a folder belongs: at the top of a project, or among the files a site serves as they are.
+const TOP_DIR = { build: BUILT, out: BUILT, target: BUILT, coverage: BUILT, vendor: BORROWED, vendors: BORROWED };
+const ANY_DIR = { dist: BUILT, 'storybook-static': BUILT, third_party: BORROWED };
+const PROJECT = /^(?:package\.json|composer\.json|Gemfile|go\.mod|Cargo\.toml|pom\.xml|build\.gradle(?:\.kts)?|pyproject\.toml)$/;
+const SERVED = /^(?:public|static|assets|www|wwwroot)$/;
+function leftFolder(name, dir, top) {
+  if (name.startsWith('.')) return HIDDEN;
+  if (TEST_DIR.has(name)) return TESTS;
+  if (Object.hasOwn(ANY_DIR, name)) return ANY_DIR[name];
+  return Object.hasOwn(TOP_DIR, name) && (top || SERVED.test(path.basename(dir))) ? TOP_DIR[name] : null;
+}
+// How many files of code a folder holds that is not opened.
+function holds(dir) {
+  let n = 0; let seen = 0; const todo = [dir];
+  while (todo.length && seen < 50_000) {
+    const d = todo.pop(); let entries; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) { seen++; if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== '.git') todo.push(path.join(d, e.name)); } else if (e.isFile() && (CODE.test(e.name) || PAGE.test(e.name))) n++; }
+  }
+  return n;
+}
 
 function walk(dir, out, root) {
+  const rel = (p) => path.relative(root, p).split(path.sep).join('/');
   let entries;
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { out.unread.push({ file: path.relative(root, dir), why: 'could not be opened' }); return; }
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { out.unread.push({ file: rel(dir), why: 'could not be opened' }); return; }
+  const top = dir === root || entries.some((e) => PROJECT.test(e.name));
   for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const p = path.join(dir, e.name);
+    if (e.name === 'node_modules' || e.name === '.git') continue;
     if (e.isDirectory()) {
-      if (e.name.startsWith('.') || SKIP_DIR.has(e.name)) continue;
-      walk(p, out, root);
+      const why = leftFolder(e.name, dir, top);
+      if (!why) walk(p, out, root); else { const n = holds(p); if (n) out.leave(why, `${rel(p)}/`, n); }
+    } else if (e.isSymbolicLink()) {
+      let folder = false; try { folder = fs.statSync(p).isDirectory(); } catch { /* it leads nowhere */ }
+      if (folder || CODE.test(e.name) || PAGE.test(e.name)) out.unfollowed.push(rel(p));
     } else if (e.isFile()) {
       const other = Object.keys(OTHER).find((x) => e.name.endsWith(x));
       if (other) out.other[OTHER[other]] = (out.other[OTHER[other]] || 0) + 1;
       else if (e.name === 'package.json') out.packages.push(p);
       else if (/^(?:ts|js)config(?:\.[\w-]+)?\.json$/.test(e.name)) out.configs.push(p);
-      else if (/\.html?$/.test(e.name)) out.html.push(p);
-      else if (CODE.test(e.name)) { if (NOT_OURS.test(e.name)) out.skipped++; else out.code.push(p); }
+      else if (PAGE.test(e.name)) out.html.push(p);
+      else if (CODE.test(e.name)) { const why = LEFT_FILES.find(([re]) => re.test(e.name))?.[1]; if (why) out.leave(why, rel(p)); else out.code.push(p); }
     }
   }
 }
 
-// JSON with comments and trailing commas, as tsconfig.json allows. Strings are
-// stepped over, so a path alias like "@/*" does not open a comment.
+// JSON with comments and trailing commas, as tsconfig.json allows. One pass, so no file can make it slow.
 export function looseJson(text) {
-  const bare = text.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === '"' ? m : ' '));
-  try { return JSON.parse(bare.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (m) => (m[0] === '"' ? m : ''))); } catch { return null; }
+  const out = []; let comma = -1;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '/' && text[i + 1] === '/') { const end = text.indexOf('\n', i); i = end < 0 ? text.length : end; } else if (c === '/' && text[i + 1] === '*') { const end = text.indexOf('*/', i + 2); i = end < 0 ? text.length : end + 1; } else if (c === '"') {
+      const from = i++; while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+      out.push(text.slice(from, i + 1)); comma = -1;
+    } else if (c === ',') { comma = out.length; out.push(c); } else if (/[\s\ufeff]/.test(c)) out.push(' '); else { if (/[}\]]/.test(c) && comma >= 0) out[comma] = ''; comma = -1; out.push(c); }
+  }
+  try { return JSON.parse(out.join('')); } catch { return null; }
 }
 
-const generated = (text) => /@generated|DO NOT EDIT|eslint-disable \*\/\s*\/\/ @ts-nocheck/i.test(text.slice(0, 600)) || (text.length > 5000 && text.length / (text.split('\n').length) > 400);
+// Text of the repository for a terminal, a page or a file: one line, with what would move the cursor, colour
+// the screen or turn the writing around shown as a mark.
+export const plain = (s) => String(s ?? '').replace(/\t/g, '  ').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, '\ufffd');
+
+const generated = (text) => (/@generated|DO NOT EDIT|eslint-disable \*\/\s*\/\/ @ts-nocheck/i.test(text.slice(0, 600)) ? 'generated' : text.length > 5000 && text.length / (text.split('\n').length) > 400 ? BUILT : null);
 
 function parseCode(text, ext, startLine = 1) {
   const ts = /ts/.test(ext);
@@ -50,62 +96,80 @@ function parseCode(text, ext, startLine = 1) {
 export class Repo {
   constructor(root, until = Infinity) {
     this.root = fs.realpathSync(root);
-    const found = { code: [], html: [], packages: [], configs: [], other: {}, unread: [], skipped: 0 };
+    this.left = new Map(); // why -> [{ file, count }]
+    const found = { code: [], html: [], packages: [], configs: [], other: {}, unread: [], unfollowed: [], leave: (...a) => this.leave(...a) };
     walk(this.root, found, this.root);
-    this.other = found.other; this.unread = found.unread; this.skipped = found.skipped;
+    this.other = found.other; this.unread = found.unread; this.unfollowed = found.unfollowed;
     this.modules = new Map(); // path -> { file, text, ast, exports }
-    this.unreached = 0; for (const p of found.code) { if (Date.now() > until) this.unreached++; else this.read(p); }
-    for (const p of found.html) this.readPage(p);
+    this.until = until; this.unreached = 0;
+    for (const p of found.code) { if (Date.now() > until) this.unreached++; else this.read(p); }
+    for (const p of found.html) { if (Date.now() > until) this.unreached++; else this.readPage(p); }
     this.deps = new Set(); this.packages = new Map(); // workspace package name -> { dir, json }
     for (const p of found.packages) {
-      const json = looseJson(fs.readFileSync(p, 'utf8'));
+      const json = this.json(p);
       if (!json) continue;
-      for (const k of ['dependencies', 'devDependencies', 'peerDependencies']) for (const d of Object.keys(json[k] || {})) this.deps.add(d);
-      if (json.name) this.packages.set(json.name, { dir: path.dirname(p), json });
+      for (const k of ['dependencies', 'devDependencies', 'peerDependencies']) if (json[k] && typeof json[k] === 'object') for (const d of Object.keys(json[k])) this.deps.add(d);
+      if (json.name && typeof json.name === 'string') this.packages.set(json.name, { dir: path.dirname(p), json });
     }
     this.aliases = found.configs.flatMap((p) => this.readAliases(p));
     this.cache = new Map();
   }
 
+  leave(why, file, count = 1) { if (!this.left.has(why)) this.left.set(why, []); this.left.get(why).push({ file, count }); }
+  // What a file says, or null with the reason noted.
+  text(p) {
+    try {
+      if (fs.statSync(p).size > BIG) { this.leave('over 1.5 MB', this.rel(p)); return null; }
+      return fs.readFileSync(p, 'utf8');
+    } catch (e) { this.unread.push({ file: this.rel(p), why: e.code || 'could not be read' }); return null; }
+  }
+  json(p) {
+    const text = this.text(p); if (text === null) return null;
+    const json = looseJson(text); if (json && typeof json === 'object') return json;
+    this.unread.push({ file: this.rel(p), why: 'is not JSON' }); return null;
+  }
+
   rel(p) { return path.relative(this.root, p).split(path.sep).join('/'); }
 
   read(p) {
-    let text;
-    try { text = fs.readFileSync(p, 'utf8'); } catch (e) { this.unread.push({ file: this.rel(p), why: e.code || 'could not be read' }); return; }
-    if (text.length > BIG || generated(text)) { this.skipped++; return; }
+    const text = this.text(p); if (text === null) return;
+    const why = generated(text); if (why) { this.leave(why, this.rel(p)); return; }
     try { this.add(p, text, parseCode(text, path.extname(p))); } catch (e) { this.unread.push({ file: this.rel(p), why: `does not parse: ${String(e.message).slice(0, 120)}` }); }
   }
 
-  // The scripts written in a page are code too, at the page's own line numbers.
+  // The scripts written in a page are code too, at the page's own line numbers. Read from front to back once: a
+  // script that is never closed runs to the end of the page, as it does in a browser.
   readPage(p) {
-    const text = fs.readFileSync(p, 'utf8');
-    if (text.length > BIG) { this.skipped++; return; }
-    let n = 0;
-    for (const m of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
-      if (/\bsrc\s*=/.test(m[1]) || !m[2].trim()) continue;
-      const type = m[1].match(/\btype\s*=\s*["']?([^"'\s>]+)/i);
-      if (type && !/^(?:module|text\/javascript|application\/javascript)$/i.test(type[1])) continue;
-      const at = m.index + m[0].indexOf('>') + 1;
-      const line = text.slice(0, at).split('\n').length;
+    const text = this.text(p); if (text === null) return;
+    const lines = text.split('\n'); const open = /<script(?=[\s/>])/gi; const close = /<\/script(?=[\s/>])/gi; let n = 0; let line = 1; let counted = 0;
+    for (let m = open.exec(text); m; m = open.exec(text)) {
+      const at = text.indexOf('>', m.index) + 1; if (!at) return;
+      const about = text.slice(m.index + 7, at - 1); close.lastIndex = at; const end = close.exec(text)?.index ?? text.length; open.lastIndex = end;
+      if (/\bsrc\s*=/i.test(about)) continue;
+      const type = about.match(/\btype\s*=\s*["']?([^"'\s>]+)/i);
+      if (type && !/^(?:module|text\/javascript|application\/javascript)$/i.test(type[1])) { if (/babel|jsx|typescript/i.test(type[1])) this.unread.push({ file: this.rel(p), why: `a script of type ${type[1].slice(0, 40)} in it is not read` }); continue; }
+      const code = text.slice(at, end); if (!code.trim()) continue;
+      if (n === PAGE_SCRIPTS || Date.now() > this.until) { this.unread.push({ file: this.rel(p), why: `only its first ${n} scripts were read` }); return; }
+      for (let i = text.indexOf('\n', counted); i >= 0 && i < at; i = text.indexOf('\n', i + 1)) line++;
+      counted = at;
       const key = n++ ? `${p}#${n}` : p;
-      try { this.add(key, text, parseCode(m[2], '.js', line), p); } catch (e) { this.unread.push({ file: this.rel(p), why: `a script in it does not parse: ${String(e.message).slice(0, 120)}` }); }
+      try { this.add(key, text, parseCode(code, '.js', line), p, lines); } catch (e) { this.unread.push({ file: this.rel(p), why: `a script in it does not parse: ${String(e.message).slice(0, 120)}` }); }
     }
   }
 
-  add(key, text, ast, p = key) {
-    const mod = { key, path: p, file: this.rel(p), text, lines: text.split('\n'), ast, page: key !== p || /\.html?$/.test(p) };
+  add(key, text, ast, p = key, lines = text.split('\n')) {
+    const mod = { key, path: p, file: this.rel(p), text, lines, ast, page: key !== p || /\.html?$/.test(p) };
     const tag = (node) => { for (const c of children(node)) { c.mod = mod; tag(c); } };
     tag(ast.program); ast.program.mod = mod;
     this.modules.set(key, mod);
   }
 
   readAliases(p) {
-    const json = looseJson(fs.readFileSync(p, 'utf8'));
-    const o = json?.compilerOptions;
-    if (!o) return [];
-    const dir = path.dirname(p); const base = path.resolve(dir, o.baseUrl || '.');
-    const out = Object.entries(o.paths || {}).filter(([, to]) => Array.isArray(to)).map(([from, to]) => ({ scope: dir, from, to: to.map((t) => path.resolve(base, t)) }));
-    if (o.baseUrl) out.push({ scope: dir, from: '*', to: [path.join(base, '*')] });
+    const o = this.json(p)?.compilerOptions;
+    if (!o || typeof o !== 'object') return [];
+    const dir = path.dirname(p); const from = typeof o.baseUrl === 'string' ? o.baseUrl : null; const base = path.resolve(dir, from || '.');
+    const out = Object.entries(o.paths || {}).filter(([, to]) => Array.isArray(to)).map(([name, to]) => ({ scope: dir, from: name, to: to.filter((t) => typeof t === 'string').map((t) => path.resolve(base, t)) }));
+    if (from) out.push({ scope: dir, from: '*', to: [path.join(base, '*')] });
     return out;
   }
 
@@ -158,7 +222,7 @@ export class Repo {
       const [head, tail] = k.split('*');
       if (tail !== undefined && key.startsWith(head) && key.endsWith(tail)) to = pick(v)?.replace('*', key.slice(head.length, key.length - tail.length || undefined));
     }
-    const tries = [to, ...(sub ? [sub, `src/${sub}`] : [json.source, json.module, json.main, 'src/index', 'index'])].filter(Boolean);
+    const tries = [to, ...(sub ? [sub, `src/${sub}`] : [json.source, json.module, json.main, 'src/index', 'index'])].filter((t) => t && typeof t === 'string');
     for (const t of tries) { const m = this.file(path.join(dir, t)) || this.file(path.join(dir, t.replace(/(^|\/)dist\//, '$1src/'))); if (m) return m; }
     return null;
   }

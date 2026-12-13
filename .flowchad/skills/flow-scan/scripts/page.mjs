@@ -1,8 +1,9 @@
 // page.mjs — the scan as one page: nothing loaded from elsewhere, and every
 // word that came from the repository written as text.
 import { readLines } from './scan.mjs';
+import { plain } from './source.mjs';
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]).replace(/[\u0000-\u0008\u000b-\u001f‪-‮⁦-⁩]/g, '');
+export const esc = (s) => plain(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const CSS = `
 :root { --page: #f3f4f1; --card: #fff; --ink: #1c211d; --soft: #566058; --line: #d5dad3; --mark: #a34a08; --mark-soft: #fbe9d7; color-scheme: light dark; }

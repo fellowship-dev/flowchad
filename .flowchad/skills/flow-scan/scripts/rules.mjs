@@ -15,7 +15,14 @@ const REPEATS = /\b(?:save|update|edit|toggle|set|delete|remove|revoke|login|log
 // What cannot be taken back once it is pressed.
 export const FINAL = /\b(?:delete|destroy|erase|wipe|purge|pay|buy|purchase|check ?out|place order|send|publish|transfer)\b/i;
 const FINAL_CALL = /\b(?:delete|destroy|erase|wipe|purge|pay|purchase|buy|publish)\b/i; // the same, from a function's name alone
-const ASIDE = /track|analytic|telemetry|heartbeat|ping|beacon|prefetch|preload|warm|log(?:Event|Error)|metric|vitals/i;
+// A request sent to measure, to keep a connection alive or to fetch early, by a whole word of its name or address.
+// Never one that changes or removes a thing (PUT, PATCH, DELETE). What this sets aside is counted as a doubt.
+const ASIDE = /\b(?:track(?: (?:event|page|view|click)\w*)?|analytics|telemetry|heartbeat|ping|beacon|prefetch|preload|warm ?up|log (?:event|error)|web ?vitals)\b/i;
+const measures = (q) => !/^(?:PUT|PATCH|DELETE)$/.test(q.verb || '') && ASIDE.test(split(named(q)));
+
+const GRANTED = 'an answer the screen takes for granted, so something has to load it first';
+const MANY = 'one request too many in a single function to be tried one at a time';
+const LOST = 'a request the scan met once and could not reach again to make it fail';
 
 const GAP = '⋯'; // a value nobody can know, told apart from the dots an app writes itself
 const words = (tree, may = false, out = []) => { // what can be read, one line for each element
@@ -75,8 +82,10 @@ export class Scan {
   // Places in the code that ask a server, and how many of them a screen or a handler led to.
   sites() {
     const all = new Map(); const server = /(?:^|\/)(?:server|api|functions|workers?|scripts|bin|cli|migrations|e2e)\//i;
-    for (const mod of this.repo.modules.values()) if (!server.test(mod.file)) visit(mod.ast.program, (n) => { if (n.type === 'CallExpression' && /^(?:(?:window\.)?fetch|use(?:Infinite)?Query|useSWR|useMutation|axios(?:\.\w+)?)$/.test(called(n))) all.set(spot(n), at(n)); return true; });
-    const lost = [...all].filter((x) => !this.m.ran.has(x[0])); this.asks = { all: all.size, led: all.size - lost.length, lost: lost.map((x) => x[1]).sort() };
+    const theirs = new Map();
+    for (const mod of this.repo.modules.values()) visit(mod.ast.program, (n) => { if (n.type === 'CallExpression' && /^(?:(?:window\.)?fetch|use(?:Infinite)?Query|useSWR|useMutation|axios(?:\.\w+)?)$/.test(called(n))) (server.test(mod.file) ? theirs : all).set(spot(n), n); return true; });
+    for (const [id, n] of theirs) if (this.m.ran.has(id)) all.set(id, n); else this.doubt('a request in a folder named as a server names them (api, server, functions, scripts…), which no screen led to', n);
+    const lost = [...all].filter((x) => !this.m.ran.has(x[0])); this.asks = { all: all.size, led: all.size - lost.length, theirs: theirs.size, lost: lost.map((x) => at(x[1])).sort() };
   }
 
   // ---------- running something, and putting everything back ----------
@@ -152,7 +161,7 @@ export class Scan {
       if (!swallowed && s.error.text !== s.unseen.text) { r.told.add(key); this.seen.told++; continue; }
       const verdict = judge(s, key);
       if (verdict.kind === 'told') { r.told.add(key); this.seen.told++; continue; }
-      if (verdict.kind === 'before') { this.doubt('an answer the screen takes for granted, so something has to load it first', t.node); continue; }
+      if (verdict.kind === 'before') { this.doubt(GRANTED, t.node); continue; }
       const over = this.fills(r, { id: `answer of ${key}`, ...this.askedBy(t), asks: flag('enabled') && !isLit(flag('enabled'), undefined) ? flag('enabled') : null, run: (how) => this.m.queries.set(key, how === 'fail' ? (swallowed ? 'swallowed' : 'error') : how), done: () => this.m.queries.delete(key) });
       if (over) { this.addFill(over, thing(t, this.m), r, { node: callIn(t, r), asks: t.node, key: `${r.name}|${key}` }); continue; }
       if (verdict.kind === 'same') continue;
@@ -280,7 +289,7 @@ export class Scan {
     const quiet = [...this.findings].filter(([, f]) => f.kind === 'quiet' && f.rule === 1 && f.harm >= 4); const has = (n) => this.m.clients.some((c) => c.props.get(n)?.v?.k === 'obj'); const made = (re) => [...this.repo.modules.values()].some((x) => re.test(x.text));
     const central = this.repo.deps.has('@tanstack/react-query') && (!this.m.clients.length || (!has('queryCache') && made(/new QueryCache\(/)) || (!has('mutationCache') && made(/new MutationCache\(/)));
     if (quiet.length > 3 && !this.seen.toldWrites) for (const [k, f] of quiet) { this.findings.delete(k); this.doubt('a failed write this app shows nowhere: either it tells of none, or it does so in one place the scan did not find', f.node); }
-    if (central) for (const [k, f] of this.findings) if (/^(?:none|other|gone|blank|quiet)$/.test(f.kind) && f.library) { this.findings.delete(k); this.doubt("the app's own query client was not found, and it may report every failure", f.node); }
+    if (central) for (const [k, f] of this.findings) if (/^(?:none|other|gone|blank|beside|quiet)$/.test(f.kind) && f.library) { this.findings.delete(k); this.doubt("the app's own query client was not found, and it may report every failure", f.node); }
   }
 
   addQuery({ key, t, verdict: v, swallowed, r, act = null }, screens) {
@@ -295,8 +304,8 @@ export class Scan {
       flash: [1, `While ${what} is still loading, the screen already says ${q(v.says)}.`, 2],
     })[v.kind];
     const says = (f) => S(list(f.things, 'or'), f.things.length > 1 ? { ...v, lost: undefined } : v)[1] + (v.early ? ' It also says so while it is still loading.' : '') + still;
-    const [harm, , rule] = S(name, v);
-    this.add({ rule, kind: v.kind, harm: act && v.kind === 'blank' ? 3 : harm, final: !!act && v.kind !== 'flash', act, library, things: [name], says, node: t.frames[0] && !r.effect ? callIn(t, r) : t.node, also: swallowed?.node && `the failure is turned into an answer at ${at(swallowed.node)}`, component: r.name, screens, sure: v.sure ? 'high' : 'medium', key: `${spot(r.node)}|${v.kind}|${v.says || ''}`, asks: t.node });
+    const [harm, , rule] = S(name, v); const beside = !!act && v.kind === 'blank'; // missing beside something final: never only “apart”
+    this.add({ rule, kind: beside ? 'beside' : v.kind, harm: beside ? 3 : harm, final: !!act && v.kind !== 'flash', act, library, things: [name], says, node: t.frames[0] && !r.effect ? callIn(t, r) : t.node, also: swallowed?.node && `the failure is turned into an answer at ${at(swallowed.node)}`, component: r.name, screens, sure: v.sure ? 'high' : 'medium', key: `${spot(r.node)}|${v.kind}|${v.says || ''}`, asks: t.node });
   }
 
   // ---------- requests made when a screen opens ----------
@@ -312,13 +321,13 @@ export class Scan {
         return { after, out };
       }, { mode, initial: true });
       const first = start(null); const asked = unique(first.log.filter((x) => x.type === 'request'));
+      for (const q of asked.slice(8)) this.doubt(MANY, where(q));
       for (const q of asked.slice(0, 8)) {
         this.seen.requests.add(spot(where(q)));
-        if (ASIDE.test(named(q))) continue;
         const runs = {}; let big = false;
         for (const [n, mode] of [['error', 'fail'], ['pending', 'pause'], ['none', 'none'], ['full', 'full']]) { const g = start({ key: q.key, how: mode }, true); if (g.tooMuch || !g.value) { big = true; break; } runs[n] = g; }
         if (big) { this.doubt('a component too large to work through', q.node); continue; }
-        if (!runs.error.hit) continue;
+        if (!runs.error.hit) { this.doubt(LOST, where(q)); continue; }
         const heard = this.heard(runs.error, runs.full, r);
         if (heard.told) { this.seen.told++; continue; }
         if (heard.unsure) { this.doubt('a failure handed to code the scan cannot read', q.node); continue; }
@@ -326,6 +335,7 @@ export class Scan {
         const over = this.fills(r, { id: `answer@${spot(q.node)}*`, path: q.path, names: q.stack.map((n) => called(n)), run: (how, m) => { m.mode = { key: q.key, how, mark: true }; } });
         if (over) { this.addFill(over, thing({ node: where(q), options: UNDEF, url: q.url, what: q.what }, this.m), r, { node: where(q), asks: where(q), key: spot(where(q)) }); continue; }
         const v = judge(s, spot(q.node));
+        if (v.kind === 'before') this.doubt(GRANTED, where(q));
         if (v.kind === 'same' || v.kind === 'before' || v.kind === 'told' || v.kind === 'flash') continue;
         this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url, what: q.what }, verdict: v, r }, this.reach.screens(r.node));
       }
@@ -354,14 +364,16 @@ export class Scan {
     const good = call(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads });
     if (good.tooMuch) { this.doubt('a handler too large to work through', h.node); return good.handlers; }
     const asked = unique(good.log.filter((x) => x.type === 'request'));
+    for (const q of asked.slice(14)) this.doubt(MANY, where(q));
     for (const q of asked.slice(0, 14)) {
       this.seen.requests.add(spot(where(q)));
-      if (ASIDE.test(named(q)) || q.aside) continue;
+      if (q.aside) { this.doubt('a request sent on the way out or only to fill a cache, so its failure was not judged', where(q)); continue; }
+      if (measures(q)) { this.doubt('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', where(q)); continue; }
       for (const how of q.http ? ['fail', 'http'] : ['fail']) {
         const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
         const bad = call(mode, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
         if (bad.tooMuch) { this.doubt('a handler too large to work through', h.node); break; }
-        if (!bad.hit) continue;
+        if (!bad.hit) { this.doubt(LOST, where(q)); continue; }
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.doubt('a handler too large to work through', h.node); break; }
         const heard = this.heard(bad, fine, r, h, q);
         if (heard.told) { this.seen.told++; if (q.write) this.seen.toldWrites++; continue; }
@@ -515,7 +527,7 @@ export class Scan {
   // ---------- links, and values nothing sets ----------
 
   links() {
-    const d = deadLinks(this.repo, this.found); this.linked = d.checked;
+    const d = deadLinks(this.repo, this.found); this.linked = d.checked; for (const [why, n] of d.unsure) this.doubt(why, n);
     for (const l of d.out) this.add({ rule: 6, kind: 'link', harm: 4, says: `This link goes to ${l.path}, and the app has no such page.`, node: l.node, component: null, screens: this.reach.screens(l.node), sure: 'high', key: `link ${spot(l.node)}` });
   }
   deadStates() {

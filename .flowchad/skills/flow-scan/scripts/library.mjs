@@ -2,9 +2,9 @@
 // browser, React and Preact, the request libraries, the stores. A call nobody
 // here knows is noted as unknown and never taken for an answer.
 import { spot, visit } from './source.mjs';
-import { ERROR, FALSE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, fail, isLit, lit, native, obj, ok, sym } from './machine.mjs';
+import { ERROR, FALSE, KNOWN_ERROR, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, fail, isLit, lit, native, obj, ok, singled, sym } from './machine.mjs';
 
-const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
+export const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
 const cut = (s) => (s.length > 160 ? `${s.slice(0, 80)}~${s.length}` : s);
 const isFn = (v) => v && (v.k === 'fn' || v.k === 'native');
 
@@ -315,7 +315,7 @@ function fetchCall(m, a, node) {
   const verb = how.k === 'lit' ? String(how.v || 'GET').toUpperCase() : how.k === 'cond' ? '?' : 'GET';
   const url = a[0]?.k === 'sym' && a[0].parts ? a[0].parts.map((p) => (p.k === 'lit' ? p.v : '…')).join('') : a[0]?.k === 'lit' ? a[0].v : null;
   const none = sym(`body@${spot(node)}`, { t: true });
-  return m.request({ node, what: 'fetch', url, path: pathOf(m, a[0]), data: o?.k === 'obj' ? opt(m, o, 'body') : null, aside: o?.k === 'obj' && m.truth(opt(m, o, 'keepalive')) !== false, write: verb !== 'GET' && verb !== 'HEAD' && verb !== '?', value: response(true, sym(m.answerId(node), { t: true, full: true }), node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: none.id }, node) });
+  return m.request({ node, what: 'fetch', url, path: pathOf(m, a[0]), data: o?.k === 'obj' ? opt(m, o, 'body') : null, verb, aside: o?.k === 'obj' && m.truth(opt(m, o, 'keepalive')) === true, write: verb !== 'GET' && verb !== 'HEAD' && verb !== '?', value: response(true, sym(m.answerId(node), { t: true, full: true }), node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: none.id }, node) });
 }
 function clientCall(m, c, a, node) {
   const name = c.path.split('.').pop();
@@ -325,7 +325,7 @@ function clientCall(m, c, a, node) {
   const full = sym(m.answerId(node), { t: true, full: true });
   const o = a.find((x) => x?.k === 'obj' && x.props.has('method')); const verb = o ? m.settle(opt(m, o, 'method')) : UNDEF;
   const write = /^\$?(?:post|put|patch|delete|mutate)$/i.test(name) || (verb.k === 'lit' && !/^(?:get|undefined)$/i.test(String(verb.v)));
-  const sent = { path: c.kind === 'hono' ? c.path.replace(/\./g, '/') : pathOf(m, a[0]) || (o && pathOf(m, opt(m, o, 'url'))), data: arr(a) };
+  const sent = { verb: (verb.k === 'lit' && verb.v ? String(verb.v) : name.replace('$', '')).toUpperCase(), path: c.kind === 'hono' ? c.path.replace(/\./g, '/') : pathOf(m, a[0]) || (o && pathOf(m, opt(m, o, 'url'))), data: arr(a) };
   if (c.kind === 'axios') return hooked(m, c, m.request({ node, what: c.path, write, ...sent, value: obj({ data: full, status: lit(200), headers: sym('headers', { t: true }) }), none: obj({ data: { k: 'empty', id: full.id }, status: lit(200) }) }));
   if (c.kind === 'hono') return m.request({ node, what: c.path, write, ...sent, value: response(true, full, node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: full.id }, node) });
   return m.request({ node, what: c.path, write, ...sent });
@@ -443,7 +443,7 @@ function symMember(m, v, n, name, node) {
   if (v.id === 'Promise') return null;
   if (v.id === 'JSON' && n === 'stringify') return native(n, ([x = UNDEF]) => sym(`JSON.stringify(${cut(m.ser(x))})`, { of: x }));
   if (v.full && n === 'length') return sym(`${v.id}.length`, { t: true, pos: true });
-  if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && !/location|history|router|navigat/i.test(v.id)) return native(n, (a) => sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {}));
+  if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && !/location|history|router|navigat/i.test(v.id)) return native(n, (a) => (/^(?:starts|ends)With$/.test(n) && a[0]?.k === 'lit' && singled(v, a[0].v) ? FALSE : sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {})));
   if (LIST.test(n) && !/^(?:push|entries|keys|values|with|fill|find|at|join|replace)$/.test(n) && !/outer|form|table|navigat/i.test(v.id)) return list(m, v, n, node);
   return null;
 }
@@ -490,7 +490,7 @@ function list(m, v, n, node) {
         if (!open && isFn(f)) { const all = items.map((x, i) => m.truth(call(x, i))); if (n === 'some' && all.includes(true)) return TRUE; if (n === 'every' && all.includes(false)) return FALSE; if (all.every((t) => typeof t === 'boolean')) return bool(n === 'every'); }
         return sym(`${cut(m.ser(v))}.${n}(${cut(m.ser(f))})`, { bool: true });
       }
-      case 'includes': if (!open && a[0]?.k === 'lit' && items.every((x) => x.k === 'lit')) return bool(items.some((x) => x.v === a[0].v)); return !open && !items.length ? FALSE : sym(`${cut(m.ser(v))}.includes(${cut(m.ser(f))})`, { bool: true });
+      case 'includes': if (a[0] && items.length && !open && items.every((x) => x.k === 'lit' && singled(a[0], x.v))) return FALSE; if (v.k === 'sym' && a[0]?.k === 'lit' && singled(v, a[0].v)) return FALSE; if (!open && a[0]?.k === 'lit' && items.every((x) => x.k === 'lit')) return bool(items.some((x) => x.v === a[0].v)); return !open && !items.length ? FALSE : sym(`${cut(m.ser(v))}.includes(${cut(m.ser(f))})`, { bool: true });
       case 'reduce': case 'reduceRight': if (!open && !items.length) return a[1] ?? UNDEF; return sym(`${cut(m.ser(v))}.reduce(${cut(m.ser(f))})`);
       case 'indexOf': case 'findIndex': return !open && !items.length ? lit(-1) : sym(`${cut(m.ser(v))}.${n}(${cut(m.ser(f))})`);
       case 'join': return !open && items.every((x) => x.k === 'lit') ? lit(items.map((x) => x.v).join(a[0]?.v ?? ',')) : sym(`${cut(m.ser(v))}.join()`);
@@ -531,6 +531,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (/^use[A-Z]/.test(name)) return isFn(args[0]) && /callback|event|handler|debounce|throttle|memo/i.test(name) ? args[0] : sym(`${id}@${spot(node)}`, /Client|Router|Form|Table|Virtual/.test(name) ? { t: true } : {});
   if (isFn(args[0]) && /^(?:observer|memo|connect|track|debounce|throttle|once|memoize|with[A-Z]\w*|wrap\w*|styled)$/.test(name)) return args[0];
   if (/\b(?:observer|connect|with[A-Z]\w*)\(/.test(id) && isFn(args[0])) return args[0];
+  if (/^is[A-Z]/.test(name) && KNOWN_ERROR.test(name) && args[0]?.k === 'sym' && args[0].id === ERROR.id) return FALSE;
   const path = args.slice(0, 2).find((x) => x && ((x.k === 'lit' && typeof x.v === 'string') || x.parts));
   const start = path && (path.k === 'lit' ? path.v : path.parts[0].k === 'lit' ? path.parts[0].v : '');
   if (start && /^(?:\/api\/|https?:\/\/)/.test(start) && !m.initial && !/^(?:startsWith|endsWith|includes|open\w*|\w*URL|\w*[lL]ink|match|navigate|push|replace|split|test|cn|replaceAll)$/.test(name)) return m.request({ node, what: id, url: start, path: pathOf(m, path), data: arr(args), write: !READS.test(name) && args.some((x) => x?.k === 'lit' && /^(?:POST|PUT|PATCH|DELETE)$/.test(x.v)) || /^(?:post|put|patch|delete)/i.test(name) });

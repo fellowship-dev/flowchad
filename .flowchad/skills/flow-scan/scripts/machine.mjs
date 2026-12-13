@@ -7,7 +7,7 @@
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
 import { spot } from './source.mjs';
-import { callUnknown, external, globalValue, member, settleClient } from './library.mjs';
+import { callUnknown, external, globalValue, last, member, settleClient } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
 export const UNDEF = lit(undefined); export const NULL = lit(null); export const TRUE = lit(true); export const FALSE = lit(false);
@@ -38,6 +38,13 @@ export const called = (node) => {
   if (/^TS|^Parenthesized/.test(c.type)) return called(c.expression);
   return '';
 };
+// The failure the scan asks about is an ordinary one: the connection is lost, or the server breaks (500). An app
+// that picks one kind out (signed out, not found, already taken) does nothing for that one, so telling a person
+// only of that kind is not telling them of failures.
+export const KNOWN_ERROR = /unauth|forbidden|not.?found|conflict|validation|invalid|expired|session|abort|cancel/i;
+const STATUS = /\.(?:status|statusCode|httpStatus)$/; const ORDINARY = /network|fetch|offline|connect|time.?d?.?out|internal|server|unknown|type.?error|unavailable|5\d\d|^\W*$/i;
+const ofApp = (v) => v.k === 'sym' && !!v.err && /^the error(?:\.|\[|$)/.test(v.id);
+export const singled = (v, x) => ofApp(v) && (typeof x === 'number' ? x !== 500 : typeof x === 'string' && !ORDINARY.test(x));
 const SHORT = Symbol('optional chain stopped');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
@@ -190,6 +197,7 @@ export class Machine {
       if (a.k !== 'sym') return FALSE;
       if (a.pos && typeof b.v === 'number' && b.v <= 0) return FALSE;
       if (/^(?:Abort|Cancel)/.test(String(b.v))) return FALSE; // a request that was called off did not fail
+      if (singled(a, b.v)) return FALSE;
       const id = `${a.id}===${this.ser(b)}`;
       if (this.assume.has(id)) return bool(this.assume.get(id));
       return sym(id, { bool: true, eq: { id: a.id, v: b.v } });
@@ -578,6 +586,8 @@ export class Machine {
     if ((a.k === 'lit' || a.k === 'empty') && (b.k === 'lit' || b.k === 'empty')) {
       switch (op) { case '<': return bool(x < y); case '>': return bool(x > y); case '<=': return bool(x <= y); case '>=': return bool(x >= y); case '-': return lit(x - y); case '*': return lit(x * y); case '/': return lit(x / y); case '%': return lit(x % y); default: }
     }
+    if (op === 'instanceof' && ofApp(a) && KNOWN_ERROR.test(b.name || last(b.id || ''))) return FALSE;
+    if (ofApp(a) && typeof y === 'number' && STATUS.test(a.id) && /^[<>]=?$/.test(op) && !{ '<': 500 < y, '>': 500 > y, '<=': 500 <= y, '>=': 500 >= y }[op]) return FALSE;
     if (a.pos && typeof y === 'number') { if (op === '>' && y <= 0) return TRUE; if (op === '>=' && y <= 1) return TRUE; if (op === '<' && y <= 1) return FALSE; if (op === '<=' && y <= 0) return FALSE; }
     if (b.pos && typeof x === 'number') return this.binary({ '<': '>', '>': '<', '<=': '>=', '>=': '<=' }[op] || op, b, { ...a, again: true });
     return sym(`(${this.ser(a)}${op}${this.ser(b)})`, { bool: /^(?:<|>|<=|>=|in|instanceof)$/.test(op) });
@@ -792,9 +802,9 @@ export class Machine {
   // The name of an answer; the one the scan asks about can be told from every other that comes the same way.
   answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
-  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, aside = false }) {
+  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, verb = '', aside = false }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
-    this.note('request', { key, node, what, url, path, data, write, aside: aside || !!this.warm, http: !!http, frames: this.frames.slice() });
+    this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, frames: this.frames.slice() });
     const full = sym(this.answerId(node), { t: true, full: true });
     if (this.mode?.key !== key) return ok(value ?? full);
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);
