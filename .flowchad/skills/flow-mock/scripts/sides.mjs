@@ -212,12 +212,10 @@ async function pressEach(page, url, state, size, l) {
   }
 }
 
-// How much differs in the picture where most does, and whether that is out of sight. A
-// browser may round the edge of what lies on half a pixel one way or the other: one step
-// of 255, which nobody sees and which is no difference.
+// How much differs in the picture where most does, and whether that is out of sight.
 function sharesOf(a, b) {
   if (a.length !== b.length) return { share: null, below: false };
-  const all = a.map((shot, i) => (shot.equals(b[i]) ? 0 : comparePictures(readPng(shot), readPng(b[i]), { slack: 1 })?.share ?? null));
+  const all = a.map((shot, i) => (shot.equals(b[i]) ? 0 : comparePictures(readPng(shot), readPng(b[i]))?.share ?? null));
   return { share: all.includes(null) ? null : Math.max(...all), below: all[0] === 0 };
 }
 
