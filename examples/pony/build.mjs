@@ -12,6 +12,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -64,7 +65,7 @@ parts.push(['flowchad: the made-up inn and what drives the page (MIT)', fs.readF
 fs.writeFileSync(path.join(out, 'NOTICES.txt'), `This page is a mockup. It holds the code below, each part under its own licence.
 
 The source of the whole: https://github.com/fellowship-dev/prancing-pony at
-aa27332c59aa3736a425babae7aeb8b7abd988e8, and examples/pony in
+${execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()}, and examples/pony in
 https://github.com/fellowship-dev/flowchad, with proposal.patch for the proposed side.
 
 ${parts.map(([name, text]) => `${'='.repeat(72)}\n${name}\n${'='.repeat(72)}\n\n${text.trim()}\n`).join('\n')}`);

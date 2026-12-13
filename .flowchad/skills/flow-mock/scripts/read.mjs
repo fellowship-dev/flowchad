@@ -136,8 +136,11 @@ export function eyes() {
   // a link out of the page is not followed, but it is known that it leads there
   window.addEventListener('click', (e) => { const a = pressed && !e.defaultPrevented && e.composedPath().find((x) => x instanceof Element && x.matches('a[href]')); if (a && !a.getAttribute('href').startsWith('#')) { left = a.getAttribute('href'); e.preventDefault(); } });
   const open = window.open; window.open = function (...args) { if (!pressed) return open.apply(this, args); left = String(args[0]); return null; };
-  // Nor does the page's own script take it away, or load it again: the same goes for that.
-  window.navigation?.addEventListener('navigate', (e) => { if (!pressed || !e.cancelable || e.destination.sameDocument) return; left = e.navigationType === 'reload' ? 'this page again' : e.destination.url; e.preventDefault(); });
+  // Nor does the page's own script or a form take it away, or load it again: the same goes
+  // for that. The two builds lie in folders of their own, so an address in there is told
+  // from that folder on. A file that is only downloaded leaves the page where it is.
+  const folder = new URL('.', location.href).href; const fromHere = (url) => (url.startsWith(folder) ? `./${url.slice(folder.length)}` : url);
+  window.navigation?.addEventListener('navigate', (e) => { if (!pressed || !e.cancelable || e.destination.sameDocument || e.downloadRequest != null) return; left = e.navigationType === 'reload' ? 'this page again' : fromHere(e.destination.url); e.preventDefault(); });
   // A finger's press comes from the browser a moment after it was sent, unless the page
   // takes the touch for itself: then nothing more comes, and that is known too.
   for (const type of ['mouseup', 'click', 'pointercancel', 'touchstart', 'touchend']) window.addEventListener(type, (e) => { if (!e.isTrusted) return; if (/^touch/.test(type)) globalThis.flowTime.turn().then(() => { came ||= e.defaultPrevented; }); else came = true; }, true);

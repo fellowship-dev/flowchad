@@ -1,7 +1,8 @@
 name: pony
 
 # The Prancing Pony's chat page as it is today beside a proposed change, both built
-# from its own files around a made-up inn, and checked state by state. Half an hour or so: its message box has the keyboard, so every button is pressed in every state.
+# from its own files around a made-up inn, and checked state by state. Half an hour or so:
+# its message box has the keyboard, so every button is pressed in every state.
 # Nothing is sent to the Pony: it is cloned and left as it is.
 on:
   push:
@@ -59,6 +60,11 @@ jobs:
       - name: Pick every state as a reader would
         if: always()
         run: node $MOCK/photograph-sides.mjs --page out/page --out out/pictures
+      - name: Pack it into one file without frames, and see that it shows the same
+        if: always()
+        run: |
+          node $MOCK/one-file.mjs --page out/page --out out/one-file/pony.html
+          node $MOCK/photograph-one-file.mjs --file out/one-file/pony.html --page out/page --out out/one-file/pictures
       - name: The faults show today and are gone in the proposal, and the rest is the same
         if: always()
         run: node examples/pony/proposal.mjs --sides out/found/sides.json --page out/page
