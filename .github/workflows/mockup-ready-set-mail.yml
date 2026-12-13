@@ -61,24 +61,24 @@ jobs:
         run: node $MOCK/sides.mjs --before built/today --after built/proposed $PLAN --out out/found
       - name: Write the page
         if: always()
-        run: node $MOCK/page.mjs --before built/today --after built/proposed --sides out/found/sides.json $PLAN --out out/page --one-file out/ready-set-mail-sides.html
+        run: node $MOCK/page.mjs --before built/today --after built/proposed --sides out/found/sides.json $PLAN --out out/page
       - name: The failed check, close up
         if: always()
-        run: node $MINE/closeup.mjs --page out/ready-set-mail-sides.html --out closeup
+        run: node $MINE/closeup.mjs --page out/page --out closeup
       # the long steps below are not waited for
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ready-set-mail-closeup
-          path: |
-            closeup
-            out/ready-set-mail-sides.html
+          path: closeup
       - name: Pick every state as a reader would
         if: always()
         run: node $MOCK/photograph-sides.mjs --page out/page --out out/pictures
-      - name: The same in one file, the way a chat room shows it
+      - name: Pack it into one file without frames, and see that it shows the same
         if: always()
-        run: node $MOCK/photograph-sides.mjs --page out/ready-set-mail-sides.html --out out/pictures-one-file
+        run: |
+          node $MOCK/one-file.mjs --page out/page --out out/one-file/ready-set-mail.html
+          node $MOCK/photograph-one-file.mjs --file out/one-file/ready-set-mail.html --page out/page --out out/one-file/pictures
       - name: Both faults show today and are gone in the proposal, and the rest is the same
         if: always()
         run: node $MINE/proposal.mjs --sides out/found/sides.json --page out/page

@@ -21,9 +21,7 @@ const put = (f, text) => { const to = path.join(tmp, f); fs.mkdirSync(path.dirna
 // A list that loads or fails, and a form with a message that goes when its field is
 // left. The proposal offers Try again, keeps the press, and has no Help any more.
 const runtime = fs.readFileSync(path.join(scripts, '../runtime/mock.js'), 'utf8').replace(/^export /gm, '');
-const tiny = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body><h1>App</h1><div id="root"></div><script src="app.js"></script></body>`;
-const tinyCode = (after) => `${runtime}
-globalThis.words = '<!-- <script> </script>'; // in one file these would hide the rest
+const tiny = (after) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body><h1>App</h1><div id="root"></div><script>${runtime}
 const mock = installMock({ reads: { load: () => ['An item'] }, writes: {}, data: () => null, scenarios: { usual() {} }, onPage: () => true, regions: { f: {
   'f.loading': (see) => see.sees('#root', 'Wait'), 'f.shown': (see) => see.sees('li'), 'f.failed': (see) => see.sees('#root', 'Broken'), 'f.form': (see) => see.sees('input'), 'f.help': (see) => see.sees('#root', 'Call us') } } });
 const root = document.querySelector('#root'); const on = (id, fn) => document.getElementById(id)?.addEventListener('click', fn);
@@ -31,8 +29,8 @@ const load = () => { root.innerHTML = '<p>Wait</p>'; mock.call('load').then(show
 const shown = () => { root.innerHTML = '<ul><li>An item</li></ul><button id="new">New</button>${after ? '' : '<button id="help">Help</button>'}'; on('new', form); on('help', () => { root.innerHTML = '<p>Call us</p>'; }); };
 const form = () => { root.innerHTML = '<input aria-label="Name"><p style="height:120px;margin:0">Taken</p><button id="send">Send</button>'; const i = root.querySelector('input'); i.focus(); i.onblur = () => root.querySelector('p')?.remove(); ${after ? "document.getElementById('send').onmousedown = (e) => e.preventDefault();" : ''} on('send', shown); };
 load(); mock.start();
-`;
-for (const [dir, after] of [['b', false], ['a', true]]) { put(`${dir}/app.html`, tiny); put(`${dir}/app.js`, tinyCode(after)); put(`${dir}/NOTICES.txt`, 'none'); }
+</script></body>`;
+for (const [dir, after] of [['b', false], ['a', true]]) { put(`${dir}/app.html`, tiny(after)); put(`${dir}/NOTICES.txt`, 'none'); }
 const ORDER = ['loading', 'shown', 'failed', 'form', 'help'];
 put('flows/f.md', `# F\n\n\`\`\`mermaid\nstateDiagram-v2\n${ORDER.map((s) => `    state "f.${s}<br/>The ${s}" as ${s}`).join('\n')}\n    [*] --> loading\n    loading --> shown : answers\n    loading --> failed : fails\n    shown --> form : New\n    shown --> help : Help\n\`\`\`\n`);
 put('plan.mjs', 'export const title = "Tiny"; export const intro = ""; export const left = "Gone."; export const source = "S"; export const search = "Tiny"; export const calls = { load: "load the list" };');
@@ -48,13 +46,9 @@ await test('what differs is read off the two pages', () => {
   assert.match(found['f.failed'].says, /Only the proposal shows “Try again”/); assert.match(found['f.form'].says, /press “Send” with [^:]+: today the first press is lost, in the proposal it works.*look the same until then/i);
   assert.match(found['f.help'].says, /The proposal could not be brought to this state.*Help/);
 });
-const made = run('page.mjs', ...ALL, '--sides', 'found/sides.json', '--out', 'out', '--one-file', 'one.html'); assert.equal(made.status, 0, made.stdout);
+const made = run('page.mjs', ...ALL, '--sides', 'found/sides.json', '--out', 'out'); assert.equal(made.status, 0, made.stdout);
 await test('every state is picked in a closed frame, on a phone and on a desktop', () => { const r = run('photograph-sides.mjs', '--page', 'out', '--out', 'pictures'); assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /^8 times both sides were in the state that was picked, in a closed frame; 2 times one was not, and the page says so; 0 things wrong/m); // Help, at two sizes
-});
-
-await test('all of it in one file does the same in a chat room, where nothing can be loaded', () => { const r = run('photograph-sides.mjs', '--page', 'one.html', '--out', 'pictures-one'); assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^8 times both sides were in the state that was picked, in one file, in a room; 2 times one was not, and the page says so; 0 things wrong/m);
 });
 
 // What a tool that did not look would call the same. Each state is a page of its own;

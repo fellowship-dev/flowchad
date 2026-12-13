@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { firstOf, pagesOf, sharesOf, unlike, verdictOf } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
-import { buildId, inline, sumOf } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
+import { buildId, sumOf } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
@@ -141,13 +141,6 @@ test('the page of two builds holds both, the list and what was found', () => {
   const html = fs.readFileSync(path.join(tmp, 'out/index.html'), 'utf8'); assert.match(html, /"id":"f\.two"[^}]*"verdict":"unknown"/); assert.doesNotMatch(html, /https?:\/\//);
   assert.match(html, /In the other states nothing was pressed/); // what "Same" does not say
   assert.match(html, /with a finger at 390 × 620 and with a mouse at 1200 × 800/); assert.match(html, /it is “Still changing”\. Not seen: keys, /);
-});
-test('one file holds both builds and their licences, and a build that loads more is refused', () => {
-  sides({ 'f.one': ONE, 'f.two': { verdict: 'same', says: 'x', path: null } }); const r = run(...TWO, '--one-file', 'one.html'); assert.equal(r.status, 0, r.stderr);
-  const html = fs.readFileSync(path.join(tmp, 'one.html'), 'utf8'); assert.match(html, /"notices":\[\["Licences",null,"N"\]\]/); assert.match(html, /"apps":\{"before":"b","after":"a"\}/);
-  put('i/app.html', '<link rel="stylesheet" href="app.css"><script defer src="./app.js"></script>'); put('i/app.css', 'p{}'); put('i/app.js', "a('<!--$&</script>')"); put('i/NOTICES.txt', 'N');
-  assert.equal(inline(path.join(tmp, 'i')), "<style>p{}</style><script defer>a('\\x3c!--$&\\x3c/script>')</script>");
-  put('i/assets/pic.svg', ''); assert.throws(() => inline(path.join(tmp, 'i')), /cannot be one file, it also loads assets.pic\.svg/);
 });
 test('what was found on another way to a state, or of a state that is not listed, is refused', () => {
   const two = { verdict: 'same', says: 'x', path: null }; const refused = (states, why) => { sides(states); const r = run(...TWO); assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, why); };

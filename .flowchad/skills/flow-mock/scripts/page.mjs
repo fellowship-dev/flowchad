@@ -8,10 +8,9 @@
 // Writes index.html beside app.html. Or two builds in one page, side by side:
 //
 //   node page.mjs --before <built folder> --after <built folder> --sides <sides.json> --out <folder>
-//       --flows <folder> --plan <plan.mjs> --report <report.json> [--one-file <file.html>]
+//       --flows <folder> --plan <plan.mjs> --report <report.json>
 //
-// sides.mjs finds what differs. Writes index.html, before/ and after/; with --one-file also
-// all of it as one file, licences too, for a place that opens a single file and loads nothing.
+// sides.mjs finds what differs. Writes index.html, before/ and after/.
 // Exit: 0 written, 2 bad input. Node built-ins only.
 
 import fs from 'node:fs';
@@ -85,24 +84,13 @@ const checked = (dir) => {
   if (!fs.existsSync(path.join(dir, 'app.html'))) throw new PageError(`${dir} has no app.html: build the mockup first`);
   if (!fs.existsSync(path.join(dir, 'NOTICES.txt'))) throw new PageError(`${dir} has no NOTICES.txt: the licences of what it holds go with it`);
 };
-
-// One side as one document that asks for no other file. A script that stands in a page
-// may hold neither "<!--" nor "</script": both would end or hide it.
-export function inline(dir) {
-  const used = new Set(['index.html', 'NOTICES.txt']); const read = (f) => { used.add(path.normalize(f)); return fs.readFileSync(path.join(dir, f), 'utf8'); };
-  const html = read('app.html').replace(/<link\b[^>]*? href="([^":]+\.css)"[^>]*>/g, (_, f) => `<style>${read(f)}</style>`)
-    .replace(/<script\b([^>]*) src="([^":]+)"([^>]*)><\/script>/g, (_, a, f, b) => `<script${a}${b}>${read(f).replace(/<(!--|\/script)/gi, '\\x3c$1')}</script>`);
-  const left = fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => !used.has(f) && fs.statSync(path.join(dir, f)).isFile());
-  if (left.length) throw new PageError(`${dir} cannot be one file, it also loads ${left.join(', ')}: put that into the script or the style sheet (assetsInlineLimit)`);
-  return html;
-}
 const write = (file, name, plan, data) => fs.writeFileSync(file, fillTemplate(template(name), data.title, data).replace('name="claude:search" content=""', () => `name="claude:search" content="${plan.search.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`));
 
 async function main(argv) {
   const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
-  const [dir, before, after, sidesFile, out, flowDir, planFile, reportFile, oneFile] = ['page', 'before', 'after', 'sides', 'out', 'flows', 'plan', 'report', 'one-file'].map(given);
+  const [dir, before, after, sidesFile, out, flowDir, planFile, reportFile] = ['page', 'before', 'after', 'sides', 'out', 'flows', 'plan', 'report'].map(given);
   const two = before && after && sidesFile && out;
-  if (!(dir ? !before && !after : two) || !flowDir || !planFile || !reportFile) throw new PageError('usage: page.mjs (--page <folder> | --before <folder> --after <folder> --sides <sides.json> --out <folder> [--one-file <file.html>]) --flows <folder> --plan <plan.mjs> --report <report.json>');
+  if (!(dir ? !before && !after : two) || !flowDir || !planFile || !reportFile) throw new PageError('usage: page.mjs (--page <folder> | --before <folder> --after <folder> --sides <sides.json> --out <folder>) --flows <folder> --plan <plan.mjs> --report <report.json>');
   for (const d of dir ? [dir] : [before, after]) checked(d);
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
   if (!plan.search || plan.search.length > 600) throw new PageError('the plan needs `search`: what the page is, in two to four sentences and under 600 characters');
@@ -123,10 +111,6 @@ async function main(argv) {
   data.notices = notices[0] === notices[1] ? [['Licences', 'before/NOTICES.txt']] : [['Licences of today’s page', 'before/NOTICES.txt'], ['Licences of the proposal', 'after/NOTICES.txt']];
   write(path.join(out, 'index.html'), 'sides.html', plan, data);
   process.stdout.write(`${path.join(out, 'index.html')}: ${data.sum}\n`);
-  if (!oneFile) return;
-  const whole = data.notices.map(([text, file]) => [text, null, fs.readFileSync(path.join(out, file), 'utf8')]);
-  write(oneFile, 'sides.html', plan, { ...data, notices: whole, apps: { before: inline(path.join(out, 'before')), after: inline(path.join(out, 'after')) } });
-  process.stdout.write(`${oneFile}: all of it in one file, ${(fs.statSync(oneFile).size / 1e6).toFixed(1)} MB\n`);
 }
 
 if (isCommand(import.meta.url)) {

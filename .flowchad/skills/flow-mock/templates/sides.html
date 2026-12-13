@@ -40,9 +40,6 @@ h1 + p { margin: 4px 0 0; color: var(--soft); font-size: 14px; }
 #source { margin: 20px 8px 0; }
 #compared, #source { color: var(--soft); font-size: 13px; }
 #source a { color: inherit; }
-.licences { margin: 0 8px; color: var(--soft); font-size: 13px; }
-.licences summary { padding: 12px 0; cursor: pointer; }
-.licences pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
 main { display: flex; flex-direction: column; min-height: 0; }
 #top { display: flex; align-items: start; gap: 8px 16px; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
@@ -150,7 +147,7 @@ function go(id) {
   $("#what b").textContent = s.name; $("#what .chip").textContent = WORDS[s.verdict]; $("#what .chip").className = `chip ${s.verdict}`; $("#what p").textContent = s.says;
   for (const b of document.querySelectorAll(".state")) b.setAttribute("aria-pressed", String(b.dataset.state === id));
   for (const side of both) {
-    const app = el("iframe"); app.title = `${DATA.title}: ${side.name}`; app.name = JSON.stringify(s.path ? { scenario: s.path.scenario, steps: s.path.steps } : {}); if (DATA.apps) app.srcdoc = DATA.apps[side.key]; else app.src = `${side.key}/app.html`;
+    const app = el("iframe"); app.title = `${DATA.title}: ${side.name}`; app.name = JSON.stringify(s.path ? { scenario: s.path.scenario, steps: s.path.steps } : {}); app.src = `${side.key}/app.html`;
     side.app = app; side.part = null; side.busy = true; side.frame.replaceChildren(app); side.says.replaceChildren(); where(side, ""); side.box.dataset.states = "";
   }
   document.body.dataset.busy = "yes"; fit();
@@ -195,11 +192,7 @@ for (const g of DATA.groups) {
   }
 }
 const source = el("p", "", `${DATA.source} `); source.id = "source";
-$("#list").append(source);
-// in one file there is nothing to link to: the licences stand in it
-for (const [text, href, whole] of DATA.notices) {
-  if (href) { const a = el("a", "", text); a.href = href; source.append(a, " "); } else { const d = el("details", "licences"); d.append(el("summary", "", text), el("pre", "", whole)); $("#list").append(d); }
-}
+DATA.notices.forEach(([text, href]) => { const a = el("a", "", text); a.href = href; source.append(a, " "); }); $("#list").append(source);
 
 const open = (yes) => { const was = document.body.classList.contains("open"); document.body.classList.toggle("open", yes); if (yes) { $("#close").focus({ preventScroll: true }); $(`.state[data-state="${picked}"]`)?.scrollIntoView({ block: "center" }); } else if (was) $("#now").focus(); };
 $("#now").onclick = () => open(true);

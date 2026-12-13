@@ -3,7 +3,7 @@
 // widths: a picture of each, and that the proposal's line and its Try again stand in one
 // row, whole, with nothing over them.
 //
-//   PLAYWRIGHT_DIR=… node closeup.mjs --page <the one file> --out <folder>
+//   PLAYWRIGHT_DIR=… node closeup.mjs --page <folder> --out <folder>
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import { serve } from '../../.flowchad/skills/flow-mock/scripts/photograph.mjs';
 import { app, openClosed, pick } from '../../.flowchad/skills/flow-mock/scripts/photograph-sides.mjs';
 
 const STATE = 'delete.unchecked'; const out = given('out');
-if (!given('page') || !out) { process.stderr.write('usage: closeup.mjs --page <the one file> --out <folder>\n'); process.exit(2); }
+if (!given('page') || !out) { process.stderr.write('usage: closeup.mjs --page <folder> --out <folder>\n'); process.exit(2); }
 const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
 const browser = await chromium.launch(); const { url, close } = await serve(path.resolve(given('page'))); fs.mkdirSync(out, { recursive: true });
 let wrong = 0; const say = (ok, text) => { if (!ok) wrong++; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'} ${text}\n`); };

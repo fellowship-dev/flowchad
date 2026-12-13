@@ -87,11 +87,10 @@ under a Today / Proposed switch, and both keep their state.
    picture or after a press, is done once more on both sides, and is only said when each
    side does the same twice.
 3. `scripts/page.mjs --before <dir> --after <dir> --sides <sides.json> --out <dir>`
-   writes `index.html`, `before/` and `after/`, and with `--one-file <file.html>` also all
-   of it as one file, for a place that opens a single file, such as a chat room. It refuses
+   writes `index.html`, `before/` and `after/`. It refuses
    findings of other builds, of other flow files and of another report.
 4. `scripts/photograph-sides.mjs` picks every state as a reader would, in a closed
-   frame under a strict policy, and takes the one file too. Look at the pictures.
+   frame under a strict policy. Look at the pictures.
 
 "Same" holds for the states as they look when read and for those presses. What else a
 press leads to is not followed, and where no field has the keyboard nothing is
