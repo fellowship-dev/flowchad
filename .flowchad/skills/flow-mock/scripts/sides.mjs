@@ -88,11 +88,11 @@ export function verdictOf(looks) {
 
 // Bring one page to a state and say what is there.
 async function look(page, url, { id, path: way }, size) {
-  const open = async () => {
+  const open = async (read = true) => {
     await page.goto('about:blank'); await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario: way.scenario, steps: way.steps, still: true }))}`, { waitUntil: 'commit' });
     await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 20000, polling: 20 });
     await page.evaluate(() => document.fonts.ready); await page.evaluate(() => globalThis.flowMock.settled());
-    return page.evaluate(() => ({ ...globalThis.flowMock.configuration(), trouble: globalThis.flowMock.trouble, typing: !!document.activeElement?.matches('input, textarea') }));
+    return read && page.evaluate(() => ({ ...globalThis.flowMock.configuration(), trouble: globalThis.flowMock.trouble, typing: !!document.activeElement?.matches('input, textarea') }));
   };
   const c = await open(); const lit = Object.values(c.states).flat();
   const why = c.trouble || c.loud[0] || (lit.includes(id) ? null : `it is in ${lit.join(', ') || 'no state that is known'}`);
@@ -103,7 +103,13 @@ async function look(page, url, { id, path: way }, size) {
   if (size === 'phone') await page.setViewportSize({ ...SIZES.phone, height: 620 });
   if (!why && c.typing) for (const { key, typed } of c.controls) {
     if (typed) continue;
-    await open(); const b = await (await page.evaluateHandle((k) => { const el = globalThis.flowMock.control(k); el?.scrollIntoView({ block: 'nearest' }); return el; }, key)).asElement()?.boundingBox();
+    // Scrolled no further than this button needs, as a person would: looking for it
+    // scrolls through all of them, and a list at its very end does not move the same.
+    await open(false); const b = await (await page.evaluateHandle((k) => {
+      const were = [...document.querySelectorAll('*')].filter((x) => x.scrollHeight > x.clientHeight).map((x) => [x, x.scrollTop]);
+      const el = globalThis.flowMock.control(k); for (const [x, top] of were) x.scrollTop = top;
+      el?.scrollIntoView({ block: 'nearest' }); return el;
+    }, key)).asElement()?.boundingBox();
     if (!b) continue;
     const at = [b.x + b.width / 2, b.y + b.height / 2]; if (size === 'phone') await page.touchscreen.tap(...at); else await page.mouse.click(...at, { delay: 50 }); await page.evaluate(() => globalThis.flowMock.settled());
     const then = await page.evaluate(() => globalThis.flowMock.configuration()); const to = Object.values(then.states).flat().join(' ');
