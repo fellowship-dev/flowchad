@@ -19,7 +19,7 @@ Last updated: 2026-12-12
 | flow-pulse | B | 2026-11-14 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S6 ❌ |
 | flow-gate | B | 2026-11-15 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S5 ✅ (gate, changed tests), S6 ❌ |
 | flow-atlas | B | 2026-11-16 | S1 ✅, S3 ✅ (visual-flow purpose reconciled), S4 ✅ (0 open), S5 N/A (spec and templates only; JSON/links/reader scenarios checked), S6 ❌ |
-| flow-mock | B | 2026-12-11 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S5 ✅ (mock tests; browser runs in mockup.yml), S6 ❌ |
+| flow-mock | B | 2026-12-11 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S5 ✅ (mock, sides and one-file tests; browser runs in mockup.yml), S6 ❌ |
 | flow-scan | B | 2026-12-12 | S1 ✅, S3 ✅ (new — same day), S4 ✅ (0 open), S5 ✅ (scan test), S6 ❌ |
 
 ## Signal Matrix

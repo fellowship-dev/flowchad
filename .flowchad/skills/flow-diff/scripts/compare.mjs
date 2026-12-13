@@ -203,6 +203,11 @@ export function fillTemplate(file, title, data) {
     .replace('<title></title>', () => `<title>${text}</title>`)
     .replace('/*DATA*/null', () => JSON.stringify(data).replace(/</g, '\\u003c'));
 }
+// What a page was filled with, read back; null when it is no such page.
+export function dataIn(html) {
+  const line = html.split('\n').find((l) => l.startsWith('const DATA = ') && l.endsWith(';'));
+  try { return line ? JSON.parse(line.slice('const DATA = '.length, -1)) : null; } catch { return null; }
+}
 
 export function writePage(out, sides, compared, title) {
   fs.mkdirSync(path.join(out, 'shots'), { recursive: true });
