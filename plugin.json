@@ -6,6 +6,7 @@
   "homepage": "https://github.com/Fellowship-dev/flowchad#readme",
   "skills": [
     "flowchad-setup",
+    "flow-scan",
     "flow-walk",
     "flow-add",
     "flow-update",
