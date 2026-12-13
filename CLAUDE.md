@@ -1,6 +1,6 @@
 # Flowchad — Developer Guide
 
-Flowchad is a **skills package** — AI-readable slash commands for automated UX QA. No build step. The few shipped scripts have tests in `tests/` (`bash tests/pulse_test.sh`; `bash tests/upload_gate_test.sh`; `bash tests/rules_lint_test.sh`; `bash tests/changed_test.sh`; `node tests/gate_test.mjs`; `node tests/flowmap_test.mjs`; `node tests/flowfile_test.mjs`; `node tests/coverage_test.mjs`; `node tests/linked_test.mjs`; `node tests/compare_test.mjs`; `node tests/mock_test.mjs`; `node tests/sides_test.mjs`; `PLAYWRIGHT_DIR=<dir with playwright> node tests/guard_test.mjs`, `tests/measure_test.mjs`, `tests/state_test.mjs`, `tests/compare_page_test.mjs`, `tests/clock_test.mjs` and `tests/sides_page_test.mjs`), run by `.github/workflows/tests.yml`: the script tests on macOS and Linux, the browser tests on Linux. `examples/openseo/` is a mockup of a real app, built and checked by `.github/workflows/mockup.yml`.
+Flowchad is a **skills package** — AI-readable slash commands for automated UX QA. No build step. The few shipped scripts have tests in `tests/` (`bash tests/pulse_test.sh`; `bash tests/upload_gate_test.sh`; `bash tests/rules_lint_test.sh`; `bash tests/changed_test.sh`; `node tests/gate_test.mjs`; `node tests/flowmap_test.mjs`; `node tests/flowfile_test.mjs`; `node tests/coverage_test.mjs`; `node tests/linked_test.mjs`; `node tests/compare_test.mjs`; `node tests/mock_test.mjs`; `node tests/sides_test.mjs`; `node tests/scan_test.mjs`; `PLAYWRIGHT_DIR=<dir with playwright> node tests/guard_test.mjs`, `tests/measure_test.mjs`, `tests/state_test.mjs`, `tests/compare_page_test.mjs`, `tests/clock_test.mjs` and `tests/sides_page_test.mjs`), run by `.github/workflows/tests.yml`: the script tests on macOS and Linux, the browser tests on Linux. `examples/openseo/` is a mockup of a real app, built and checked by `.github/workflows/mockup.yml`.
 
 ## Install / Distribute
 
@@ -26,11 +26,12 @@ specs/                        # Accepted feature specs
 QUALITY_SCORE.md              # Per-skill quality grades and open issues
 ```
 
-## The Fourteen Skills
+## The Fifteen Skills
 
 | Command | What it does |
 |---------|-------------|
 | `/flowchad-setup` | Auto-discovers routes, tests, analytics — scaffolds config + flow definitions |
+| `/flow-scan [repo]` | Reads the source, no browser and no setup: a ranked list of faults in how screens handle failure, waiting and emptiness |
 | `/flow-walk <name>` | Executes flow steps via Playwright CDP, captures screenshots + timing + video |
 | `/flow-report <name>` | Reach-goal table, findings ranked launch blocker / should fix / later, files GitHub issues |
 | `/flow-add <description>` | Creates a new flow YAML from natural language |

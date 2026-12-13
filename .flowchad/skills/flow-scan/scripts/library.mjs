@@ -1,0 +1,574 @@
+// library.mjs — what the machine knows about code outside the repository: the
+// browser, React and Preact, the request libraries, the stores. A call nobody
+// here knows is noted as unknown and never taken for an answer.
+import { spot, visit } from './source.mjs';
+import { BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, fail, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
+
+export const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
+const cut = (s) => brief(s, 160);
+const isFn = (v) => v && (v.k === 'fn' || v.k === 'native');
+
+// Said to nobody on the screen.
+const QUIET = /^(?:console|Sentry|posthog|analytics|logger|log|Math|JSON|performance|crypto|localStorage|sessionStorage|Intl|Reflect|Symbol|process|indexedDB|caches)\b/;
+const QUIET_CALL = /^(?:capture\w*|log\w*|track\w*|report(?:Error|Exception|Event|WebVitals)?|record\w*|warn|debug|info|trace|identify|preventDefault|stopPropagation|stopImmediatePropagation|abort|focus|blur|select|setSelectionRange|scroll\w*|invalidate\w*|refetch\w*|refresh\w*|prefetch\w*|cancelQueries|removeQueries|resetQueries|cancel|clear(?:Timeout|Interval|Errors|Cache)|cancelAnimationFrame|add|delete|set|has|get|clear|subscribe|unsubscribe|on|off|emit|send(?:Beacon|Event)|removeEventListener|observe|unobserve|disconnect|revokeObjectURL|createObjectURL|getItem|setItem|removeItem|now|toISOString|getTime|format\w*|parse\w*|stringify|is[A-Z]\w*|has[A-Z]\w*|to[A-Z]\w*|get[A-Z]\w*|from\w*|cn|clsx|cx|cva|t|z|assign|freeze|keys|values|entries|matches|contains|closest|test|exec|match|replaceAll|append|noop|flush\w*|memoize|random\w*|uuid\w*|nanoid|decode\w*|encode\w*|btoa|atob|Number|String|Boolean|BigInt|Symbol|parseInt|parseFloat|isNaN|next|return|register\w*|start|stop|vibrate|requestSubmit|play|pause|getContext|setPointerCapture|releasePointerCapture|digest|sign|verify|safeParse|pick|omit|uniq\w*|groupBy|sortBy|debounce|throttle|sleep|delay|wait)$/;
+const HANDS_ON = /^(?:emit|add|set|next|append|send\w*|register\w*|start|return)$/; // quiet, unless it is the failure that is handed on
+const TELLS = /toast|snack|notif|\balert$|^message$|banner|announce|showError|setError$|setFormError|addError|error$|^fail$|handleError|onError$/i;
+const GOES = /^(?:navigate|push|redirect|reload|goto|assign|back|forward|navigateTo|signOut|logout)$/i;
+const LISTEN = /^(?:click|dblclick|submit|keydown|keyup|keypress|change|input|pointerdown|mousedown|touchstart|touchend)$/;
+const READS = /^(?:get|head|query|fetch|list|find|read|search|load|select)/i;
+
+const TOAST_LIBS = /^(?:sonner|react-hot-toast|react-toastify|notistack|@radix-ui\/react-toast|react-hot-toast\/headless|burnt|goey-toast|vaul-toast)/;
+const STORE = /^zustand(?:\/|$)/;
+
+// ---------- imports from packages ----------
+
+export function external(m, spec, name) {
+  if (name === '*' || name === 'default') {
+    if (/^(?:react|preact|preact\/hooks|preact\/compat|react-dom|react-dom\/client)$/.test(spec)) return { k: 'lib', spec };
+    if (spec === 'axios') return client('axios', 'axios');
+    if (spec === 'swr') return native('useSWR', (a, node) => swr(m, a, node));
+    if (spec === 'swr/mutation') return native('useSWRMutation', (a, node) => { const r = mutation(m, obj({ mutationFn: a[1] ?? UNDEF }), node); r.props.set('trigger', r.props.get('mutateAsync')); r.props.set('isMutating', r.props.get('isPending')); return r; });
+    if (/^(?:ky|got|ofetch|wretch|superagent|redaxios|node-fetch|cross-fetch)$/.test(spec)) return client('plain', spec);
+    if (spec === 'next/dynamic' || spec === '@loadable/component') return native('lazy', (a, node) => lazy(m, a[0], node));
+    if (STORE.test(spec)) return store(m);
+    if (name === '*') return { k: 'lib', spec };
+  }
+  const known = fromLib(m, spec, name);
+  if (known) return known;
+  return sym(`${spec}:${name}`, /^[A-Z]/.test(name) || isLibFn(name) ? { t: true } : undefined);
+}
+const isLibFn = (n) => /^(?:use|create|with)[A-Z]/.test(n);
+
+function fromLib(m, spec, name) {
+  if (/^(?:react|preact(?:\/hooks|\/compat)?|react-dom(?:\/client)?)$/.test(spec)) return react(m, name);
+  if (/^@preact\/signals(?:-react|-core)?(?:\/runtime)?$/.test(spec)) return signals(m, name);
+  if (/^@tanstack\/(?:react|preact)-(?:start|router)(?:\/|$)|^@tanstack\/start/.test(spec)) {
+    if (name === 'createServerFn') return native(name, ([o]) => ({ k: 'builder', write: isLit(o?.k === 'obj' ? m.get(o, 'method') : UNDEF, 'POST') }));
+    if (name === 'useServerFn') return native(name, ([f]) => f);
+  }
+  if (name === 'useNavigate' || name === 'useRouter') return native(name, () => router(m));
+  if (name === 'redirect') return native(name, (a, node) => { m.note('go', { key: 'redirect', val: a[0] ?? UNDEF, node }); return sym('redirect', { t: true }); });
+  if (/^@tanstack\/(?:react-query|query-core|preact-query|react-query-persist-client)|^@apollo\/client|^@trpc\/|^urql$|^react-query$/.test(spec)) return queries(m, spec, name);
+  const again = native('mutate', (a, node) => (isFn(a[1]) ? m.later(false, () => m.callValue(a[1], [UNDEF], node, null)) : a[1]?.k === 'promise' ? a[1] : ok(UNDEF))); // a key alone asks the screens that show it to look again
+  if (spec === 'swr' && name === 'useSWRConfig') return native(name, () => obj({ mutate: again, cache: sym('swr cache', { t: true }) }));
+  if (spec === 'swr' || spec === 'swr/infinite') return name === 'mutate' ? again : native(name, (a, node) => swr(m, a, node));
+  if (STORE.test(spec)) return /^create(?:WithEqualityFn|Store)?$/.test(name) ? store(m) : native(name, ([f]) => f ?? UNDEF);
+  if (spec.startsWith('jotai')) {
+    if (name === 'atom') return native(name, ([init = NULL], node) => (init.k === 'fn' ? sym(`atom@${spot(node)}`) : { k: 'atom', slot: m.stateSlot(spot(node), m.naming, init) }));
+    const set = (a) => native('set', ([v = UNDEF], node) => { if (a.k === 'atom') m.setState(a.slot, isFn(v) ? m.callValue(v, [m.readState(a.slot)], node, null) : v, node); else m.note('unknown', { name: 'set', node }); return UNDEF; });
+    const read = (a) => (a.k === 'atom' ? m.readState(a.slot) : sym(`value of ${m.ser(a)}`));
+    if (name === 'useAtom') return native(name, ([a]) => arr([read(a), set(a)]));
+    if (name === 'useAtomValue') return native(name, ([a]) => read(a));
+    if (name === 'useSetAtom') return native(name, ([a]) => set(a));
+  }
+  if (TOAST_LIBS.test(spec) && name !== 'Toaster' && !/^[A-Z]/.test(name)) return sym(`${spec}:toast.${name}`, { t: true, toast: true });
+  if (/^react-hook-form$/.test(spec) && name === 'useForm') return native(name, (a, node) => hookForm(m, a[0], node));
+  if (/^@tanstack\/react-form/.test(spec) && name === 'useForm') return native(name, ([o], node) => { const f = obj({}, { open: true, id: `form@${spot(node)}` }); f.props.set('handleSubmit', { v: native('handleSubmit', (a, at) => submitting(m, () => { const s = o?.k === 'obj' ? m.get(o, 'onSubmit') : UNDEF; const seed = m.fresh && o.props.has('defaultValues') ? opt(m, o, 'defaultValues') : null; if (seed) m.seeds.push(seed); return isFn(s) ? m.callValue(s, [obj({ value: seed || sym('the form', { t: true }), formApi: f })], at, null) : UNDEF; })) }); return f; });
+  if (/^firebase\//.test(spec) && /^(?:get|add|set|update|delete|sign|create|send|upload|run|write)/.test(name) && !/^(?:getFirestore|getAuth|getStorage|getAnalytics|getFunctions|getApp|getDatabase)/.test(name)) return native(name, (a, node) => m.request({ node, what: name, write: !READS.test(name) }));
+  if (/^@supabase\//.test(spec) && /^create\w*Client$/.test(name)) return native(name, () => client('supabase', 'supabase'));
+  if (spec === 'hono/client' && name === 'hc') return native(name, () => client('hono', 'api'));
+  if (spec === 'openapi-fetch' || (spec === 'graphql-request' && /client/i.test(name))) return native(name, () => client('plain', spec));
+  if (/^axios$/.test(spec) && name === 'isAxiosError') return null;
+  if (/^(?:ky|ofetch)$/.test(spec)) return client('plain', spec);
+  if (name === 'createPortal') return native(name, ([x = NULL]) => x);
+  if (/^(?:react-redux)$/.test(spec)) {
+    if (name === 'useDispatch') return native(name, () => dispatcher(m));
+    if (name === 'useSelector') return native(name, ([f]) => sym(`store ${f?.node ? spot(f.node) : m.ser(f)}`));
+  }
+  if (spec === 'next-auth/react' && /^sign(?:In|Out)$/.test(name)) return native(name, (a, node) => m.request({ node, what: name, write: true }));
+  return null;
+}
+
+const dispatcher = (m) => native('dispatch', ([a = UNDEF], node) => (a.k === 'fn' ? m.callValue(a, [dispatcher(m), native('getState', () => sym('store'))], node, null) : (m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`))));
+const go = (m, name) => native(name, (a, node) => { m.note('go', { key: name, val: a[0] ?? UNDEF, node }); return ok(UNDEF); });
+function router(m) {
+  const r = go(m, 'navigate');
+  r.props = new Map(['push', 'replace', 'back', 'navigate', 'forward'].map((n) => [n, { v: go(m, n) }]).concat(['refresh', 'prefetch', 'invalidate'].map((n) => [n, { v: native(n, () => ok(UNDEF)) }])));
+  return r;
+}
+
+// ---------- React, Preact and signals ----------
+
+const effect = (m) => (a, node) => { if (isFn(a[0])) m.effects.push({ fn: a[0], node, frames: m.frames.slice(), contexts: m.contexts.slice(), assume: new Map(m.assume) }); return UNDEF; };
+function setter(m, slot) { return slot.setter ||= native(`set ${slot.name || 'state'}`, ([v = UNDEF], node) => { m.setState(slot, isFn(v) ? m.callValue(v, [m.readState(slot)], node, null) : v, node); return UNDEF; }); }
+function lazy(m, load) {
+  const at = load?.node; let got = null;
+  if (!isFn(load)) return sym('lazy', { t: true });
+  return { k: 'fn', lazy: true, name: 'Lazy', node: at, env: load.env, props: new Map(), get type() { if (!got) { const p = m.callFn(load, [], at, null); const v = p.k === 'promise' ? p.v : p; got = v.k === 'ns' || v.k === 'obj' ? (m.get(v, 'default').k === 'fn' ? m.get(v, 'default') : v) : v; } return got; } };
+}
+function react(m, name) {
+  switch (name) {
+    case 'useState': return native(name, ([init = UNDEF], node) => { const key = spot(node); const n = m.naming; const slot = m.states.get(key) || m.stateSlot(key, n, isFn(init) ? m.callValue(init, [], node, null) : init); slot.node = node; if (m.fresh && !m.fresh.has(slot)) { m.fresh.add(slot); if (slot.v === null) m.write(slot, isFn(init) ? m.callValue(init, [], node, null) : init); } return arr([m.readState(slot), setter(m, slot)]); });
+    case 'useReducer': return native(name, ([reduce, init = UNDEF, make], node) => {
+      const slot = m.stateSlot(spot(node), m.naming, isFn(make) ? m.callValue(make, [init], node, null) : init); slot.node = node;
+      return arr([m.readState(slot), slot.setter ||= native('dispatch', ([a = UNDEF], at) => { m.setState(slot, isFn(reduce) ? m.callValue(reduce, [m.readState(slot), a], at, null) : sym(`after ${m.ser(a)}`), at); return UNDEF; })]);
+    });
+    case 'useRef': case 'createRef': return native(name, ([init = name === 'useRef' ? UNDEF : NULL], node) => { const key = `ref ${spot(node)}`; if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`) : init }, { ref: true })); return m.boxes.get(key); });
+    case 'useMemo': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));
+    case 'useCallback': case 'useEffectEvent': case 'useDeferredValue': return native(name, ([f = UNDEF]) => f);
+    case 'useEffect': case 'useLayoutEffect': case 'useInsertionEffect': return native(name, effect(m));
+    case 'createContext': return native(name, ([init = UNDEF], node) => { const c = { k: 'context', id: m.naming || spot(node), init }; c.provider = { k: 'provider', ctx: c }; return c; });
+    case 'useContext': case 'use': return native(name, ([c = UNDEF]) => {
+      if (c.k === 'promise') return m.wait(c);
+      if (c.k !== 'context') return sym(`context ${m.ser(c)}`);
+      for (let i = m.contexts.length - 1; i >= 0; i--) if (m.contexts[i][0] === c) return m.contexts[i][1];
+      return sym(`context ${c.id}`);
+    });
+    case 'memo': return native(name, ([f = UNDEF]) => f);
+    case 'forwardRef': return native(name, ([f = UNDEF]) => f);
+    case 'lazy': return native(name, ([f]) => lazy(m, f));
+    case 'Fragment': return lit('<>');
+    case 'Suspense': case 'StrictMode': case 'Profiler': case 'ViewTransition': return lit('<>');
+    case 'createElement': case 'h': case 'cloneElement': return native(name, ([type = UNDEF, p, ...kids], node) => {
+      if (name === 'cloneElement') return type;
+      const props = new Map(); if (p?.k === 'obj') for (const [n, s] of p.props) props.set(n, m.readSlot(s));
+      return { k: 'jsx', node, type, name: type.k === 'lit' ? type.v : type.name || last(m.ser(type)), props, children: kids.length ? kids : props.has('children') ? [props.get('children')] : [] };
+    });
+    case 'useId': return native(name, (a, node) => sym(`id@${spot(node)}`, { t: true }));
+    case 'useSyncExternalStore': return native(name, (a, node) => sym(`outside store@${spot(node)}`));
+    case 'useTransition': return native(name, (a, node) => { const slot = m.stateSlot(`${spot(node)} pending`, 'isPending', FALSE); return arr([m.readState(slot), native('startTransition', ([f], at) => transition(m, slot, f, at))]); });
+    case 'startTransition': return native(name, ([f], node) => transition(m, null, f, node));
+    case 'useActionState': case 'useFormState': return native(name, ([f, init = UNDEF], node) => { const s = m.stateSlot(spot(node), m.naming, init); const p = m.stateSlot(`${spot(node)} pending`, 'isPending', FALSE); return arr([m.readState(s), native('action', (a, at) => transition(m, p, native('run', () => { const r = isFn(f) ? m.callValue(f, [m.readState(s), ...a], at, null) : UNDEF; if (r.k === 'promise' && r.s === 'ok') m.later(r.f, () => { m.setState(s, r.v, at); return UNDEF; }); return r; }), at)), m.readState(p)]); });
+    case 'useOptimistic': return native(name, ([v = UNDEF]) => arr([v, native('setOptimistic', () => UNDEF)]));
+    case 'useImperativeHandle': case 'useDebugValue': return native(name, () => UNDEF);
+    case 'flushSync': case 'unstable_batchedUpdates': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));
+    case 'createPortal': return native(name, ([x = NULL]) => x);
+    case 'render': case 'hydrate': return native(name, ([x = NULL], node) => { m.mount(x, node); return UNDEF; });
+    case 'createRoot': case 'hydrateRoot': return native(name, (a, node) => { if (a[1]) m.mount(a[1], node); return obj({ render: native('render', ([x = NULL], at) => { m.mount(x, at); return UNDEF; }), unmount: native('unmount', () => UNDEF) }); });
+    case 'isValidElement': return native(name, ([x]) => bool(x?.k === 'jsx'));
+    case 'Children': return sym('Children', { t: true });
+    default: return sym(`react:${name}`, { t: true });
+  }
+}
+function transition(m, slot, f, node) {
+  if (!isFn(f)) return UNDEF;
+  if (slot) m.setState(slot, TRUE, node);
+  const p = m.later(false, () => m.callValue(f, [], node, null));
+  if (p.s === 'pending') return p;
+  if (p.s === 'fail') m.note('boundary', { node, failed: true });
+  if (slot) m.setState(slot, FALSE, node);
+  return UNDEF;
+}
+function signals(m, name) {
+  switch (name) {
+    case 'signal': case 'useSignal': return native(name, ([init = UNDEF], node) => ({ k: 'signal', node, slot: m.stateSlot(spot(node), m.naming, init) }));
+    case 'computed': case 'useComputed': return native(name, ([f], node) => ({ k: 'signal', node, compute: f }));
+    case 'effect': return native(name, ([f], node) => { if (m.initial) m.roots.push({ fn: f, node, assume: new Map(m.assume) }); return native('dispose', () => UNDEF); });
+    case 'useSignalEffect': return native(name, effect(m));
+    case 'batch': case 'untracked': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));
+    case 'useSignals': return native(name, () => UNDEF);
+    default: return null;
+  }
+}
+
+// ---------- queries and mutations ----------
+
+function queries(m, spec, name) {
+  if (/^(?:query|infiniteQuery|mutation)Options$/.test(name)) return native(name, ([o = UNDEF]) => o);
+  if (name === 'QueryClient') return native(name, ([o]) => { const c = obj({}, { open: true, id: 'queryClient' }); if (o?.k === 'obj' || !o) m.clients.push(o || obj()); return c; });
+  if (/^(?:Query|Mutation)Cache$/.test(name)) return native(name, ([o = obj()]) => o);
+  if (name === 'useQueryClient') return native(name, () => sym('queryClient', { t: true }));
+  if (/^use(?:Infinite)?Query$/.test(name)) return native(name, (a, node) => query(m, options(a), node));
+  if (/^useLazyQuery$/.test(name)) return native(name, (a, node) => arr([native('run', (x, at) => m.request({ node: at, what: 'query' })), query(m, options(a), node)]));
+  if (name === 'useMutation') return native(name, (a, node) => (/^@apollo|^urql/.test(spec) ? apolloMutation(m, options(a), node) : mutation(m, options(a), node)));
+  return null;
+}
+const options = (a) => [...a].reverse().find((x) => x?.k === 'obj') || a.find((x) => x?.k === 'cond') || obj({}, { open: true, id: 'options' });
+const opt = (m, o, name) => (o.k === 'obj' ? (o.props.has(name) ? m.readSlot(o.props.get(name)) : UNDEF) : UNDEF);
+const site = (m, node) => [...m.stack.slice(-2).map(spot), spot(node)].filter((x, i, all) => all.indexOf(x) === i).join('>');
+
+// What useQuery gives back when the request is in a chosen state.
+export function query(m, o, node, more = {}) {
+  o = m.settle(o); if (o.k === 'cond') o = m.settle(o.a);
+  const key = spot(node); const how = m.queries.get(key) || 'other';
+  m.touched?.push({ key, node, options: o, frames: m.frames.slice(), stack: m.stack.slice() });
+  const select = opt(m, o, 'select');
+  const through = (v) => {
+    if (!isFn(select)) return v;
+    const got = m.settle(m.callValue(select, [v], node, null));
+    return v.k === 'empty' && got.k === 'empty' ? { k: 'empty', id: got.id } : v.full && got.k === 'sym' ? sym(got.id, { t: true, full: true }) : got;
+  };
+  const first = opt(m, o, 'initialData'); const had = !isLit(first, undefined);
+  const held = opt(m, o, 'placeholderData');
+  const id = `answer of ${key}`;
+  const full = () => through(sym(id, { t: true, full: true }));
+  const say = (status, data, flags = {}) => {
+    const is = (s) => bool(status === s);
+    const q = obj({ data, error: status === 'error' ? ERROR : NULL, status: lit(status), isError: is('error'), isLoadingError: is('error'), isRefetchError: FALSE, isSuccess: is('success'), isPending: is('pending'), isLoading: is('pending'), isInitialLoading: is('pending'), loading: is('pending'), fetching: is('pending'), isFetching: is('pending'), isRefetching: FALSE, isFetched: bool(status !== 'pending'), isFetchedAfterMount: bool(status !== 'pending'), isPlaceholderData: FALSE, isStale: FALSE, isPaused: FALSE, fetchStatus: lit(status === 'pending' ? 'fetching' : 'idle'), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(status === 'error' ? 1 : 0), errorUpdateCount: lit(status === 'error' ? 1 : 0), dataUpdatedAt: lit(status === 'success' ? 1 : 0), hasNextPage: sym(`${id} has more`, { bool: true }), isFetchingNextPage: FALSE, isFetchingPreviousPage: FALSE, called: TRUE, ...flags }, { query: key });
+    for (const n of ['refetch', 'fetchNextPage', 'fetchPreviousPage', 'fetchMore', 'remove', 'mutate']) q.props.set(n, { v: native(n, () => ok(sym(`${id} again`))) });
+    for (const [n, v] of Object.entries(more)) q.props.set(n, { v });
+    return q;
+  };
+  switch (how) {
+    case 'pending': return had ? say('success', first) : !isLit(held, undefined) ? say('success', isFn(held) ? UNDEF : held, { isPlaceholderData: TRUE, isFetching: TRUE, fetchStatus: lit('fetching') }) : say('pending', UNDEF);
+    case 'error': return say('error', had ? first : UNDEF);
+    // The same nothing with the error left out: a screen that draws both alike never looked.
+    case 'unseen': return say('error', had ? first : UNDEF, { error: NULL, status: lit('success'), isError: FALSE, isLoadingError: FALSE, failureReason: NULL, failureCount: lit(0), errorUpdateCount: lit(0) });
+    case 'none': return say('success', through({ k: 'empty', id }));
+    case 'full': return say('success', full());
+    case 'swallowed': return say('success', through(m.swallowed ?? UNDEF));
+    default: return say('success', full());
+  }
+}
+
+function swr(m, a, node) { return query(m, options(a.filter((x) => x.k === 'obj' && !isLit(x, null))), node, { isValidating: bool(m.queries.get(spot(node)) === 'pending') }); }
+
+// An onSuccess that asks whether the answer is ok: the failure may come inside it.
+function answers(f) {
+  const name = f.node?.params?.[0]?.name; let yes = false;
+  if (name) visit(f.node.body, (n) => { if (n.type === 'MemberExpression' && n.object.name === name && /^(?:ok|error|success|failed)$/.test(n.property.name)) yes = true; return !yes; });
+  return yes;
+}
+export function mutation(m, o, node) {
+  o = m.settle(o);
+  const key = site(m, node); let slot = m.mutations.get(key);
+  if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); }
+  const status = slot.v; const is = (s) => bool(status === s);
+  const r = obj({ error: status === 'error' ? ERROR : NULL, status: lit(status === 'unseen' ? 'idle' : status), isError: is('error'), isSuccess: is('success'), isIdle: bool(status === 'idle' || status === 'unseen'), isPending: is('pending'), isLoading: is('pending'), loading: is('pending'), data: status === 'success' ? sym(`result of ${key}`, { t: true }) : UNDEF, variables: status === 'idle' ? UNDEF : sym(`variables of ${key}`, { same: true }), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(0), submittedAt: lit(0), reset: native('reset', () => { m.write(slot, 'idle'); return UNDEF; }) }, { mutation: slot });
+  const run = (args, at) => {
+    const [vars = UNDEF, mine] = args; const start = m.log.length;
+    m.note('mutate', { slot, node: at });
+    const call = (f, ...rest) => (isFn(f) ? m.callValue(f, rest, f.node || at, null) : UNDEF);
+    const kept = call(opt(m, o, 'onMutate'), vars); const ctx = kept.k === 'promise' ? kept.v : kept;
+    const fn = opt(m, o, 'mutationFn');
+    m.writing = (m.writing || 0) + 1; const guard = m.guard; m.guard = 0;
+    let p = isFn(fn) ? m.later(false, () => call(fn, vars)) : null;
+    if (!p || (p.s === 'ok' && !p.f && !m.log.slice(start).some((e) => e.type === 'request'))) {
+      p = m.request({ node: at, what: 'mutation', write: true, data: vars });
+      if (p.s === 'fail' && isFn(fn) && answers(opt(m, o, 'onSuccess'))) m.later(true, () => { m.note('unknown', { name: 'onSuccess', args: [p.v], node: at }); return UNDEF; });
+    }
+    m.writing--; m.guard = guard;
+    if (p.s === 'pending') { m.write(slot, 'pending'); return p; }
+    const err = p.s === 'fail'; m.write(slot, err ? 'error' : 'success');
+    const all = m.clients.flatMap((c) => { const cache = opt(m, c, 'mutationCache'); const d = opt(m, opt(m, c, 'defaultOptions'), 'mutations'); return [[cache, true], [d, false]]; });
+    const self = obj({ options: o, meta: opt(m, o, 'meta'), state: r }, { open: true, id: 'mutation' });
+    const p2 = m.later(p.f || err, () => {
+      for (const on of err ? ['onError', 'onSettled'] : ['onSuccess', 'onSettled']) {
+        const given = on === 'onSettled' ? [err ? UNDEF : p.v, err ? p.v : NULL, vars, ctx] : [p.v, vars, ctx];
+        for (const [c, cache] of all) if (c.k === 'obj' && (cache || isLit(opt(m, o, on), undefined))) m.wait(call(opt(m, c, on), ...given, ...(cache ? [self] : [])));
+        m.wait(call(opt(m, o, on), ...given));
+        if (mine?.k === 'obj') m.wait(call(opt(m, mine, on), ...given));
+      }
+      return UNDEF;
+    });
+    return err ? p : p2.s === 'fail' ? p2 : { ...ok(p.v), f: p.f };
+  };
+  r.props.set('mutateAsync', { v: native('mutateAsync', run) });
+  r.props.set('mutate', { v: native('mutate', (a, at) => { run(a, at); return UNDEF; }) });
+  return r;
+}
+function apolloMutation(m, o, node) { const r = mutation(m, o, node); const run = r.props.get('mutateAsync').v; return arr([native('mutate', (a, at) => { const p = run.call(a, at); return p.s === 'fail' && isFn(opt(m, o, 'onError')) ? ok(obj({ errors: ERROR }), true) : p; }), r]); }
+
+// ---------- stores and forms ----------
+
+function store(m) {
+  const create = native('create', ([make, ...rest], node) => {
+    if (!make) return create;
+    if (!isFn(make)) return sym(`store@${spot(node)}`, { t: true });
+    const state = obj({}, { id: `store@${spot(node)}`, open: true, ref: true });
+    const set = native('set', ([v = UNDEF], at) => {
+      const x = isFn(v) ? m.callValue(v, [state], at, null) : v;
+      if (x.k === 'obj' && x !== state) for (const [n, s] of x.props) { const t = state.props.get(n); if (t?.state) m.setState(t, m.readSlot(s), at); } else if (x.k !== 'lit' && x !== state) m.note('unknown', { name: 'set', node: at });
+      return UNDEF;
+    });
+    const get = native('get', () => state);
+    const first = m.callValue(make, [set, get, sym('store api', { t: true })], node, null);
+    if (first.k === 'obj') for (const [n, s] of first.props) { const v = m.readSlot(s); state.props.set(n, isFn(v) ? { v } : m.stateSlot(`${spot(node)}.${n}`, n, v)); }
+    const use = native('store', ([pick], at) => (isFn(pick) ? m.callValue(pick, [state], at, null) : state));
+    use.props = new Map([['getState', { v: get }], ['setState', { v: set }], ['subscribe', { v: native('subscribe', () => native('off', () => UNDEF)) }], ['use', { v: obj({}, { open: true, id: 'store.use' }) }]]);
+    return use;
+  });
+  return create;
+}
+function submitting(m, run) {
+  const slot = (m.submitting ||= { v: false }); m.write(slot, true);
+  const p = m.later(false, run);
+  if (p.s !== 'pending') m.write(slot, false);
+  return p;
+}
+// What a form from a package starts from is kept only while the scan asks about it.
+function hookForm(m, o, node) {
+  const slot = m.stateSlot(`form ${spot(node)}`, 'form', UNDEF); const from = (n) => (o?.k === 'obj' ? opt(m, o, n) : UNDEF);
+  if (m.fresh) { const now = from('values'); if (!isLit(now, undefined)) m.write(slot, now); else if (!m.fresh.has(slot) && slot.v === null) m.write(slot, isFn(from('defaultValues')) ? UNDEF : from('defaultValues')); m.fresh.add(slot); }
+  const typed = () => { const v = m.fresh ? m.settle(m.readState(slot)) : UNDEF; if (isLit(v, undefined)) return sym('the form', { t: true }); m.seeds.push(v); return v; };
+  const f = obj({}, { open: true, id: `form@${spot(node)}` });
+  f.props.set('handleSubmit', { v: native('handleSubmit', ([yes]) => native('submit', (a, at) => submitting(m, () => (isFn(yes) ? m.callValue(yes, [typed()], at, null) : UNDEF)))) });
+  f.props.set('reset', { v: native('reset', ([v], at) => { if (m.fresh && v) m.write(slot, v); else if (!m.fresh) m.note('unknown', { name: 'reset', args: [], node: at }); return UNDEF; }) });
+  f.props.set('setValue', { v: native('setValue', ([n, v = UNDEF], at) => { if (m.fresh && n?.k === 'lit') { const next = obj({}); const was = m.settle(m.readState(slot)); if (was.k === 'obj') m.spread(next, was); next.props.set(String(n.v), { v }); m.write(slot, next); } else if (!m.fresh) m.note('unknown', { name: 'setValue', args: [], node: at }); return UNDEF; }) });
+  f.props.set('setError', { v: native('setError', (a, at) => { m.note('tell', { name: 'setError', args: a, node: at }); return UNDEF; }) });
+  return f;
+}
+
+// ---------- requests ----------
+
+const client = (kind, path) => ({ k: 'client', kind, path, t: true, hooks: [] });
+// What an app adds to every answer and every failure of a client.
+const hooked = (m, c, p) => (m.hooking ? p : c.hooks.reduce((was, [yes, no]) => { m.hooking = true; try { return m.then(was, yes, no); } finally { m.hooking = false; } }, p));
+const interceptors = (c) => obj({ request: obj({ use: native('use', () => UNDEF) }), response: obj({ use: native('use', ([yes = UNDEF, no = UNDEF], node) => { if (!c.hooks.some((h) => h[2] === node)) c.hooks.push([isFn(yes) ? yes : null, isFn(no) ? no : null, node]); return UNDEF; }), eject: native('eject', () => UNDEF) }) });
+const response = (good, full, node) => obj({
+  ok: bool(good), status: good ? lit(200) : BROKEN, statusText: lit(''), redirected: FALSE, headers: sym(good ? 'headers' : 'the error headers', { t: true }), body: sym('body', { t: true }), type: lit('basic'), url: sym('url', { t: true }),
+  ...Object.fromEntries(['json', 'text', 'blob', 'arrayBuffer', 'formData'].map((n) => [n, native(n, () => ok(full))])), clone: native('clone', () => response(good, full, node)),
+}, { id: 'response' });
+const pathOf = (m, v) => { v = v && m.settle(v); return !v ? null : v.k === 'lit' ? (typeof v.v === 'string' ? v.v : null) : v.k === 'cond' ? pathOf(m, v.a) || pathOf(m, v.b) : v.parts ? v.parts.map((p) => { p = m.settle(p); return p.k === 'lit' ? p.v : p.k === 'cond' || p.parts ? pathOf(m, p) ?? '…' : '…'; }).join('') : null; };
+function fetchCall(m, a, node) {
+  const o = a[1]; const how = o?.k === 'obj' ? m.settle(opt(m, o, 'method')) : UNDEF;
+  const verb = how.k === 'lit' ? String(how.v || 'GET').toUpperCase() : how.k === 'cond' ? '?' : 'GET';
+  const url = a[0]?.k === 'sym' && a[0].parts ? a[0].parts.map((p) => (p.k === 'lit' ? p.v : '…')).join('') : a[0]?.k === 'lit' ? a[0].v : null;
+  const none = sym(`body@${spot(node)}`, { t: true });
+  return m.request({ node, what: 'fetch', bad: { ...ERROR, from: 'fetch' }, url, path: pathOf(m, a[0]), data: o?.k === 'obj' ? opt(m, o, 'body') : null, verb, aside: o?.k === 'obj' && m.truth(opt(m, o, 'keepalive')) === true, write: verb !== 'GET' && verb !== 'HEAD' && verb !== '?', value: response(true, sym(m.answerId(node), { t: true, full: true }), node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: none.id }, node) });
+}
+// isAxiosError(e), isCancel(e), isAbortError(e). What any other helper looks at is not known by its name.
+const isKind = (m, name, x) => { const is = /^is(?:AxiosError|Error|\w*(?:Abort|Cancel)\w*)$/.test(name) && x ? kindOf(m, x, name.slice(2)) : undefined; return is === undefined ? null : bool(is); };
+function clientCall(m, c, a, node) {
+  const name = c.path.split('.').pop();
+  if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, path: `${c.path}()`, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
+  if (name === 'create' || name === 'extend') return client(c.kind, c.path);
+  if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
+  const full = sym(m.answerId(node), { t: true, full: true });
+  const o = a.find((x) => x?.k === 'obj' && x.props.has('method')); const verb = o ? m.settle(opt(m, o, 'method')) : UNDEF;
+  const write = /^\$?(?:post|put|patch|delete|mutate)$/i.test(name) || (verb.k === 'lit' && !/^(?:get|undefined)$/i.test(String(verb.v)));
+  const sent = { verb: (verb.k === 'lit' && verb.v ? String(verb.v) : name.replace('$', '')).toUpperCase(), path: c.kind === 'hono' ? c.path.replace(/\./g, '/') : pathOf(m, a[0]) || (o && pathOf(m, opt(m, o, 'url'))), data: arr(a) };
+  if (c.kind === 'axios') return hooked(m, c, m.request({ node, what: c.path, bad: { ...ERROR, from: 'axios' }, write, ...sent, value: obj({ data: full, status: lit(200), headers: sym('headers', { t: true }) }), none: obj({ data: { k: 'empty', id: full.id }, status: lit(200) }) }));
+  if (c.kind === 'hono') return m.request({ node, what: c.path, write, ...sent, value: response(true, full, node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: full.id }, node) });
+  return m.request({ node, what: c.path, write, ...sent });
+}
+export function settleClient(m, c, node) {
+  const full = sym(m.answerId(node), { t: true, full: true });
+  return m.request({ node, what: c.path, write: c.write, value: obj({ data: full, error: NULL }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: NULL, error: ERROR }) });
+}
+
+// ---------- the browser ----------
+
+const ident = (name) => native(name, ([x = UNDEF]) => x);
+const soon = (m) => ([f], node) => { if (isFn(f)) m.later(false, () => m.callValue(f, [], node, null)); return sym(`timer@${spot(node)}`, { t: true }); };
+export function globalValue(m, name) {
+  switch (name) {
+    case 'undefined': return UNDEF; case 'NaN': return lit(NaN); case 'Infinity': return lit(Infinity);
+    case 'window': case 'globalThis': case 'self': case 'document': case 'navigator': case 'location': case 'history': return sym(name, { t: true });
+    case 'fetch': return native(name, (a, node) => fetchCall(m, a, node));
+    case 'setTimeout': case 'requestAnimationFrame': case 'queueMicrotask': case 'requestIdleCallback': case 'setInterval': return native(name, soon(m));
+    case 'alert': return native(name, (a, node) => { m.note('tell', { name, args: a, node }); return UNDEF; });
+    case 'confirm': case 'prompt': return native(name, (a, node) => sym(`${name}@${spot(node)}`, { t: true }));
+    case 'structuredClone': return ident(name);
+    case 'Boolean': return native(name, ([x = UNDEF]) => { const t = m.truth(x); return typeof t === 'boolean' ? bool(t) : m.not(m.not(x)); });
+    case 'String': return native(name, ([x = lit('')]) => (x.k === 'lit' ? { ...x, v: String(x.v) } : x));
+    case 'Number': return native(name, ([x = lit(0)]) => (x.k === 'lit' ? { ...x, v: Number(x.v) } : sym(`Number(${cut(m.ser(x))})`)));
+    case 'Promise': return native(name, (a, node, self, isNew) => (isNew ? promise(m, a[0], node) : UNDEF));
+    case 'Error': case 'TypeError': case 'DOMException': case 'RangeError': return native(name, (a, node) => sym(`error@${spot(node)}`, { t: true, err: true, whole: true, from: name }));
+    case 'Array': case 'Object': return sym(name, { t: true });
+    case 'React': return { k: 'lib', spec: 'react' };
+    case 'axios': return client('axios', 'axios');
+    case '__DEV__': return FALSE;
+    default: return sym(name);
+  }
+}
+function promise(m, run, node) {
+  let got = null;
+  if (isFn(run)) {
+    try { m.callValue(run, [native('resolve', ([v = UNDEF]) => { got ||= ok(v, m.failed.v); return UNDEF; }), native('reject', ([e = UNDEF]) => { got ||= { ...fail(e), f: m.failed.v }; return UNDEF; })], node, null); } catch (e) { if (e instanceof Thrown) return fail(e.value); if (e instanceof Paused) return PENDING; throw e; }
+  }
+  return got || ok(sym(`promise@${spot(node)}`));
+}
+
+// ---------- members ----------
+
+const LIST = /^(?:map|flatMap|filter|forEach|find|findLast|some|every|reduce|reduceRight|includes|slice|concat|join|sort|reverse|toSorted|toReversed|flat|at|indexOf|findIndex|push|unshift|pop|shift|splice|entries|keys|values|fill|with|toSpliced)$/;
+const TEXT = /^(?:trim|trimEnd|trimStart|toLowerCase|toUpperCase|split|slice|substring|substr|startsWith|endsWith|includes|replace|replaceAll|charAt|padStart|padEnd|indexOf|lastIndexOf|concat|repeat|at|toString|toFixed|charCodeAt|toLocaleString|toLocaleUpperCase|toLocaleLowerCase)$/;
+
+// The value of v.name for what is not an object of this repository; null when there is none.
+export function member(m, v, name, node) {
+  const n = String(name);
+  switch (v.k) {
+    case 'lib': return external(m, v.spec, n);
+    case 'lit':
+      if (typeof v.v === 'string' && n === 'length') return lit(v.v.length);
+      if (typeof v.v === 'string' && typeof name === 'number') return lit(v.v[name]);
+      if (TEXT.test(n) && typeof v.v !== 'object') return native(n, (a) => {
+        if (n === 'split' && a[0]?.k === 'lit' && typeof v.v === 'string') return arr(v.v.split(a[0].v).map(lit));
+        if (a.every((x) => x.k === 'lit') && typeof v.v[n] === 'function' && !/Locale/.test(n)) { try { return lit(v.v[n](...a.map((x) => x.v))); } catch { /* left unknown */ } }
+        return /^(?:startsWith|endsWith|includes)$/.test(n) ? sym(`${m.ser(v)}.${n}(${a.map((x) => m.ser(x))})`, { bool: true }) : sym(`${m.ser(v)}.${n}(${a.map((x) => m.ser(x))})`);
+      });
+      return sym(`${m.ser(v)}.${n}`);
+    case 'context': return n === 'Provider' ? v.provider : n === 'Consumer' ? sym('Consumer', { t: true }) : UNDEF;
+    case 'provider': return UNDEF;
+    case 'atom': return UNDEF;
+    case 'signal':
+      if (n === 'value') return read(m, v, node);
+      if (n === 'peek') return native(n, () => read(m, v, node));
+      return n === 'subscribe' ? native(n, () => UNDEF) : UNDEF;
+    case 'promise':
+      if (n === 'then') return native(n, (a) => m.then(v, a[0], a[1]));
+      if (n === 'catch') return native(n, (a) => m.then(v, null, a[0]));
+      if (n === 'finally') return native(n, (a) => m.anyway(v, a[0]));
+      if (n === 'unwrap') return native(n, () => v.unwrap || v);
+      return /^(?:json|text|blob|arrayBuffer)$/.test(n) ? native(n, () => (v.s === 'ok' ? ok(v.v.k === 'empty' ? v.v : sym(`answer@${node ? spot(node) : ''}`, { t: true, full: true }), v.f) : v)) : UNDEF;
+    case 'builder': return n === 'handler' ? native(n, (a, at) => native('server function', (b, use) => m.request({ node: use, what: 'server function', write: v.write }))) : native(n, () => v);
+    case 'client': {
+      if (v.path.endsWith('()') || v.kind === 'supabase') { if (n === 'then' || n === 'catch' || n === 'finally') return member(m, settleClient(m, v, node), n, node); }
+      if (n === 'interceptors') return interceptors(v);
+      if (n === 'defaults') return sym(`${v.path}.${n}`, { t: true });
+      return { ...v, path: `${v.path}.${n}` };
+    }
+    case 'native': return v.props?.get(n)?.v ?? (n === 'call' || n === 'bind' ? native(n, (a, at) => (n === 'bind' ? v : v.call(a.slice(1), at))) : null);
+    case 'fn': return v.props?.has(n) ? m.readSlot(v.props.get(n)) : n === 'call' || n === 'apply' ? native(n, (a, at) => m.callFn(v, n === 'apply' ? (a[1]?.items || []) : a.slice(1), at, a[0])) : n === 'bind' ? native(n, (a, at) => (a.length > 1 ? native('bound', (b) => m.callFn(v, [...a.slice(1), ...b], at, a[0])) : { ...v, bound: a[0] })) : n === 'toString' ? ident(n) : n === 'name' ? lit(v.name || '') : statics(m, v, n);
+    case 'obj': return v.open ? null : n === 'hasOwnProperty' ? native(n, () => sym('has own', { bool: true })) : null;
+    case 'empty':
+      if (n === 'length' || n === 'size') return lit(0);
+      if (LIST.test(n)) return list(m, arr([]), n, node);
+      if (TEXT.test(n)) return native(n, () => v);
+      return typeof name === 'number' ? UNDEF : { k: 'empty', id: `${v.id}.${n}`, sub: true };
+    case 'arr':
+      if (n === 'length') return v.open ? sym(`${m.ser(v)}.length`, { ...(v.items.length && v.items.some((x) => x.k !== 'spread') ? { t: true, pos: true } : {}) }) : lit(v.items.length);
+      if (typeof name === 'number' || /^\d+$/.test(n)) return v.items[+n] && v.items[+n].k !== 'spread' ? v.items[+n] : v.open ? sym(`${m.ser(v)}[${n}]`) : UNDEF;
+      return LIST.test(n) ? list(m, v, n, node) : UNDEF;
+    case 'sym': return symMember(m, v, n, name, node);
+    default: return null;
+  }
+}
+const read = (m, v, node) => (v.slot ? m.readState(v.slot) : isFn(v.compute) ? m.callValue(v.compute, [], node || v.node, null) : UNDEF);
+function statics(m, f, n) {
+  if (!f.cls) return null;
+  const c = f.node.body.body.find((x) => x.static && (x.key?.name ?? x.key?.value) === n);
+  if (!c) return null;
+  return /Method$/.test(c.type) ? { k: 'fn', node: c, env: f.env, name: n, bound: f, props: new Map() } : c.value ? m.eval(c.value, m.env(f.env, { self: f })) : UNDEF;
+}
+
+// The app as people use it: built for them, and their own connection up. A failure told only in development, or only to
+// those who are offline, is not told.
+const LIVE = { 'navigator.onLine': true, 'process.env.NODE_ENV': 'production', 'import.meta.env.DEV': false, 'import.meta.env.PROD': true, 'import.meta.env.MODE': 'production' };
+function symMember(m, v, n, name, node) {
+  if (Object.hasOwn(LIVE, `${v.id}.${n}`)) return lit(LIVE[`${v.id}.${n}`]);
+  if (v.id === 'window' || v.id === 'globalThis' || v.id === 'self') return m.heap.has(`${v.id}.${n}`) ? null : globalValue(m, n);
+  if (n === 'isSubmitting' || n === 'isMutating') return m.submitting?.v ? TRUE : null;
+  if (v.id === 'document' && n === 'getElementById') return native(n, ([x], at) => sym(`#${x?.k === 'lit' ? x.v : spot(at)}`));
+  if (v.id === 'document' && n === 'createElement') return native(n, ([x]) => sym(`<${x?.k === 'lit' ? x.v : '?'}>@${m.stack.slice(-3).map(spot).join('>')}`, { t: true }));
+  if (n === 'addEventListener') return native(n, ([type, f], at) => { if (type?.k === 'lit' && LISTEN.test(type.v) && isFn(f)) m.listen({ fn: f, attr: `on${type.v}`, el: v, node: at, host: true }); return UNDEF; });
+  if (v.id === 'navigator.clipboard' && /^write/.test(n)) return native(n, (a, at) => m.request({ node: at, what: 'clipboard', write: true }));
+  if (v.id === 'navigator' && n === 'sendBeacon') return native(n, (a, at) => { m.request({ node: at, what: n, path: pathOf(m, a[0]), write: true, aside: true }); return TRUE; });
+  if (v.id === 'navigator.mediaDevices' && n === 'getUserMedia') return native(n, (a, at) => m.request({ node: at, what: 'microphone or camera' }));
+  if (v.id === 'Array') { if (n === 'isArray') return native(n, ([x = UNDEF]) => (x.k === 'arr' || x.k === 'empty' || x.full ? TRUE : x.k === 'sym' ? sym(`isArray(${x.id})`, { bool: true }) : FALSE)); if (n === 'from') return native(n, ([x = UNDEF, f], at) => { if (isFn(f)) return arr([m.callValue(f, [sym(`one of ${m.ser(x)}`), sym('index')], at, null)], true); return x.k === 'arr' || x.k === 'empty' ? x : sym(`Array.from(${cut(m.ser(x))})`, { t: true }); }); }
+  if (v.id === 'Object') return objectStatic(m, n);
+  if (v.id === 'Promise') return null;
+  if (v.id === 'JSON' && n === 'stringify') return native(n, ([x = UNDEF]) => sym(`JSON.stringify(${cut(m.ser(x))})`, { of: x }));
+  if (v.full && n === 'length') return sym(`${v.id}.length`, { t: true, pos: true });
+  if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && !/location|history|router|navigat/i.test(v.id)) return native(n, (a) => sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {}));
+  if (LIST.test(n) && !/^(?:push|entries|keys|values|with|fill|find|at|join|replace)$/.test(n) && !/outer|form|table|navigat/i.test(v.id)) return list(m, v, n, node);
+  return null;
+}
+function objectStatic(m, n) {
+  return native(n, ([x = UNDEF, y], node) => {
+    x = m.settle(x);
+    if (n === 'assign') { if (x.k === 'obj' && y) m.spread(x, m.settle(y)); else if (x.whole && y) { const more = obj(); m.spread(more, m.settle(y)); for (const [k, s] of more.props) m.put(x, k, s.v, node); } else if (isFn(x) && y) { const more = obj(); m.spread(more, m.settle(y)); return { ...x, props: more.props }; } return x; }
+    if (n === 'freeze' || n === 'seal') return x;
+    if (/^(?:keys|values|entries)$/.test(n)) {
+      if (x.k === 'empty') return arr([]);
+      if (x.k !== 'obj' || x.open) return x.k === 'cond' ? m.choose(x.c, () => objectStatic(m, n).call([m.settle(x.a)], node), () => objectStatic(m, n).call([m.settle(x.b)], node)) : sym(`Object.${n}(${cut(m.ser(x))})`, { t: true });
+      return arr([...x.props].map(([k, s]) => (n === 'keys' ? lit(k) : n === 'values' ? m.readSlot(s) : arr([lit(k), m.readSlot(s)]))));
+    }
+    return sym(`Object.${n}(${cut(m.ser(x))})`, { t: true });
+  });
+}
+
+function list(m, v, n, node) {
+  return native(n, (a, at) => {
+    const items = v.k === 'arr' ? v.items.slice(0, 30) : v.k === 'empty' ? [] : [sym(`one of ${v.id}`, v.full ? { t: true } : {})];
+    const open = v.k === 'sym' || v.open; const f = a[0];
+    const call = (x, i) => m.callValue(f, [x.k === 'spread' ? sym(`one of ${m.ser(x.v)}`) : x, v.k === 'sym' ? sym('index') : lit(i), v], at, null);
+    const same = (more = {}) => (v.k === 'sym' ? sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, { t: true, ...more }) : arr(items, true));
+    switch (n) {
+      case 'map': return isFn(f) ? arr(items.map(call), open) : arr(items, true);
+      case 'flatMap': return isFn(f) ? arr(items.map(call).flatMap((x) => (x.k === 'arr' ? x.items : x.k === 'empty' ? [] : [{ k: 'spread', v: x }])), open || items.length > 0) : arr(items, true);
+      case 'forEach': if (isFn(f)) { const all = () => { items.forEach((x, i) => call(x, i)); return UNDEF; }; if (v.k === 'sym' && HINGE.test(v.id)) m.choose({ key: `any ${v.id}` }, all, () => UNDEF); else all(); } return UNDEF;
+      case 'filter': {
+        if (!open && !items.length) return arr([]);
+        if (v.k === 'sym') { if (isFn(f)) call(items[0], 0); return same(); }
+        if (!isFn(f)) return f && m.ser(f) === 'Boolean' || f?.name === 'Boolean' ? arr(items.filter((x) => m.truth(x) !== false), open || items.some((x) => m.truth(x) !== true)) : arr(items, true);
+        const kept = []; let sure = true;
+        items.forEach((x, i) => { const t = m.truth(call(x, i)); if (t === true) kept.push(x); else if (t !== false) { sure = false; kept.push({ k: 'spread', v: x }); } });
+        return arr(kept, open || !sure);
+      }
+      case 'find': case 'findLast': {
+        if (!open && !items.length) return UNDEF;
+        if (v.k !== 'sym' && isFn(f) && !open) for (let i = 0; i < items.length; i++) { const t = m.truth(call(items[i], i)); if (t === true) return items[i]; if (t !== false) break; if (i === items.length - 1) return UNDEF; }
+        return sym(`${cut(m.ser(v))}.find(${cut(m.ser(f))})`);
+      }
+      case 'some': case 'every': {
+        if (!open && !items.length) return bool(n === 'every');
+        if (isFn(f) && open && items.length && n === 'some' && m.hit.v && items.some((x, i) => m.truth(call(x, i)) === true)) return TRUE; // the one that failed is in the list
+        if (!open && isFn(f)) { const all = items.map((x, i) => m.truth(call(x, i))); if (n === 'some' && all.includes(true)) return TRUE; if (n === 'every' && all.includes(false)) return FALSE; if (all.every((t) => typeof t === 'boolean')) return bool(n === 'every'); }
+        return sym(`${cut(m.ser(v))}.${n}(${cut(m.ser(f))})`, { bool: true });
+      }
+      case 'includes': if (!open && a[0]?.k === 'lit' && items.every((x) => x.k === 'lit')) return bool(items.some((x) => x.v === a[0].v)); return !open && !items.length ? FALSE : sym(`${cut(m.ser(v))}.includes(${cut(m.ser(f))})`, { bool: true });
+      case 'reduce': case 'reduceRight': if (!open && !items.length) return a[1] ?? UNDEF; return sym(`${cut(m.ser(v))}.reduce(${cut(m.ser(f))})`);
+      case 'indexOf': case 'findIndex': if (n === 'indexOf' && !open && f?.k === 'lit' && items.every((x) => x.k === 'lit')) return lit(items.findIndex((x) => x.v === f.v)); return !open && !items.length ? lit(-1) : sym(`${cut(m.ser(v))}.${n}(${cut(m.ser(f))})`);
+      case 'join': return !open && items.every((x) => x.k === 'lit') ? lit(items.map((x) => x.v).join(a[0]?.v ?? ',')) : sym(`${cut(m.ser(v))}.join()`);
+      case 'at': return v.k === 'sym' || open ? sym(`${cut(m.ser(v))}.at(${m.ser(f)})`) : items.at(f?.v ?? 0) ?? UNDEF;
+      case 'pop': case 'shift': return v.k === 'sym' ? sym(`${v.id}.${n}()`) : items[0] ?? UNDEF;
+      case 'push': case 'unshift': if (v.k === 'arr') v.items.push(...a.slice(0, 5)); if (v.k === 'arr' && v.items.length > 60) { v.items.length = 60; v.open = true; } return lit(1);
+      case 'slice': if (v.k === 'arr' && !v.open && a.every((x) => x.k === 'lit')) return arr(v.items.slice(...a.map((x) => x.v))); return v.k === 'sym' ? same() : items.length ? arr(items, true) : v;
+      case 'concat': return v.k === 'sym' ? same() : arr([...items, ...a.flatMap((x) => (x.k === 'arr' ? x.items : [{ k: 'spread', v: x }]))], open || a.some((x) => x.k !== 'arr' || x.open));
+      case 'sort': case 'toSorted': case 'reverse': case 'toReversed': return v.k === 'sym' ? same(v.full ? { full: true } : {}) : v;
+      default: return v.k === 'sym' ? same() : items.length || open ? arr(items, true) : arr([]);
+    }
+  });
+}
+
+// ---------- calls to what nobody here knows ----------
+
+const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
+export function callUnknown(m, f, args, node, self, isNew = false) {
+  if (f.k === 'signal' || f.k === 'lit') return UNDEF;
+  if (f.k === 'client') return clientCall(m, f, args, node);
+  if (f.k === 'store') return UNDEF;
+  const c = node.callee; const id = (f.k === 'sym' ? f.id : m.ser(f)).replace(/^native /, '');
+  const name = c?.property?.name && !c.computed ? c.property.name : c?.type === 'Identifier' && f.k === 'sym' && !/[:.]/.test(id) ? c.name : last(id);
+  const out = (more) => sym(`${id}(${cut(args.map((x) => m.ser(x, 2)).join(','))})`, more);
+  if (isNew) {
+    if (id === 'Set' || id === 'Map') return sym(`${id}@${spot(node)}`, { t: true });
+    for (const a of args) if (isFn(a)) tryOnce(m, a, node);
+    return sym(`new ${id}@${spot(node)}`, { t: true });
+  }
+  if (f.toast || /^(?:sonner|react-hot-toast|react-toastify):/.test(id) || (/(?:toast|snackbar)/i.test(id) && /^(?:add|show|open|create|push|present|error|warning|success|message|toast\w*|enqueue\w*)$/i.test(name))) { m.note('tell', { name: id, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
+  if (/Promise\.(?:all|allSettled|race|any)$/.test(id)) return together(m, name, args[0]);
+  if (id === 'Promise.resolve') return ok(args[0] ?? UNDEF);
+  if (id === 'Promise.reject') return { ...fail(args[0] ?? UNDEF), f: m.failed.v };
+  if (/^use(?:Suspense)?(?:Infinite)?Query$/.test(name) || (/^use[A-Z]\w*Query$/.test(name) && /^[^:]*\.use|createApi/.test(id))) { if (!name.includes('Suspense')) return query(m, options(args), node); const o = options(args); m.touched?.push({ key: spot(node), node, options: obj({ queryFn: opt(m, o, 'queryFn'), suspense: TRUE }), frames: m.frames.slice(), stack: m.stack.slice() }); return sym(`suspended@${spot(node)}`, { t: true }); }
+  if (name === 'useMutation') return mutation(m, options(args), node);
+  if (/^use[A-Z]\w*Mutation$/.test(name) && /\.use|createApi/.test(id)) { const r = mutation(m, obj(), node); const run = r.props.get('mutateAsync').v; return arr([native('trigger', (a, at) => { const p = run.call(a, at); return p.s === 'fail' ? { ...ok(obj({ error: ERROR }), true), unwrap: p } : p; }), r]); }
+  if (/^(?:fetchQuery|ensureQueryData|fetchInfiniteQuery)$/.test(name) && args[0]?.k === 'obj') { const q = opt(m, args[0], 'queryFn'); if (!isFn(q)) return m.request({ node, what: name }); const was = m.warm; m.warm = true; try { return m.later(false, () => m.callValue(q, [sym('query', { t: true })], node, null)); } finally { m.warm = was; } }
+  if (/trpc/i.test(id) && /^(?:query|mutate|fetch)$/.test(name)) return m.request({ node, what: id, path: id, data: arr(args), write: name === 'mutate' });
+  if (/^use[A-Z]/.test(name)) return isFn(args[0]) && /callback|event|handler|debounce|throttle|memo/i.test(name) ? args[0] : sym(`${id}@${spot(node)}`, /Client|Router|Form|Table|Virtual/.test(name) ? { t: true } : {});
+  if (isFn(args[0]) && /^(?:observer|memo|connect|track|debounce|throttle|once|memoize|with[A-Z]\w*|wrap\w*|styled)$/.test(name)) return args[0];
+  if (/\b(?:observer|connect|with[A-Z]\w*)\(/.test(id) && isFn(args[0])) return args[0];
+  const is = isKind(m, name, args[0]); if (is) return is;
+  const path = args.slice(0, 2).find((x) => x && ((x.k === 'lit' && typeof x.v === 'string') || x.parts));
+  const start = path && (path.k === 'lit' ? path.v : path.parts[0].k === 'lit' ? path.parts[0].v : '');
+  if (start && /^(?:\/api\/|https?:\/\/)/.test(start) && !m.initial && !/^(?:startsWith|endsWith|includes|open\w*|\w*URL|\w*[lL]ink|match|navigate|push|replace|split|test|cn|replaceAll)$/.test(name)) return m.request({ node, what: id, url: start, path: pathOf(m, path), data: arr(args), write: !READS.test(name) && args.some((x) => x?.k === 'lit' && /^(?:POST|PUT|PATCH|DELETE)$/.test(x.v)) || /^(?:post|put|patch|delete)/i.test(name) });
+  if (OUTSIDE.test(id) && !m.inner && !m.writing) m.outside.add(spot(node));
+  const ran = args.filter(isFn).map((a) => tryOnce(m, a, node));
+  const bad = ran.find((p) => p?.s === 'fail' && p.f); const wait = ran.find((p) => p?.s === 'pending');
+  if (QUIET.test(id)) return /^(?:localStorage|sessionStorage)/.test(id) && name === 'getItem' ? sym(`${id}(${args.map((x) => m.ser(x))})`) : out();
+  if (/(?:^|\.)classList\b|^location\b|\.location\b/.test(id)) { m.note(/location/.test(id) ? 'go' : 'dom', { key: `${id}()`, val: args[0] ?? UNDEF, node }); return UNDEF; }
+  if (TELLS.test(name) && !/^(?:use|is|get|to)[A-Z]/.test(name)) { m.note('tell', { name: id, args, node }); return out(); }
+  if (GOES.test(name)) { m.note('go', { key: name, val: args[0] ?? UNDEF, node }); return ok(UNDEF); }
+  if (/^#|^<|^document\b|^the element of/.test(id)) { if (/^(?:append|prepend|replaceChildren|insertBefore|insertAdjacent\w*|replaceWith|remove|showModal|show|close|setAttribute|removeAttribute|toggleAttribute|hidePopover|showPopover)$/.test(name)) m.note('dom', { key: `${id}()`, val: args[0] ?? UNDEF, node }); return out(); }
+  if (name === 'setQueryData') { m.note('cache', { node }); return out(); }
+  // What fails inside a function the parent handed down fails in the parent's hands, and it may well say so.
+  if (bad && /^props of /.test(id)) m.later(true, () => { m.note('unknown', { name: id, args, node, handed: true }); return UNDEF; });
+  if (bad) return bad; if (wait) return wait;
+  if (!QUIET_CALL.test(name) || (m.failed.v && HANDS_ON.test(name) && args.some((x) => x.err || /the error/.test(m.ser(x, 2))))) m.note('unknown', { name: id, args, node });
+  return out();
+}
+function tryOnce(m, f, node) { if (f.k !== 'fn' || m.depth > 25) return null; return m.later(false, () => m.callFn(f, [sym('given', {}), sym('given 2'), sym('given 3')], node, null)); }
+function together(m, name, list) {
+  list = list ? m.settle(list) : arr([]);
+  if (list.k !== 'arr') return ok(sym(`all of ${cut(m.ser(list))}`));
+  const one = (x) => { if (x.k !== 'cond') return x; const [a, b] = [one(x.a), one(x.b)]; return [a, b].find((p) => p.k === 'promise' && (p.f || p.s !== 'ok')) || [a, b].find((p) => p.k === 'promise') || x; };
+  const all = list.items.map(one).map((x) => (x.k === 'promise' ? m.flat(x) : x.k === 'client' ? settleClient(m, x, m.stack[m.stack.length - 1]) : ok(x)));
+  const f = all.some((p) => p.f);
+  if (all.some((p) => p.s === 'pending')) return PENDING;
+  if (name === 'allSettled') return ok(arr(all.map((p) => obj({ status: lit(p.s === 'fail' ? 'rejected' : 'fulfilled'), value: p.s === 'fail' ? UNDEF : p.v, reason: p.s === 'fail' ? ERROR : UNDEF })), list.open), f);
+  const bad = all.find((p) => p.s === 'fail');
+  if (bad) return bad;
+  return ok(name === 'all' ? arr(all.map((p) => p.v), list.open) : all[0]?.v ?? UNDEF, f);
+}

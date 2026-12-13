@@ -6,6 +6,7 @@ repository: https://github.com/Fellowship-dev/flowchad
 install: "curl -fsSL https://raw.githubusercontent.com/Fellowship-dev/flowchad/main/install.sh | bash"
 skills:
   - flowchad-setup
+  - flow-scan
   - flow-walk
   - flow-add
   - flow-update
@@ -40,6 +41,7 @@ npx skills add Fellowship-dev/flowchad --skill '*'
 | Command | What it does |
 |---------|-------------|
 | `/flowchad-setup` | Auto-discovers routes, tests, analytics — scaffolds config + flow definitions |
+| `/flow-scan [repo]` | Reads the source with no setup: ranked faults in how screens handle failure, waiting and emptiness |
 | `/flow-walk <name>` | Executes flow steps via Playwright CDP, captures screenshots + timing |
 | `/flow-report <name>` | Reach-goal table per flow, findings ranked launch blocker / should fix / later, files GitHub issues |
 | `/flow-add <description>` | Creates a new flow YAML from natural language |
