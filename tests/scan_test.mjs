@@ -187,7 +187,7 @@ test('1: a failure that comes inside the answer, from code the scan cannot see, 
   const [error, setError] = useState(null); const save = useMutation({ mutationFn: () => api.save(), onSuccess: (res) => { ${then} } });
   return <div>{error && <p>{error}</p>}<button disabled={save.isPending} onClick={() => save.mutate()}>Save</button></div>;
 }`.replace('import {', "import { useState } from 'react';\nimport {");
-  none(app(page("if (!res.ok) setError('Could not save');"))); assert.match(JSON.stringify(scan().unsure), /cannot read/);
+  none(app(page("if (!res.ok) setError('Could not save');"))); assert.match(JSON.stringify(scan().unsure), /passed on to code that is not in this repository/);
   only(app(page('')), 'quiet');
 });
 
@@ -389,7 +389,7 @@ test('2: what the page says after a press that could not load is quoted', ({ app
 
 test('a failure handed to something the scan cannot read is a doubt, and so is a query client it never found', ({ app, scan, dir }) => {
   const page = (bad) => `import { bus } from 'some-bus';\nexport const Remove = () => <button onClick={async () => { try { const r = await fetch('/x', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${bad} } }}>Remove</button>;`;
-  none(app(page("bus.emit('failed', e);"), { react: '19' })); assert.match(JSON.stringify(scan().unsure), /cannot read/);
+  none(app(page("bus.emit('failed', e);"), { react: '19' })); assert.match(JSON.stringify(scan().unsure), /passed on to code that is not in this repository/);
   only(app(page("bus.emit('closed');"), { react: '19' }), 'quiet');
   fs.rmSync(path.join(dir, 'src'), { recursive: true });
   const list = LIST('return <div>{data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>}</div>;');
@@ -399,7 +399,7 @@ test('a failure handed to something the scan cannot read is a doubt, and so is a
 test('work given to a function the parent handed down is a doubt on its own, and judged where the parent is known', ({ app, scan }) => {
   const row = "export const Row = ({ act }) => <button onClick={() => { act(async () => { const r = await fetch('/api/x', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); }); }}>Remove</button>;\n";
   const page = (bad) => `${HOOKS}${row}export function Page() { const [error, setError] = useState(''); const act = async (fn) => { try { await fn(); } catch (e) { ${bad} } }; return <div><Row act={act} />{error && <p>{error}</p>}</div>; }`;
-  none(app(page('setError(e.message);'), { react: '19' })); assert.match(JSON.stringify(scan().unsure), /cannot read/);
+  none(app(page('setError(e.message);'), { react: '19' })); assert.match(JSON.stringify(scan().unsure), /passed on to code that is not in this repository/);
   only(app(page(''), { react: '19' }), 'quiet');
 });
 
@@ -535,11 +535,15 @@ test('a file too large, one with very long lines and a link elsewhere are each n
 test('code for a server and scripts are counted, never a doubt; they are judged when a screen leads there', ({ app, scan, run, put, dir }) => {
   const api = "export const drop = () => fetch('/api/x', { method: 'DELETE' });\n"; const lost = () => scan().unsure.flatMap((u) => u.where);
   only(app({ 'src/server/x.ts': api, 'src/App.tsx': "import { drop } from './server/x';\nexport const App = () => <button onClick={() => { drop(); }}>Drop</button>;" }, { react: '19' }), 'quiet'); assert.equal(scan().read.asks, 1); assert.deepEqual(lost(), []);
-  for (const f of ['src/server/y.ts', 'scripts/z.mjs', 'src/app/api/cart/route.ts', 'back/src/w.ts']) put(f, api); put('back/package.json', { dependencies: { express: '5' } });
-  assert.deepEqual(lost(), []); assert.equal(scan().read.offScreen, 4); assert.match(run().stdout, /Not counted: 4 in code for a server or in scripts/);
-  put('src/hooks/api/v.ts', api); assert.deepEqual(lost(), ['src/hooks/api/v.ts:1']); // a folder of that name on the side of the screens
+  const here = { 'src/y.ts': `import fs from 'node:fs';\n${api}`, 'src/run.ts': `#!/usr/bin/env node\n${api}`, 'src/act.ts': `'use server';\n${api}`, 'scripts/z.mjs': api, 'back/src/w.ts': api }; for (const [f, t] of Object.entries(here)) put(f, t); put('back/package.json', { dependencies: { express: '5' } });
+  assert.deepEqual(lost(), []); assert.equal(scan().read.offScreen, 5); assert.match(run().stdout, /Not counted: 5 in code for a server or in scripts/);
+  put('back/index.html', '<p>hi</p>'); assert.deepEqual(lost(), ['back/src/w.ts:1']); fs.rmSync(path.join(dir, 'back/index.html')); // it serves a page, so its code may be the page's
+  put('index.html', '<script src="/scripts/z.mjs?v=1"></script>'); assert.deepEqual(lost(), ['scripts/z.mjs:1']); fs.rmSync(path.join(dir, 'index.html'));
+  const names = ['cli', 'server', 'services', 'splash', 'workers']; for (const f of names) put(`src/pages/${f}/v.ts`, api); assert.deepEqual(lost(), names.map((f) => `src/pages/${f}/v.ts:1`)); // a folder's name says nothing
+  put('src/kind.ts', `import type { Stats } from 'node:fs';\n${api}`); assert.ok(lost().includes('src/kind.ts:2'));
   fs.rmSync(path.join(dir, 'src'), { recursive: true }); put('src/App.tsx', 'export const App = () => <p>hi</p>;');
   const r = run(); assert.equal(r.status, 1); assert.match(r.stdout, /No request to a server was found.* 2 places that ask one are in code for a server/);
+  put('src/pages/workers/App.tsx', `export const Workers = () => ${DROP('/api/w')};`); only(scan().findings, 'quiet');
 });
 
 test('a small part missing beside “Delete my account” is ranked; beside nothing final it is listed apart', ({ app, scan, dir }) => {
@@ -642,7 +646,7 @@ test('calls through packages and clients the scan does not know are named, up to
   const deps = { react: '19' }; const calls = () => scan().read.outside.map((x) => x.call);
   app(page('api.user.remove(id);'), deps); assert.match(run().stdout, /\nNot followed: 1 call through packages or clients it does not know, as far as it can tell them apart \(api\.user\.remove at src\/App\.tsx:5\)\.\n/);
   app(page('await usersApi.removeUser({ id }); await mine.user.update(id); await removeUser(id);'), deps); assert.deepEqual(calls(), ['usersApi.removeUser', 'mine.user.update', 'removeUser']);
-  app(page('format(id); removeAccents(id); Row.of(id); Row.parts.find(id); Row.data.get(id);'), deps); assert.deepEqual(calls(), []); assert.match(run().stdout, /\nCalls through packages or clients it does not know are not followed; it recognised none here\.\n/);
+  app(page('format(id); removeAccents(id); Row.of(id); Row.parts.find(id); Row.data.get(id); Row.name.removeDefault();'), deps); assert.deepEqual(calls(), []); assert.match(run().stdout, /\nCalls through packages or clients it does not know are not followed; it recognised none here\.\n/);
   app(page(Array.from({ length: 7 }, (_, i) => `api.user.remove(${i});`).join('\n'))); assert.match(run().stdout, /Not followed: 7 calls .*src\/App\.tsx:9 and 2 more\)/);
   app(page('', "export const List = () => { const { data, error } = useQuery({ queryKey: ['u'], queryFn: async () => await api.user.list() }); if (error) return <p>Could not load</p>; return <p>{data?.n}</p>; };\n")); assert.deepEqual(calls(), []);
 });
@@ -650,10 +654,11 @@ test('calls through packages and clients the scan does not know are named, up to
 test('a write a screen sends by itself, and whose failure nobody is told of, is a fault', ({ app, scan }) => {
   const page = (effect, more = '') => `${HOOKS}${TELLS}\nexport function Note() { const [d, setD] = useState(''); const [bad, setBad] = useState(''); const [said, setSaid] = useState('');\nuseEffect(() => { ${effect} }, [d]);\nreturn <div>${more}<p>{said}</p><textarea value={d} onChange={(e) => setD(e.target.value)} /></div>; }`;
   const faults = (...a) => app(page(...a), { react: '19' }).filter((f) => f.rule !== 5); const put = "fetch('/api/doc', { method: 'PUT', body: d })";
-  for (const e of [`${put};`, `${put}.catch(() => {});`, `const t = setInterval(() => { ${put}.catch(() => {}); }, 5000); return () => clearInterval(t);`, `const t = setTimeout(async () => { setSaid('Saving…'); try { await ${put}; setSaid('Saved'); } catch { setSaid(''); } }, 800); return () => clearTimeout(t);`]) {
+  for (const e of [`${put};`, `${put}.catch(() => {});`, `const t = setInterval(() => { ${put}.catch(() => {}); }, 5000); return () => clearInterval(t);`, `setSaid('Saving…'); ${put}.catch(() => {}).finally(() => setSaid(''));`, `${put}.then(() => setSaid('')).catch(() => {});`]) {
     const f = only(faults(e), 'quiet'); assert.equal(f.line, 4, e); assert.equal(f.harm, 4); assert.match(f.says, /^What this screen sends without a button: if the request fails, nothing on the screen says so\.$/);
   }
   none(faults(`${put}.catch(() => setBad('Could not save'));`, '{bad && <p>{bad}</p>}')); none(faults(`${put}.catch(() => setBad('x'));`, '<i className={bad}>·</i>'));
+  for (const e of [`const t = setTimeout(async () => { try { await ${put}; setSaid('Saved'); } catch {} }, 800); return () => clearTimeout(t);`, `setBad('Unsaved changes'); ${put}.then(() => setBad('')).catch(() => {});`, `${put}.then(() => setBad('saved')).catch(() => setBad(''));`, `${put}.then(() => setBad(d)).catch(() => {});`]) none(faults(e, "<small>{bad || 'Not saved yet'}</small>")); // without success the screen goes on saying that it is not saved
   none(faults("fetch('/api/find', { method: 'POST', body: d }).catch(() => {});")); none(faults("fetch('/api/doc', { method: 'PUT', body: d, keepalive: true }).catch(() => {});"));
   none(faults(`${put}.catch((e) => { if (odd(e)) alert('Sign in again'); });`)); assert.equal(hinged(scan()).length, 1);
 });
@@ -669,6 +674,10 @@ test('a failure kept in state that nothing reads, or that every caller of a hook
   only(use('export const App = () => { const it = useRemove(); return <button onClick={() => it.remove()}>Apply</button>; };'), 'quiet');
   none(use('export const App = () => { const { remove, error } = useRemove(); return <div>{error && <p>{error.message}</p>}<button onClick={() => remove()}>Apply</button></div>; };'));
   none(use('export const App = () => { const it = useRemove(); return <div><Shown {...it} /><button onClick={() => it.remove()}>Apply</button></div>; };')); none(use('export const App = () => { const { remove, ...rest } = useRemove(); return <div><Shown {...rest} /><button onClick={() => remove()}>Apply</button></div>; };'));
+  const two = (name) => app({ 'src/use.ts': hook, 'src/Quiet.tsx': "import { useRemove } from './use';\nexport const Quiet = () => { const { remove } = useRemove(); return <p>x</p>; };", 'src/App.tsx': `import { useRemove as useGo } from './use';\nexport const App = () => { const { remove, ${name} } = useGo(); return <div>{${name} && <p>It did not work</p>}<button onClick={() => remove()}>Apply</button></div>; };` }, deps); none(two('error')); // by another name
+  const drawn = (name) => `export const App = () => { const { remove, error } = ${name}(); return <div>{error && <p>It did not work</p>}<button onClick={() => remove()}>Apply</button></div>; };`; const also = { 'src/Quiet.tsx': "import { useRemove } from './use';\nexport const Quiet = () => { const { remove } = useRemove(); return <p>x</p>; };" };
+  none(app({ ...also, 'src/use.ts': hook, 'src/hooks.ts': "export { useRemove as useGo } from './use';", 'src/App.tsx': `import { useGo } from './hooks';\n${drawn('useGo')}` }, deps));
+  none(app({ 'src/use.ts': hook.replace('export function', 'export default function'), 'src/Quiet.tsx': also['src/Quiet.tsx'].replace('{ useRemove }', 'useRemove'), 'src/App.tsx': `import useGo from './use';\n${drawn('useGo')}` }, deps));
   only(app(`${HOOKS}export function Rows() { const [rows, setRows] = useState([]); const [failed, setFailed] = useState(false); useEffect(() => { fetch('/api/rows').then((r) => r.json()).then(setRows).catch(() => setFailed(true)); }, []); return rows.length ? rows.map((r) => <p key={r.id}>{r.n}</p>) : <p>No rows yet</p>; }`, deps).filter((f) => f.rule !== 5), 'none');
 });
 
@@ -678,7 +687,9 @@ test('a failure told only to those who are offline, or only in development, is n
   none(app(page("if (navigator.onLine) alert('It did not work');"), deps)); none(app(page("alert(navigator.onLine ? 'It did not work' : 'You are offline');"), deps));
   const direct = (bad) => only(app(`export const App = () => <button onClick={async () => { try { const r = await fetch('/api/x', { method: 'DELETE' }); if (!r.ok) return; } catch (e) { ${bad} } }}>Apply</button>;`, deps), 'quiet').says;
   assert.match(direct("alert('You are offline');"), /Only a lost connection is noticed/); assert.deepEqual(hinged(scan()), []);
+  for (const set of ['true', 'false', 'list.length > 0']) assert.doesNotMatch(direct(`document.getElementById('hint').hidden = ${set};`), /Only a lost/); // taking a hint away tells nobody
   assert.doesNotMatch(direct("if (odd(e)) alert('Sign in again');"), /Only a lost/); assert.deepEqual(hinged(scan()), [['src/App.tsx:1']]);
+  none(app(page("if (odd(e)) alert('Sign in again');"), deps)); const { read } = scan(); assert.deepEqual([read.followed, read.asks], [0, 1]); // met, and not settled
 });
 
 test('whatever is done with the status of an error that the scan does not understand is a doubt, also when the failure has no status', ({ app, scan }) => {

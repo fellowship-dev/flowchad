@@ -27,7 +27,11 @@ const TOP_DIR = { dist: BUILT, build: BUILT, out: BUILT, target: BUILT, coverage
 const ANY_DIR = { 'storybook-static': BUILT, third_party: BORROWED };
 const PROJECT = /^(?:package\.json|composer\.json|Gemfile|go\.mod|Cargo\.toml|pom\.xml|build\.gradle(?:\.kts)?|pyproject\.toml)$/;
 const SERVED = /^(?:public|static|assets|www|wwwroot)$/;
-const OFF_SCREEN = /(?:^|\/)(?:server|backend|functions|workers?|scripts|bin|cli|migrations|\w*e2e\w*|(?:app|pages)\/(?:.*\/)?api)\//i;
+// What says that code runs on a server or by hand: what it imports, or what its package depends on. Never a folder's
+// name, but for `scripts` and `bin` at the top of a project: `workers` and `services` are parts of an app too.
+const SERVER = /^(?:express|fastify|koa|hono|@hono\/node-server|@hapi\/hapi|@nestjs\/core)$/;
+const ON_SERVER = /^(?:node:|cloudflare:|server-only$|next\/server$)/;
+const DRAWS = /^(?:react|preact|vue|svelte|solid-js|lit|jquery|@angular\/core|vite|webpack|parcel|esbuild)$/;
 function leftFolder(name, dir, top) {
   if (name.startsWith('.')) return HIDDEN;
   if (TEST_DIR.has(name)) return TESTS;
@@ -101,18 +105,20 @@ export class Repo {
   constructor(root, until = Infinity) {
     this.root = fs.realpathSync(root);
     this.left = new Map(); // why -> [{ file, count }]
+    this.loaded = new Set(); // names of the files that pages load
     const late = () => Date.now() > until; const found = { code: [], html: [], packages: [], configs: [], other: {}, unread: [], unfollowed: [], unreached: 0, late, leave: (...a) => this.leave(...a) };
     walk(this.root, found, this.root);
     this.other = found.other; this.unread = found.unread; this.unfollowed = found.unfollowed;
     this.modules = new Map(); // path -> { file, text, ast, exports }
     this.unreached = found.unreached; this.late = late;
     for (const [list, read] of [[found.code, (p) => this.read(p)], [found.html, (p) => this.readPage(p)]]) for (const p of list) { if (late()) this.unreached++; else read(p); }
-    this.deps = new Set(); this.parts = []; /* each package of the repository, the innermost first: does it draw? */ this.packages = new Map(); // workspace package name -> { dir, json }
+    this.deps = new Set(); this.parts = []; /* each package of the repository, the innermost first: is it a server? */ this.packages = new Map(); // workspace package name -> { dir, json }
     for (const p of found.packages) {
       const json = this.json(p);
       if (!json) continue;
       for (const k of ['dependencies', 'devDependencies', 'peerDependencies']) if (json[k] && typeof json[k] === 'object') for (const d of Object.keys(json[k])) this.deps.add(d);
-      this.parts.push({ dir: path.dirname(p) + path.sep, draws: ['dependencies', 'devDependencies', 'peerDependencies'].some((k) => json[k]?.react || json[k]?.preact) });
+      const dir = path.dirname(p) + path.sep; const has = (k, re) => Object.keys(json[k] || {}).some((d) => re.test(d));
+      this.parts.push({ dir, server: has('dependencies', SERVER) && !['dependencies', 'devDependencies', 'peerDependencies'].some((k) => has(k, DRAWS)) && !found.html.some((h) => h.startsWith(dir)) });
       if (json.name && typeof json.name === 'string') this.packages.set(json.name, { dir: path.dirname(p), json });
     }
     this.parts.sort((a, b) => b.dir.length - a.dir.length);
@@ -120,8 +126,13 @@ export class Repo {
     this.cache = new Map();
   }
 
-  // Code that runs on a server or by hand: in a folder named for that, or in a package that draws nothing beside one that does.
-  offScreen(mod) { return !mod.page && (OFF_SCREEN.test(mod.file) || (this.parts.some((p) => p.draws) && this.parts.find((p) => mod.path.startsWith(p.dir))?.draws === false)); }
+  // Code that plainly runs on a server or by hand. In doubt it is taken for the browser's, so that nothing goes unsaid.
+  offScreen(mod) {
+    if (mod.page || this.loaded.has(path.basename(mod.path))) return false;
+    const { interpreter, directives, body } = mod.ast.program; const part = this.parts.find((p) => mod.path.startsWith(p.dir));
+    return !!interpreter || !!part?.server || directives.some((d) => d.value.value === 'use server') || /^(?:scripts|bin)[\\/]/.test(path.relative(part?.dir || this.root, mod.path))
+      || body.some((s) => s.type === 'ImportDeclaration' && s.importKind !== 'type' && (ON_SERVER.test(s.source.value) || SERVER.test(s.source.value)));
+  }
   leave(why, file, count = 1) { if (!this.left.has(why)) this.left.set(why, []); this.left.get(why).push({ file, count }); }
   // What a file says, or null with the reason noted.
   text(p) {
@@ -152,7 +163,7 @@ export class Repo {
     for (let m = open.exec(text); m; m = open.exec(text)) {
       const at = text.indexOf('>', m.index) + 1; if (!at) return;
       const about = text.slice(m.index + 7, at - 1); close.lastIndex = at; const end = close.exec(text)?.index ?? text.length; open.lastIndex = end;
-      if (/\bsrc\s*=/i.test(about)) continue;
+      const src = about.match(/\bsrc\s*=\s*["']?([^"'\s>?#]*)/i); if (src) { this.loaded.add(path.posix.basename(src[1])); continue; }
       const type = about.match(/\btype\s*=\s*["']?([^"'\s>]+)/i);
       if (type && !/^(?:module|text\/javascript|application\/javascript)$/i.test(type[1])) { if (/babel|jsx|typescript/i.test(type[1])) this.unread.push({ file: this.rel(p), why: `a script of type ${type[1].slice(0, 40)} in it is not read` }); continue; }
       const code = text.slice(at, end); if (!code.trim()) continue;
