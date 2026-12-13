@@ -123,7 +123,7 @@ export function installMock(config) {
     if (typeof fn !== 'function' || ms > TOO_LONG) return native.set(fn, ms, ...args);
     if (ms >= SLOW && holdTime) { const id = `slow-${++made}`; slow.set(id, { run: () => fn(...args), ms }); changed(); return id; }
     const id = native.set(() => { short.delete(id); fn(...args); }, ms);
-    if (ms < SLOW) { short.add(id); (globalThis.S ??= new Map()).set(id, [ms, performance.now() | 0, String(fn).slice(0, 90), new Error().stack.split('\n').slice(2, 5).join('|').slice(0, 300)]); }
+    if (ms < SLOW) short.add(id);
     return id;
   };
   window.clearTimeout = (id) => { if (slow.delete(id)) return; short.delete(id); native.clear(id); };
@@ -290,7 +290,6 @@ export function installMock(config) {
   }
 
   // Nothing is going on: no change for a few frames, no short timer, no retry.
-  globalThis.W = () => ({ short: [...short].map((id) => S.get(id)), failing: failing.size, changes });
   function settled(limit = 3000) {
     const start = performance.now(); let calm = 0; let last = changes;
     return new Promise((done) => {
