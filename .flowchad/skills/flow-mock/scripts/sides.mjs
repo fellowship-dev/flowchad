@@ -260,7 +260,7 @@ async function look(use, url, state) {
 // is over it. A press that comes to no more than that does nothing, and is lost when the
 // click never came to what was pressed. After both the mouse is taken off everything that
 // can be pressed: what it happened to lie over is no part of what the press came to.
-export const MOST_PRESSES = 200;
+export const MOST_PRESSES = 250;
 export const firstOf = (controls, most = MOST_PRESSES) => ({ keys: controls.slice(0, most), gaps: controls.length > most ? [`a press on any but the first ${most} of ${controls.length} things`] : [] });
 const hashOf = (what) => createHash('sha1').update(JSON.stringify(what)).digest('hex').slice(0, 12);
 async function press(pages, url, state, size, key, { lit, gaps }) {

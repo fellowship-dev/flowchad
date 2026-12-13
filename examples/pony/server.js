@@ -56,6 +56,7 @@ const begin = (who, room, more = {}) => () => {
       ops: said('ops', [['tomas', at(9, 11), 'Backups ran at 03:00, all green.']]),
       orders: said('orders', ORDERS), releases: said('releases', RELEASES),
     },
+    direct: [], // the rooms for direct messages that were opened
     seen: false, // the page was told what the note says
     sent: [], // every note the page sent
     wiped: false, // a note was replaced by somebody who was not shown it
@@ -68,12 +69,13 @@ const NONE = { note: { note: '', by: '', at: 0 } };
 let tell = () => {};
 export const everyoneHears = (fn) => { tell = fn; };
 function write(room, nick, body, more = {}) {
-  const lines = store.lines[room]; const last = lines.at(-1);
+  const lines = store.lines[room]; const last = lines.at(-1) ?? { seq: 0, ts: at(11, 12, 5) };
   const line = { seq: last.seq + 1, id: `${room}-${last.seq + 1}`, ts: last.ts + 60000, nick, body, re: null, reactions: {}, ...more };
   lines.push(line); tell(room, line);
   return line;
 }
-function getNote() { store.seen = true; return { ...store.note, may_change: store.moderator }; }
+// The made-up inn has one note, in the room that is looked at first.
+function getNote({ room }) { if (room !== store.room) return { ...NONE.note, may_change: store.moderator }; store.seen = true; return { ...store.note, may_change: store.moderator }; }
 function saveNote({ body }) {
   const note = String(body || '').trim(); store.sent.push(note);
   if (!store.moderator || note.length > 1000) throw fault('REFUSED'); // the page offers neither
@@ -109,13 +111,18 @@ export const server = {
     info: () => ({ manifest: JSON.stringify({ inn: 'inn_mockup', name: 'Brightwater' }), signature: '', main_room: 'releases', tint: 'hall', logo: null }),
     hello: ({ name }) => ({ nick: name || store.who, as: `${name || store.who}.mockup` }),
     names: () => ({ names: [store.who] }),
-    rooms: ({ archived }) => ({ owner: false, guest: false, rooms: archived ? [] : ROOMS, sockets: true, files: true, speech: false, accept_by: 'human', reactions: ['👍', '❤️', '😂', '🎉', '👀', '🍺'] }),
+    rooms: ({ archived }) => ({ owner: false, guest: false, rooms: archived ? [] : [...ROOMS, ...store.direct], sockets: true, files: true, speech: false, accept_by: 'human', reactions: ['👍', '❤️', '😂', '🎉', '👀', '🍺'] }),
     friends: () => ({ friends: [{ name: store.who === 'maya' ? 'ines' : 'tomas' }], asked_you: [], you_asked: [] }),
     dms: () => ({ name: store.who, dms: 'open' }),
+    openDm: ({ to }) => {
+      const names = [store.who, to].sort(); const name = `dm-${names.join('-')}`;
+      if (!store.lines[name]) { store.lines[name] = []; store.direct.push({ name, topic: '', visibility: 'private', archived: null, dm: { names, speaks: names } }); }
+      return { room: name };
+    },
     who: ({ room }) => ({ here: here(room).map((nick) => ({ nick, live: nick !== 'tomas', tags: TAGS[nick] || [], ...(STATUS[nick] ? { status: STATUS[nick] } : {}) })) }),
     messages: ({ room, after, limit }) => {
       const lines = after === null ? store.lines[room].slice(-limit) : store.lines[room].filter((l) => l.seq > after).slice(0, limit);
-      return { messages: lines, last: store.lines[room].at(-1).seq, events: [] };
+      return { messages: lines, last: store.lines[room].at(-1)?.seq ?? 0, events: [] };
     },
     say: ({ room, body }) => write(room, store.who, String(body)),
     react: ({ room, to, emoji, on }) => {

@@ -67,9 +67,9 @@ test('what the browser itself says or asks after a press is named', () => {
   const two = pressed({ Go: 'stays' }, { Go: 'nothing' }); two.before.asks = { 'button:Go': ['says “Done”'] };
   assert.match(verdictOf({ phone: two }).says, /today the browser says “Done”, in the proposal the browser says nothing; after that, today it changes something but leads to no other state, in the proposal it does nothing/);
 });
-test('of a very long list the first 200 are pressed, and it is said how many there are', () => {
-  const list = Array.from({ length: 230 }, (_, i) => `button:${i}`); const { keys, gaps } = firstOf(list); assert.equal(keys.length, 200); assert.equal(keys.at(-1), 'button:199');
-  assert.deepEqual(gaps, ['a press on any but the first 200 of 230 things']); assert.deepEqual(firstOf(list.slice(0, 200)), { keys: list.slice(0, 200), gaps: [] });
+test('of a very long list the first 250 are pressed, and it is said how many there are', () => {
+  const list = Array.from({ length: 280 }, (_, i) => `button:${i}`); const { keys, gaps } = firstOf(list); assert.equal(keys.length, 250); assert.equal(keys.at(-1), 'button:249');
+  assert.deepEqual(gaps, ['a press on any but the first 250 of 280 things']); assert.deepEqual(firstOf(list.slice(0, 250)), { keys: list.slice(0, 250), gaps: [] });
 });
 test('a button and a link of one name are two', () => {
   const controls = ['button:Send', 'link:Send']; const v = verdictOf({ phone: pressed({ 'button:Send': 'lost', 'link:Send': 'f.sent' }, { 'button:Send': 'f.sent', 'link:Send': 'f.sent' }, { controls }) });

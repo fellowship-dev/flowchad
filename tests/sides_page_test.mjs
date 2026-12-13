@@ -182,6 +182,9 @@ const CASES = {
   asking: ["form('<button id=\"x\">Load</button>'); $('i').focus(); $('x').onclick = () => { fetch('/more').catch(() => {}); };", 'unknown', /Not compared: a press on “Load”, after which the mockup has a gap: The page asked for \/more/],
   chance: ["form('<button id=\"x\">Roll</button>'); $('i').focus(); $('x').onclick = () => root.append(String(performance.timeOrigin));", 'unknown', /Not compared: a press on “Roll”, which does not come to the same twice \(on both sides\)/],
   opens: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) open('/site'); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
+  reloads: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) location.reload(); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
+  goes: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) location.href = '/site'; };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
+  reloads_both: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { location.hash = ''; location.reload(); };", 'same', /./],
   follows: ["form('<a href=\"/site\" id=\"x\">Site</a>'); $('i').focus(); $('x').onclick = (e) => { if (AFTER) e.preventDefault(); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
   other_state: ["const l = innerHeight < 700; form(); if (l) $('m').textContent = 'done.'; $('i').focus();", 'unknown', /Not compared: .*before which the page was not in this state again/],
 
