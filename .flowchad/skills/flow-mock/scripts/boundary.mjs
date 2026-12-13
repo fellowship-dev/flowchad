@@ -6,9 +6,10 @@
 //                     packages are looked up from there
 //   serverFunctions   folder of files whose exports call the server (TanStack
 //                     Start's createServerFn). Each export becomes a call to
-//                     the made-up server, by its own name.
+//                     the made-up server, by its own name. Left out for an app that
+//                     uses fetch(): its requests are answered in the page (http.js).
 //   routes            folder of route files. A .ts file there only answers
-//                     requests, so it becomes a route that shows nothing.
+//                     requests, so it becomes a route that shows nothing. Optional.
 //   cloudflare:*      exists on the server only: touching it is an error.
 //   edits             [{ file, find, replace }] single changes to the app's own
 //                     files, each found exactly once or the build stops. For a
@@ -83,8 +84,8 @@ export function boundary({ root, entry, serverFunctions, routes, edits = [] }) {
       const rel = id.startsWith('\0') ? null : inRoot(id);
       if (rel === null || id.includes('?')) return null;
       const read = async () => String(await this.fs.readFile(id, { encoding: 'utf8' }));
-      if (rel.startsWith(`${serverFunctions}/`)) { seen.functions++; return stubServerFunctions(await read(), rel); }
-      if (rel.startsWith(`${routes}/`) && rel.endsWith('.ts')) { seen.routes++; return stubRoute(await read(), rel); }
+      if (serverFunctions && rel.startsWith(`${serverFunctions}/`)) { seen.functions++; return stubServerFunctions(await read(), rel); }
+      if (routes && rel.startsWith(`${routes}/`) && rel.endsWith('.ts')) { seen.routes++; return stubRoute(await read(), rel); }
       const mine = edits.filter((e) => e.file === rel);
       if (!mine.length) return null;
       mine.forEach((e) => seen.edited.add(e));
@@ -92,7 +93,7 @@ export function boundary({ root, entry, serverFunctions, routes, edits = [] }) {
     },
     buildEnd(error) {
       if (error) return;
-      if (!seen.functions) throw new BoundaryError(`nothing was swapped: is "${serverFunctions}" the folder of server functions?`);
+      if (serverFunctions && !seen.functions) throw new BoundaryError(`nothing was swapped: is "${serverFunctions}" the folder of server functions?`);
       if (seen.edited.size !== edits.length) throw new BoundaryError('a change is to a file the app never loads');
       this.info(`made-up server: ${seen.functions} files of server functions, ${seen.routes} request-only routes, ${edits.length} edits`);
     },

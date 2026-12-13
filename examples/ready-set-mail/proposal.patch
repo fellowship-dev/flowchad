@@ -1,0 +1,216 @@
+diff --git a/web/src/pages/settings/DangerZone.tsx b/web/src/pages/settings/DangerZone.tsx
+--- a/web/src/pages/settings/DangerZone.tsx
++++ b/web/src/pages/settings/DangerZone.tsx
+@@ -89,7 +89,8 @@ interface Preview {
+ 
+ function DeleteAccount({ email }: { email: string }) {
+ 	const [open, setOpen] = useState(false);
+-	const preview = useQuery({ queryKey: ['account-deletion-preview'], queryFn: () => api<Preview>('/api/account'), enabled: open, retry: false });
++	const preview = useQuery({ queryKey: ['account-deletion-preview'], queryFn: () => api<Preview>('/api/account'), enabled: open, retry: false, networkMode: 'always' });
++	const unchecked = preview.error instanceof ApiError ? preview.error.status : 0;
+ 	const [typed, setTyped] = useState('');
+ 	const del = useMutation({
+ 		mutationFn: () => api('/api/account', { method: 'DELETE', body: { confirm: typed } }),
+@@ -128,6 +129,20 @@ function DeleteAccount({ email }: { email: string }) {
+ 							<DialogTitle>Delete your account?</DialogTitle>
+ 							<DialogDescription>This cannot be undone. Workspaces only you belong to are deleted with their data, and their Cloudflare access is revoked.</DialogDescription>
+ 						</DialogHeader>
++						{preview.data ? null : preview.isFetching ? (
++							<p role="status" className="text-sm text-ink-2">
++								Checking which workspaces and Cloudflare connections this affects…
++							</p>
++						) : (
++							<div className="flex items-center justify-between gap-3">
++								<FieldError className="min-w-0">{unchecked >= 500 ? 'Internal server error' : errorMessage(preview.error)}</FieldError>
++								{unchecked === 403 ? null : (
++									<Button variant="secondary" size="sm" onClick={() => void preview.refetch()}>
++										Try again
++									</Button>
++								)}
++							</div>
++						)}
+ 						{preview.data?.deleted_workspaces.length ? (
+ 							<p className="text-sm">
+ 								Deleted with you: {preview.data.deleted_workspaces.map((n) => `"${n}"`).join(', ')} (every domain, report and Cloudflare connection in {preview.data.deleted_workspaces.length === 1 ? 'it' : 'them'}).
+@@ -162,7 +177,7 @@ function DeleteAccount({ email }: { email: string }) {
+ 							<Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+ 								Cancel
+ 							</Button>
+-							<Button type="submit" variant="danger" loading={del.isPending} disabled={!matches}>
++							<Button type="submit" variant="danger" loading={del.isPending} disabled={!matches || !preview.data}>
+ 								Delete my account
+ 							</Button>
+ 						</DialogFooter>
+diff --git a/web/test/danger-zone.test.tsx b/web/test/danger-zone.test.tsx
+--- a/web/test/danger-zone.test.tsx
++++ b/web/test/danger-zone.test.tsx
+@@ -9,7 +9,7 @@ describe('Danger zone', () => {
+ 	it('deletes the account only after the email is typed', async () => {
+ 		const reload = vi.fn();
+ 		vi.stubGlobal('location', { ...window.location, hash: '', reload });
+-		const { calls } = renderApp(<DangerZone />, { role: 'admin', routes: { 'DELETE /api/account': { ok: true } } });
++		const { calls } = renderApp(<DangerZone />, { role: 'admin', routes: { 'GET /api/account': { email: 'admin@example.com', blocking: [], deleted_workspaces: [], connections_left_behind: [] }, 'DELETE /api/account': { ok: true } } });
+ 		const user = userEvent.setup();
+ 		await user.click(await screen.findByRole('button', { name: 'Delete my account' }));
+ 		const submit = screen.getAllByRole('button', { name: 'Delete my account' }).at(-1)!;
+@@ -40,8 +40,67 @@ describe('Danger zone', () => {
+ 	});
+ 
++	it('cannot delete before it has said what goes', async () => {
++		let answer = (_: unknown) => {};
++		renderApp(<DangerZone />, { role: 'owner', routes: { 'GET /api/account': () => new Promise((r) => (answer = r)) } });
++		const user = userEvent.setup();
++		await user.click(await screen.findByRole('button', { name: 'Delete my account' }));
++		await user.type(screen.getByLabelText(/Type your email/), 'owner@example.com');
++		const submit = screen.getAllByRole('button', { name: 'Delete my account' }).at(-1)!;
++		expect(screen.getByText(/Checking which workspaces/)).toBeInTheDocument();
++		expect(submit).toBeDisabled();
++		answer({ email: 'owner@example.com', blocking: [], deleted_workspaces: ['Solo'], connections_left_behind: [] });
++		expect(await screen.findByText(/Deleted with you: "Solo"/)).toBeInTheDocument();
++		expect(submit).toBeEnabled();
++	});
++
++	it('says when it could not load what goes, and tries again', async () => {
++		let tries = 0;
++		renderApp(<DangerZone />, {
++			role: 'owner',
++			routes: { 'GET /api/account': () => (tries++ ? { email: 'owner@example.com', blocking: [], deleted_workspaces: ['Solo'], connections_left_behind: [] } : { __status: 500 }) },
++		});
++		const user = userEvent.setup();
++		await user.click(await screen.findByRole('button', { name: 'Delete my account' }));
++		await user.type(screen.getByLabelText(/Type your email/), 'owner@example.com');
++		expect((await screen.findByRole('alert')).textContent).toBe('Internal server error');
++		expect(screen.queryByText(/Talk to Max|Still failing/)).toBeNull();
++		const submit = screen.getAllByRole('button', { name: 'Delete my account' }).at(-1)!;
++		expect(submit).toBeDisabled();
++		await user.click(screen.getByRole('button', { name: 'Try again' }));
++		expect(await screen.findByText(/Deleted with you: "Solo"/)).toBeInTheDocument();
++		expect(submit).toBeEnabled();
++	});
++
++	it.each([
++		['a 502', () => ({ __status: 502, body: { error: 'upstream' } }), 'Internal server error', true],
++		['no permission', () => ({ __status: 403 }), "You don't have permission to do that.", false],
++		['no connection', () => Promise.reject(new TypeError('Failed to fetch')), 'Could not reach the server. Check your connection and try again.', true],
++	])('after %s says so in one line', async (_, answer, says, again) => {
++		renderApp(<DangerZone />, { role: 'owner', routes: { 'GET /api/account': answer } });
++		const user = userEvent.setup();
++		await user.click(await screen.findByRole('button', { name: 'Delete my account' }));
++		await user.type(screen.getByLabelText(/Type your email/), 'owner@example.com');
++		expect((await screen.findByRole('alert')).textContent).toBe(says);
++		expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(again ? 1 : 0);
++		expect(screen.getAllByRole('button', { name: 'Delete my account' }).at(-1)).toBeDisabled();
++	});
++
++	it('says that there is no connection when the browser knows it', async () => {
++		renderApp(<DangerZone />, { role: 'owner', routes: { 'GET /api/account': () => Promise.reject(new TypeError('Failed to fetch')) } });
++		const open = await screen.findByRole('button', { name: 'Delete my account' });
++		window.dispatchEvent(new Event('offline'));
++		try {
++			await userEvent.setup().click(open);
++			expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server');
++		} finally {
++			window.dispatchEvent(new Event('online'));
++		}
++	});
++
+ 	it('says which workspace must be handed over first', async () => {
+ 		renderApp(<DangerZone />, {
+ 			role: 'owner',
+ 			routes: {
++				'GET /api/account': { email: 'owner@example.com', blocking: [], deleted_workspaces: [], connections_left_behind: [] },
+ 				'DELETE /api/account': () => ({
+ 					__status: 409,
+diff --git a/web/src/pages/members/MembersPage.tsx b/web/src/pages/members/MembersPage.tsx
+--- a/web/src/pages/members/MembersPage.tsx
++++ b/web/src/pages/members/MembersPage.tsx
+@@ -228,11 +228,17 @@ export const removalEndsNote = (hosted: boolean): string =>
+ /** What this form does about email, true on both modes: it sends nothing. (Handing a domain's setup to a teammate, hosted, is another invite with its own screen, and is emailed.) */
+ export const INVITE_NOT_EMAILED = 'This invite is not emailed: you get a one-time link to pass on. It expires in 7 days.';
+ 
++/** What says that copying failed, right under the link, is of no use out of sight; the link comes into view with it. */
++const intoView = (el: HTMLElement | null) => {
++	el?.scrollIntoView({ block: 'nearest' });
++};
++
+ function InviteSection({ isOwner }: { isOwner: boolean }) {
+ 	const [email, setEmail] = useState('');
+ 	const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member');
+ 	const role = isOwner ? inviteRole : 'member';
+ 	const [link, setLink] = useState<string | null>(null);
++	const [copyFailed, setCopyFailed] = useState(false);
+ 	/** The address a new link was made for, when it replaced an earlier open one. */
+ 	const [replacedFor, setReplacedFor] = useState<string | null>(null);
+ 	const qc = useQueryClient();
+@@ -249,6 +255,7 @@ function InviteSection({ isOwner }: { isOwner: boolean }) {
+ 	function submit(e: FormEvent) {
+ 		e.preventDefault();
+ 		setLink(null);
++		setCopyFailed(false);
+ 		setReplacedFor(null);
+ 		invite.mutate();
+ 	}
+@@ -287,14 +294,20 @@ function InviteSection({ isOwner }: { isOwner: boolean }) {
+ 							variant="secondary"
+ 							size="sm"
+ 							onClick={async () => {
+-								await navigator.clipboard?.writeText(link).catch(() => {});
+-								toast({ variant: 'success', title: 'Invite link copied' });
++								setCopyFailed(false);
++								try {
++									await navigator.clipboard.writeText(link);
++									toast({ variant: 'success', title: 'Invite link copied' });
++								} catch {
++									setCopyFailed(true);
++								}
+ 							}}
+ 						>
+ 							<Copy aria-hidden />
+ 							Copy
+ 						</Button>
+ 					</div>
++					{copyFailed ? <FieldError ref={intoView}>Could not copy. Select the link and copy it by hand.</FieldError> : null}
+ 				</div>
+ 			) : null}
+ 		</Section>
+diff --git a/web/test/invite-copy.test.tsx b/web/test/invite-copy.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/web/test/invite-copy.test.tsx
+@@ -0,0 +1,36 @@
++import { screen } from '@testing-library/react';
++import userEvent from '@testing-library/user-event';
++import { dismissToast, toast, Toaster } from '@ready-set-mail/ui';
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { MembersPage } from '../src/pages/members/MembersPage';
++import { renderApp } from './render';
++
++const routes = {
++	'GET /api/workspaces': { workspaces: [] },
++	'GET /api/team': { users: [], current_user_id: 'u1' },
++	'GET /api/team/invites': { invites: [] },
++	'POST /api/team/invite': { token: 'tok', replaced: 0 },
++};
++
++describe('Copying an invite link', () => {
++	// messages outlive the page they were shown on
++	afterEach(() => {
++		for (let { id } = toast({}); id > 0; id--) dismissToast(id);
++	});
++
++	it.each([
++		['copied', 'Invite link copied', /Could not copy/],
++		['refused', /Could not copy/, 'Invite link copied'],
++	])('when it is %s, says %s', async (how, says, not) => {
++		const user = userEvent.setup();
++		const write = vi.spyOn(navigator.clipboard, 'writeText');
++		if (how === 'refused') write.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
++		renderApp(<><MembersPage /><Toaster /></>, { routes });
++		await user.type(await screen.findByLabelText('Email'), 'new@example.com');
++		await user.click(screen.getByRole('button', { name: 'Create invite link' }));
++		await user.click(await screen.findByRole('button', { name: 'Copy' }));
++		expect(write).toHaveBeenCalledWith(expect.stringContaining('/#/invite/tok'));
++		expect((await screen.findAllByText(says)).length).toBeGreaterThan(0);
++		expect(screen.queryByText(not)).not.toBeInTheDocument();
++	});
++});

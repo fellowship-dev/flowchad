@@ -6,6 +6,8 @@
 //   reads, writes    { name: (data) => answer }; throw fault('CODE') to refuse
 //   always           { name: (data) => answer } answered at once: not explored
 //   requests         { '/path': answer } for the app's own fetches
+//   network          askedWith(routes) from http.js, for an app that asks its server
+//                    with fetch(): which call above each request is
 //   data             () => the store, part of what tells two configurations apart
 //   scenarios        { id: () => void } sets the store up
 //   onPage           () => is the flow's page on screen?
@@ -33,7 +35,8 @@ const TOO_LONG = 30_001; // and past here nobody waits for them
 
 export function installMock(config) {
   let asked = null;
-  for (const text of [window.name, decodeURIComponent(location.search.slice(1))]) try { asked = JSON.parse(text); break; } catch { /* not there */ }
+  // (the browser's own address, by a name that no build puts another in place of: address.js)
+  for (const text of [window.name, decodeURIComponent(self.location.search.slice(1))]) try { asked = JSON.parse(text); break; } catch { /* not there */ }
   const sent = !!asked?.steps; // to a state, even when that is the first one
   asked = { scenario: Object.keys(config.scenarios)[0], steps: [], auto: true, still: false, ...asked };
 
@@ -58,10 +61,12 @@ export function installMock(config) {
 
   const loud = [];
   const complain = (text) => { if (loud.includes(text)) return; loud.push(text); console.error(`flow-mock: ${text}`); changed(); };
-  window.fetch = async (input) => {
+  const ask = config.network?.({ call, onPage: () => config.onPage(), complain });
+  window.fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url ?? String(input), 'https://app.invalid');
     const key = Object.keys(config.requests || {}).find((k) => url.pathname.endsWith(k));
     if (key !== undefined) return new Response(JSON.stringify(config.requests[key]), { headers: { 'content-type': 'application/json' } });
+    if (ask) return ask(input, init);
     complain(`The page asked for ${url.pathname}, which nothing answers`);
     throw new TypeError('Failed to fetch');
   };
