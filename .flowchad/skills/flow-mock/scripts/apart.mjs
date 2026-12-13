@@ -10,8 +10,9 @@
 // hears from the app, and a reload of the app is a fresh start here and not one of the page,
 // which a host may serve only once.
 //
-// Not kept apart: what one-file.mjs warns of by name, and a promise of the browser's own
-// that an ended run still waits for, such as a picture being decoded.
+// Not kept apart: what one-file.mjs warns of by name; a promise of the browser's own that an
+// ended run still waits for, such as a picture being decoded; and what else a browser keeps
+// for a page that is not on it, such as the way back through its history.
 
 export function apart({ data: DATA, html: HTML, files: FILES, contents: CONTENTS, app: APP }) {
   const NAMES = { before: 'Today', after: 'The fix' };
@@ -209,7 +210,7 @@ export function apart({ data: DATA, html: HTML, files: FILES, contents: CONTENTS
     const body = document.createElement('body'); if (document.body) document.body.replaceWith(body); else head.after(body);
     for (const node of [...root.childNodes]) if (![head, body, host].includes(node)) node.remove();
     for (const { name } of [...root.attributes]) root.removeAttribute(name); for (const { name } of [...head.attributes]) head.removeAttribute(name);
-    links.clear(); asItWas(); if (location.href !== address || history.state !== null) put(address);
+    performance.clearMarks(); performance.clearMeasures(); links.clear(); asItWas(); if (location.href !== address || history.state !== null) put(address);
   }
   function end() {
     const r = run; if (!r) return; run = null;

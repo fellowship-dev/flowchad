@@ -16,7 +16,7 @@ const CHANNEL = "const c = new BroadcastChannel('left');";
 export const LEFT = {
   globals: ["window.left = 1; delete window.Option;", "'left' in window || !window.Option"],
   builtins: ["Array.prototype.left = 1; Date.prototype.getDay = () => 9; Intl.left = 1;", "[].left || new Date().getDay() === 9 || Intl.left"],
-  marks: ["document.left = document.documentElement.left = document.head.left = 1;", "document.left || document.documentElement.left || document.head.left"],
+  marks: ["performance.mark('left'); document.left = document.documentElement.left = document.head.left = 1;", "performance.getEntriesByName('left').length || document.left || document.documentElement.left || document.head.left"],
   listeners: ["for (const on of [window, document, document.documentElement, document.head]) on.addEventListener('left', () => late('a listener'));", "[window, document, document.documentElement, document.head].forEach((on) => on.dispatchEvent(new Event('left')))"],
   handlers: ["onstorage = () => late('a handler');", "dispatchEvent(new Event('storage')) && false"],
   intervals: ["setInterval(() => late('an interval'), 30);"],
@@ -35,7 +35,7 @@ export const LEFT = {
   gone: ["document.querySelector('meta[name=viewport]')?.remove(); document.head.replaceChildren(); document.body.style.margin = 0;"],
   // not what is left behind, but what a page without a frame would show otherwise
   heights: ["style('#a { height: 10vh; background: #ccc; }'); more('<div id=\"a\"></div><div style=\"height:20vh;background:#999\"></div><div id=\"b\">b</div>'); const s = document.createElement('style'); document.head.append(s); s.sheet.insertRule('#b { min-height: 30dvh; background: #666; }'); more('<p>' + innerHeight + ' ' + document.documentElement.clientHeight + ' ' + visualViewport.height + '</p>');"],
-  scrolled: ["more('<div style=\"height:3000px;background:linear-gradient(#fff, #369)\"></div><p style=\"position:fixed;left:0;bottom:0;margin:0\">at the bottom</p><p style=\"position:sticky;top:0\" id=\"s\"></p>'); onscroll = () => { $('s').textContent = [scrollY, document.documentElement.scrollTop, document.scrollingElement.scrollHeight > 3000].join(' '); }; scrollTo(0, 700);"],
+  scrolled: ["more('<div style=\"height:3000px;background:repeating-linear-gradient(#fff 0 200px, #9bd 200px 400px)\"></div><p style=\"position:fixed;left:0;bottom:0;margin:0\">at the bottom</p><p style=\"position:sticky;top:0\" id=\"s\"></p>'); onscroll = () => { $('s').textContent = [scrollY, document.documentElement.scrollTop, document.scrollingElement.scrollHeight > 3000].join(' '); }; scrollTo(0, 700);"],
   margins: ["style('body { margin: 30px 20px; } #root { padding: 1px; }');"],
   files: ["const l = document.createElement('link'); l.rel = 'stylesheet'; l.onload = () => more('<p>the sheet came</p>'); l.href = new URL('assets/more.css', document.baseURI).href; const ahead = l.cloneNode(); ahead.rel = 'preload'; ahead.as = 'style'; ahead.href = l.href; ahead.onload = () => document.head.append(l); document.head.append(ahead); const icon = document.createElement('link'); icon.rel = 'icon'; icon.href = '/icon.png'; document.head.append(icon); more('<img alt=\"\" width=\"40\" height=\"40\" src=\"' + new URL('assets/dot.svg', document.baseURI).href + '\">');"],
   loads: ["document.addEventListener('DOMContentLoaded', () => more('<p>read</p>')); addEventListener('load', () => more('<p>loaded</p>'));"],
@@ -77,15 +77,16 @@ export function write(dir, cases = LEFT, change = () => {}) {
 }
 
 // Each thing in apart.mjs that keeps two runs apart, or makes the page be as in a frame:
-// what to take out of a packed file, and the states in which it then shows. Some hold twice,
-// since what an ended run had going is called off and would not be let through either.
+// what to take out of a packed file, and the states in which it then shows. Some hold
+// more than once: what an ended run had going is called off, is not let through, and may
+// start nothing new between two runs.
 const ALIVE = ['const alive = (r) => r && r === run;', 'const alive = (r) => r;'];
 export const GUARDS = {
   'the window as it was': { out: [['links.clear(); asItWas();', 'links.clear();']], sees: ['globals', 'builtins', 'marks'] },
   listeners: { out: [ALIVE, ['r.undo.push(() => native.remove.call(target, type, heard, capture));', ';']], sees: ['listeners'] },
   handlers: { out: [['if (o[key]) o[key] = null;', '']], sees: ['handlers'] },
-  timers: { out: [ALIVE, ['for (const [id, clear] of r.timers) clear(id);', '']], sees: ['intervals', 'timeouts'] },
-  frames: { out: [ALIVE, ['if (due.delete(id)) clear(id);', '']], sees: ['frames', 'idle'] },
+  timers: { out: [ALIVE, ["if (!r || typeof fn !== 'function') return 0;", 'if (!r) return set(fn, ...more);'], ['for (const [id, clear] of r.timers) clear(id);', '']], sees: ['intervals', 'timeouts'] },
+  frames: { out: [ALIVE, ['if (!r) return 0; const id = set(', 'if (!r) return set(fn, ...more); const id = set('], ['if (due.delete(id)) clear(id);', '']], sees: ['frames', 'idle'] },
   observers: { out: [ALIVE, ['r?.undo.push(() => o.disconnect());', '']], sees: ['observers'] },
   'what stays open': { out: [['if (run) run.undo.push(() => close(o)); else close(o);', '']], sees: ['messages', 'channels'] },
   styles: { out: [['if (!headWas.includes(node)) node.remove();', ';']], sees: ['styles'] },

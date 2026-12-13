@@ -115,7 +115,8 @@ async function main(argv) {
   const data = dir && fs.existsSync(path.join(dir, 'index.html')) ? dataIn(fs.readFileSync(path.join(dir, 'index.html'), 'utf8')) : null; const states = data?.groups.flatMap((g) => g.states).filter((s) => !only || only.includes(s.id)) ?? [];
   if (!file || !fs.existsSync(file) || !out || !states.length || sizes.some((s) => !SIZES[s]) || (only && states.length !== only.length)) { process.stderr.write('usage: photograph-one-file.mjs --file <file.html> --page <folder> --out <folder> [--size phone|desktop] [--only <state,state>]\n'); process.exitCode = 2; return; }
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
-  const browser = await chromium.launch(); fs.mkdirSync(out, { recursive: true }); let wrong = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); };
+  // what changed is drawn with all that is around it, as in sides.mjs, or round edges come out otherwise
+  const browser = await chromium.launch({ args: ['--disable-partial-raster'] }); fs.mkdirSync(out, { recursive: true }); let wrong = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); };
   const done = await Promise.all(sizes.map((size) => one(browser, size, { file, dir, out, states, no }))); await browser.close();
   const sum = (name) => done.reduce((n, d) => n + d[name], 0);
   process.stdout.write(`${sum('right')} of ${sum('all')} times the one file showed what the build shows in a frame of its own, at most ${Math.max(...done.map((d) => d.most))} pixels apart (${sizes.join(' and ')}, ten switches among them); ${wrong} things wrong\n`);

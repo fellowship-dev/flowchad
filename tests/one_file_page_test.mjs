@@ -59,7 +59,7 @@ await test('ten switches without a pause leave the right build in the right stat
 await test('the server answers and fails from the bar, and a reload of the app starts it afresh in its place', () => opened(file, DESKTOP, async ({ host }) => {
   await pickOne(host, 'c.waits', 'after'); assert.match(await says(host), /Waiting for the server to load the list/);
   await bar(host, '#says button:text("Answer")').click(); await until(async () => await host.locator('#got').innerText() === 'answered'); await until(async () => !await says(host));
-  await host.locator('#again').click(); await until(async () => /Waiting/.test(await says(host))); assert.equal(await host.locator('#got').innerText(), ''); assert.match(await host.locator('#m').innerText(), /The new$/);
+  await host.locator('#root #again').click(); await until(async () => /Waiting/.test(await says(host))); assert.equal(await host.locator('#got').innerText(), ''); assert.match(await host.locator('#m').innerText(), /The new$/);
   await bar(host, '#says button:text("Fail")').click(); await until(async () => await host.locator('#got').innerText() === 'refused');
 }));
 
