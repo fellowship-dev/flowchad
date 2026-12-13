@@ -44,13 +44,13 @@ async function main(argv) {
   if (!dir || !out) { process.stderr.write('usage: photograph-sides.mjs --page <folder> --out <folder>\n'); process.exitCode = 2; return; }
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
   const browser = await chromium.launch(); fs.mkdirSync(out, { recursive: true }); const { url, close } = await serve(path.resolve(dir), POLICY);
-  let wrong = 0; let done = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); }; const shot = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`) });
+  let wrong = 0; let done = 0; let missed = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); }; const shot = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`) });
   for (const [size, viewport] of Object.entries(SIZES)) {
     const { page, host, bad, narrow } = await openClosed(browser, url, viewport);
-    const all = await host.evaluate(() => [...states.values()].map(({ id, verdict }) => ({ id, verdict })));
-    for (const { id, verdict } of all) {
+    const all = await host.evaluate(() => [...states.values()].map(({ id, missed: gone }) => ({ id, gone })));
+    for (const { id, gone } of all) {
       await pick(host, id).catch((e) => no(`${size}: ${id}: ${e.message.split('\n')[0]}`)); const at = await lands(host, id);
-      if (verdict !== 'unknown' && !(at.before && at.after)) no(`${size}: ${id}: ${at.before ? '' : 'today’s page '}${at.after ? '' : 'the proposal '}is not in it`); else done++;
+      if (at.before && at.after) done++; else if (gone) missed++; else no(`${size}: ${id}: ${at.before ? '' : 'today’s page '}${at.after ? '' : 'the proposal '}is not in it`);
       const boxes = []; for (const key of ['before', 'after']) boxes.push(await side(host, key).locator('iframe').boundingBox());
       if (Math.abs(boxes[0].width - boxes[1].width) > 1 || Math.abs(boxes[0].height - boxes[1].height) > 1) no(`${size}: ${id}: the two sides are not of one size`);
       if (!narrow) { await shot(page, `${id}-${size}`); continue; }
@@ -73,7 +73,7 @@ async function main(argv) {
     await shot(page, `first-difference-${name}`); await page.context().close();
   }
   close(); await browser.close();
-  process.stdout.write(`${done} times both sides were in the state that was picked, in a closed frame; ${wrong} things wrong\n`);
+  process.stdout.write(`${done} times both sides were in the state that was picked, in a closed frame${missed ? `; ${missed} times one was not, and the page says so` : ''}; ${wrong} things wrong\n`);
   if (wrong) process.exitCode = 1;
 }
 

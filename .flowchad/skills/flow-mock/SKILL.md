@@ -58,18 +58,22 @@ under a Today / Proposed switch, and both keep their state.
 1. Build the app twice, as it is and with the change. A source patch is enough.
    `states.js` is shared: it has to read both.
 2. `scripts/sides.mjs --before <dir> --after <dir>` brings both to every state at 390
-   and 1200 pixels and says what differs: words, controls, pictures, and what a press
-   on a button comes to while a field has the keyboard (lost, nothing, or where),
-   with a finger on the phone and a mouse on the desktop. The list is measured, never
-   written. A state that one side cannot be brought to is "Not reached", never "Same".
+   and 1200 pixels and says what differs: words, controls, links, where the keyboard is,
+   the picture from top to bottom, and, where a field has the keyboard on either side,
+   what a press on each button comes to (lost, nothing, a script error, or where), with
+   a finger on the phone and a mouse on the desktop. The list is measured, never
+   written. A state that one side cannot be brought to, or where something could not be
+   looked at, is "Not compared", never "Same": the page says what, and the command fails.
 3. `scripts/page.mjs --before <dir> --after <dir> --sides <sides.json> --out <dir>`
-   writes `index.html`, `before/` and `after/`. It refuses findings of other builds.
+   writes `index.html`, `before/` and `after/`. It refuses
+   findings of other builds, of other flow files and of another report.
 4. `scripts/photograph-sides.mjs` picks every state as a reader would, in a closed
    frame under a strict policy. Look at the pictures.
 
-"Same" holds for the states as they look at rest, but for a colour one step of 255
-off, which nobody sees, and for those presses. What else a
-press leads to is compared only where it ends in another state of the list. The ways
+"Same" holds for the states as they look at rest (but for a colour one step of 255
+off, which nobody sees) and for those presses. What else a
+press leads to is not followed, and where no field has the keyboard no button is
+pressed: one that is dead on one side does not show. The page says so too. The ways
 come from the check of today's page, so a state that only the proposal has is not
 in the list, and the proposal is not searched for faults of its own: run
 `explore.mjs` on it for that.

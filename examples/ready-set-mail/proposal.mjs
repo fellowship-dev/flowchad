@@ -22,7 +22,7 @@ const DIFFER = ['delete.checking', 'delete.unchecked', 'delete.typed_checking', 
 if (!given('sides') || !given('page')) { process.stderr.write('usage: proposal.mjs --sides <sides.json> --page <folder>\n'); process.exit(2); }
 let wrong = 0; const say = (ok, text) => { if (!ok) wrong++; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'} ${text}\n`); };
 const { states } = JSON.parse(fs.readFileSync(given('sides'), 'utf8')); const of = (v) => Object.keys(states).filter((id) => states[id].verdict === v).sort();
-say(!of('unknown').length, `both pages were brought to every state: ${of('unknown').join(', ') || `all ${Object.keys(states).length}`}`);
+say(!of('unknown').length, `both pages were brought to every state, and nothing there was left uncompared: ${of('unknown').join(', ') || `all ${Object.keys(states).length}`}`);
 say(JSON.stringify(of('differs')) === JSON.stringify(DIFFER), `what differs is what was meant to: ${of('differs').join(', ') || 'nothing'}`);
 
 const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');

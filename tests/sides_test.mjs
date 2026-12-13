@@ -11,7 +11,7 @@ import { buildId } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
-const look = (more = {}) => ({ reached: true, why: null, screen: 'A', texts: ['A'], controls: ['button:Go'], presses: { Cancel: 'f.closed', Go: 'f.saving' }, ...more });
+const look = (more = {}) => ({ reached: true, why: null, screen: 'A', texts: ['A'], controls: ['button:Cancel', 'button:Go'], links: [], keyboard: null, presses: { 'button:Cancel': 'f.closed', 'button:Go': 'f.saving' }, shows: {}, gaps: [], ...more });
 
 test('two looks that agree in everything are the same, and any one thing is a difference', () => {
   assert.deepEqual(unlike(look(), look(), 0), []);
@@ -19,10 +19,14 @@ test('two looks that agree in everything are the same, and any one thing is a di
   assert.deepEqual(unlike(look({ texts: ['A', 'Old'] }), look(), 0.1), ['only today’s page shows “Old”']);
   assert.match(unlike(look(), look({ controls: [] }), 0)[0], /not the same things to press/);
   assert.match(unlike(look(), look({ screen: 'B' }), 0)[0], /another order or role/);
+  assert.match(unlike(look(), look({ links: [['link:More', '/other']] }), 0)[0], /another address/);
+  assert.equal(unlike(look({ keyboard: 'textbox:Name' }), look(), 0)[0], 'the same words, but the keyboard is in “Name” today and nowhere in the proposal');
+  assert.match(unlike(look(), look(), 0.1, true)[0], /drawn differently where one has to scroll: 10\.0%/);
   assert.match(unlike(look(), look(), 0.0001)[0], /drawn differently: under 0\.1%/);
   assert.match(unlike(look(), look(), null)[0], /picture of another size/);
 });
-const pressed = (before, after) => ({ before: look({ presses: before }), after: look({ presses: after }), share: 0 });
+const keyed = (presses) => Object.fromEntries(Object.entries(presses).map(([name, to]) => [name.includes(':') ? name : `button:${name}`, to]));
+const pressed = (before, after, more = {}) => ({ before: look({ presses: keyed(before), ...more }), after: look({ presses: keyed(after), ...more }), share: 0 });
 const WORKS = { Cancel: 'f.closed', Go: 'f.saving' };
 test('a press that is lost on one side only is a difference, though the two look the same', () => {
   const both = pressed({ Cancel: 'lost', Go: 'lost' }, WORKS);
@@ -33,6 +37,29 @@ test('a press that is lost on one side only is a difference, though the two look
   assert.match(verdictOf({ phone: pressed({ Go: 'lost' }, { Go: 'nothing' }) }).says, /is lost, in the proposal it does nothing/);
   assert.match(verdictOf({ phone: pressed(WORKS, { ...WORKS, Go: 'f.shown' }) }).says, /Press “Go”: in the proposal it leads somewhere else/);
 });
+test('only a press that leads to another state is said to work', () => {
+  const says = (to) => verdictOf({ phone: pressed({ Go: 'lost' }, { Go: to }) }).says;
+  assert.match(says('f.saving'), /in the proposal it works/); for (const to of ['stays', 'broken', 'away', 'nothing']) assert.doesNotMatch(says(to), /it works/);
+  assert.match(verdictOf({ phone: pressed({ Go: 'nothing' }, { Go: 'broken' }) }).says, /today it does nothing, in the proposal it ends in a script error/);
+});
+test('two presses into one state that show or ask something else there are a difference', () => {
+  const one = pressed(WORKS, WORKS); one.before.shows = { 'button:Go': '1' }; one.after.shows = { 'button:Go': '2' };
+  assert.match(verdictOf({ phone: one }).says, /Press “Go”: in the proposal something else comes of it/);
+});
+test('a button and a link of one name are two', () => {
+  const controls = ['button:Send', 'link:Send']; const v = verdictOf({ phone: pressed({ 'button:Send': 'lost', 'link:Send': 'f.sent' }, { 'button:Send': 'f.sent', 'link:Send': 'f.sent' }, { controls }) });
+  assert.match(v.says, /^Press “Send \(button\)”: today the first press is lost, in the proposal it works\./);
+});
+test('what was not looked at is said, and is never the same', () => {
+  const some = pressed(WORKS, { Cancel: 'f.closed' }); assert.equal(verdictOf({ phone: some }).verdict, 'unknown'); assert.match(verdictOf({ phone: some }).says, /Not compared: a press on “Go”, which was not tried \(in the proposal\)/);
+  const gap = 'a press on “Go”, which something else lies over'; const one = pressed(WORKS, WORKS); one.before.gaps = [gap]; one.after.gaps = [gap];
+  assert.deepEqual(verdictOf({ phone: one, desktop: one }), { verdict: 'unknown', says: `Nothing differs in what could be compared. Not compared: ${gap} (on both sides).` });
+  const differs = verdictOf({ phone: { ...one, share: 0.5 } }); assert.equal(differs.verdict, 'differs'); assert.match(differs.says, /Not compared: a press on “Go”/);
+});
+test('"same" says what was held together', () => {
+  assert.equal(verdictOf({ phone: pressed(WORKS, WORKS) }).says, 'The same words, controls and pictures, from top to bottom, and the same comes of a press on each of its 2 buttons.');
+  assert.equal(verdictOf({ phone: pressed({}, {}) }).says, 'The same words, controls and pictures, from top to bottom. No button was pressed.');
+});
 test('what only a mouse or only a finger loses is said of that one', () => {
   const finger = pressed({ ...WORKS, Go: 'lost' }, WORKS); const mouse = pressed({ Cancel: 'lost', Go: 'lost' }, WORKS); const fine = pressed(WORKS, WORKS);
   assert.equal(verdictOf({ phone: finger, desktop: mouse }).says, 'Press “Go”: today the first press is lost, in the proposal it works. With a mouse, the same goes for “Cancel”, but not with a finger. The two look the same until then.');
@@ -42,13 +69,13 @@ test('what only a mouse or only a finger loses is said of that one', () => {
 test('a difference at one size is a difference, and says where', () => {
   const same = { before: look(), after: look(), share: 0 };
   assert.match(verdictOf({ phone: same, desktop: { ...same, share: 0.25 } }).says, /drawn differently: 25\.0% of the picture \(on a desktop only\)\./);
-  assert.deepEqual(verdictOf({ phone: same, desktop: same }), { verdict: 'same', says: 'Nothing differs here.' });
+  assert.equal(verdictOf({ phone: same, desktop: same }).verdict, 'same');
 });
 test('a state that one side cannot reach is never the same', () => {
   const lost = { reached: false, why: 'it is in f.shown' };
   for (const [before, after, who] of [[look(), lost, /^The proposal could not be/], [lost, look(), /^Today’s page could not be/], [lost, lost, /^Neither page could be/]]) {
     const v = verdictOf({ phone: { before: look(), after: look(), share: 0 }, desktop: { before, after, share: null } });
-    assert.equal(v.verdict, 'unknown'); assert.match(v.says, who); assert.match(v.says, /it is in f\.shown/);
+    assert.equal(v.verdict, 'unknown'); assert.equal(v.missed, true); assert.match(v.says, who); assert.match(v.says, /it is in f\.shown/);
   }
 });
 
@@ -59,18 +86,26 @@ for (const s of ['b', 'a']) { put(`${s}/app.html`, s); put(`${s}/NOTICES.txt`, '
 put('flows/f.md', '# F\n\n```mermaid\nstateDiagram-v2\n    state "f.one<br/>One" as one\n    state "f.two<br/>Two" as two\n    [*] --> one\n    one --> two : Go\n```\n');
 put('plan.mjs', 'export const title = "T"; export const intro = ""; export const left = ""; export const source = "S"; export const search = "What it is"; export const calls = {};');
 put('report.json', JSON.stringify({ paths: { 'f.one': { scenario: 'x', steps: [] } }, findings: [] }));
-const sides = (states) => put('sides.json', JSON.stringify({ builds: { before: buildId(path.join(tmp, 'b')), after: buildId(path.join(tmp, 'a')) }, states }));
+const WAY = { scenario: 'x', steps: [] }; const ONE = { verdict: 'same', says: 'x', path: WAY }; const sides = (states) => put('sides.json', JSON.stringify({ builds: { before: buildId(path.join(tmp, 'b')), after: buildId(path.join(tmp, 'a')) }, states }));
 const ALL = ['--flows', 'flows', '--plan', 'plan.mjs', '--report', 'report.json']; const TWO = ['--before', 'b', '--after', 'a', '--sides', 'sides.json', '--out', 'out', ...ALL];
 
 test('the page of two builds holds both, the list and what was found', () => {
-  sides({ 'f.one': { verdict: 'same', says: 'x' }, 'f.two': { verdict: 'unknown', says: 'y' } });
-  const r = run(...TWO); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /0 of 2 states differ, 1 could not be reached on both sides/);
+  sides({ 'f.one': ONE, 'f.two': { verdict: 'unknown', missed: true, says: 'y', path: null } });
+  const r = run(...TWO); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /0 of 2 states differ, 1 could not be compared/);
   assert.equal(fs.readFileSync(path.join(tmp, 'out/before/app.html'), 'utf8'), 'b'); assert.equal(fs.readFileSync(path.join(tmp, 'out/after/app.html'), 'utf8'), 'a');
   const html = fs.readFileSync(path.join(tmp, 'out/index.html'), 'utf8'); assert.match(html, /"id":"f\.two"[^}]*"verdict":"unknown"/); assert.doesNotMatch(html, /https?:\/\//);
+  assert.match(html, /In the other states no button was pressed/); // what "Same" does not say
+});
+test('what was found on another way to a state, or of a state that is not listed, is refused', () => {
+  const two = { verdict: 'same', says: 'x', path: null }; const refused = (states, why) => { sides(states); const r = run(...TWO); assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, why); };
+  sides({ 'f.one': ONE, 'f.two': two }); assert.equal(run(...TWO).status, 0);
+  const report = fs.readFileSync(path.join(tmp, 'report.json'), 'utf8'); put('report.json', '{"paths":{},"findings":[]}'); refused({ 'f.one': ONE, 'f.two': two }, /f\.one was found on another way/); put('report.json', report);
+  refused({ 'f.one': { ...ONE, path: { scenario: 'x', steps: [{ do: 'time' }] } }, 'f.two': two }, /another way/); refused({ 'f.one': { verdict: 'same', says: 'x' }, 'f.two': two }, /another way/);
+  refused({ 'f.one': ONE, 'f.two': two, 'f.old': two }, /f\.old, which these flow files do not have/);
 });
 test('what was found of other builds, or not of every state, is refused', () => {
-  sides({ 'f.one': { verdict: 'same', says: 'x' } }); assert.match(run(...TWO).stderr, /nothing was found of f\.two/);
-  sides({ 'f.one': { verdict: 'same', says: 'x' }, 'f.two': { verdict: 'same', says: 'x' } }); put('a/app.html', 'changed'); const r = run(...TWO); assert.equal(r.status, 2); assert.match(r.stderr, /made from another build/);
+  sides({ 'f.one': ONE }); assert.match(run(...TWO).stderr, /nothing was found of f\.two/);
+  sides({ 'f.one': ONE, 'f.two': { verdict: 'same', says: 'x', path: null } }); put('a/app.html', 'changed'); const r = run(...TWO); assert.equal(r.status, 2); assert.match(r.stderr, /made from another build/);
 });
 test('the page of one build is written as before', () => {
   const r = run('--page', 'b', ...ALL); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /2 states, 1 to go to/); assert.match(fs.readFileSync(path.join(tmp, 'b/index.html'), 'utf8'), /id="flaw"/);
