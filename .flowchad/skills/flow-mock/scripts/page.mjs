@@ -102,7 +102,7 @@ async function main(argv) {
     process.stdout.write(`${path.join(dir, 'index.html')}: ${all.length} states, ${all.filter((s) => s.path).length} to go to\n`);
     return;
   }
-  const found = JSON.parse(fs.readFileSync(sidesFile, 'utf8')); const data = sidesData(flows, plan, report, found.states); const notices = [];
+  const found = JSON.parse(fs.readFileSync(sidesFile, 'utf8')); const data = { ...sidesData(flows, plan, report, found.states), builds: found.builds }; const notices = [];
   for (const [side, from] of Object.entries({ before, after })) {
     if (found.builds[side] !== buildId(from)) throw new PageError(`${sidesFile} was made from another build than ${from}: run sides.mjs again`);
     const to = path.join(out, side); if (path.resolve(from) !== path.resolve(to)) { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); }

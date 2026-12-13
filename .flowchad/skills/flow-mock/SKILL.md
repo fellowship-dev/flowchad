@@ -91,6 +91,37 @@ under a Today / Proposed switch, and both keep their state.
 4. `scripts/photograph-sides.mjs` picks every state as a reader would, in a closed
    frame under a strict policy. Look at the pictures.
 
+### As one file without frames
+
+For a host that shows one file and allows no frames:
+
+```bash
+node scripts/one-file.mjs --page <dir> --out <file.html>
+PLAYWRIGHT_DIR=<dir> node scripts/photograph-one-file.mjs --file <file.html> --page <dir> --out <dir>
+```
+
+It shows one build at a time, as the page itself, over a bar with the states and a switch
+Today / The fix. The first command refuses what it cannot pack (a module script, several
+scripts, anything by its address) and warns by name of what the two builds would share, such
+as custom elements; the page lists those warnings too. Always run the second: it opens the
+file in a closed frame and holds every state of both builds against the build in a frame of
+its own. `apart.mjs` keeps the builds apart. Limits:
+
+- A switch starts the other build afresh in the picked state. What was done before is gone.
+- The bar takes 52 pixels of the height, and more while it has something to say. `vh` and
+  the window's height are the app's own part; a media query on the height counts the bar.
+- A promise of the browser's own that the last build still waits for can come to the next
+  one, such as a picture being decoded.
+- `parent`, `top` and `location` are turned where the script says them after `window`, `self`,
+  `globalThis` or `document`, or bare. By another name (`const w = window; w.parent`) they are
+  the host's. A build whose state never arrives says so in the bar.
+- Where `<body>` has a margin of its own, the first thing on the page can stand some pixels
+  lower than in a frame. The check says so.
+- The check compares states as they open, in what is in the window. What presses lead to from
+  there, and what needs scrolling, is not held against the framed build.
+
+### What "Same" stands for
+
 "Same" holds for the states as they look when read and for those presses. What else a
 press leads to is not followed, and where no field has the keyboard nothing is
 pressed: one that is dead on one side does not show. Not seen either, as the page says:
