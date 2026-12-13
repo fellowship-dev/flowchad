@@ -8,8 +8,7 @@
 //   - no timer is due within a second and a half, and what is due again and again changes
 //     nothing that can be seen for as long
 //   - nothing is known to be under way: the page itself, a style sheet, a font, an image, the
-//     browser's own database, a message a script sent to itself, a worker that was started or
-//     asked and has not answered
+//     browser's own database, a key, a worker that was started or asked and has not answered
 //   - and then nothing changes for a quarter of a second of real time either, for all that
 //     goes on beside the page's clock and is not known of
 // An animation without an end is held at one fixed moment, the same on every visit. A page
@@ -21,9 +20,9 @@ export function clock(at) {
   const FLOOR = 250; const TOO_LONG = 10_000; // of real time
   const PERSON = 1000; // what somebody takes to see what came and to press
   const [set, frame, real] = [window.setTimeout.bind(window), window.requestAnimationFrame.bind(window), performance.now.bind(performance)];
-  const Channel = MessageChannel; const { postMessage: send, start, close } = MessagePort.prototype;
+  const Channel = MessageChannel; const { postMessage: send } = MessagePort.prototype;
   let now = 100; let made = 0; const jobs = new Map(); // a timer or a frame -> when, and what to do
-  let stirs = 0; let seen = 0; let moved = real(); const stir = () => { stirs++; moved = real(); }; const waits = new Set(); const roots = new Set([document]);
+  let stirs = 0; let moved = real(); const stir = () => { stirs++; moved = real(); }; const waits = new Set(); const roots = new Set([document]);
 
   // ---------- what the page is told of time ----------
 
@@ -57,18 +56,8 @@ export function clock(at) {
   const around = (on, how, names = on ? Object.getOwnPropertyNames(on) : []) => { for (const name of names) { const d = on && Object.getOwnPropertyDescriptor(on, name); if (typeof d?.value === 'function' && name !== 'constructor') Object.defineProperty(on, name, { ...d, value(...args) { return how(d.value, this, args); } }); } };
   around(IDBFactory.prototype, events('success', 'error', 'blocked'), ['open', 'deleteDatabase']); around(IDBDatabase.prototype, events('complete', 'abort'), ['transaction']);
   around(window.SubtleCrypto?.prototype, promise); // what takes long on purpose
-  // A framework passes its own work on in messages to itself. On a busy machine one can be
-  // long on its way, so it is known how many are: of those that somebody there listens to.
-  const other = new WeakMap(); const ports = new Map(); // a port -> the messages on their way to it
-  window.MessageChannel = new Proxy(Channel, { construct(target, args) {
-    const c = new target(...args); const [a, b] = [c.port1, c.port2]; other.set(a, b); other.set(b, a);
-    for (const port of [a, b]) port.addEventListener('message', () => { stir(); const n = ports.get(port) - 1; if (n > 0) ports.set(port, n); else ports.delete(port); });
-    return c;
-  } });
-  const open = new WeakSet();
-  MessagePort.prototype.start = function () { open.add(this); return start.call(this); };
-  MessagePort.prototype.close = function () { ports.delete(this); ports.delete(other.get(this)); open.delete(this); return close.call(this); };
-  MessagePort.prototype.postMessage = function (...args) { const to = other.get(this); stir(); if (to && (to.onmessage || open.has(to))) ports.set(to, (ports.get(to) || 0) + 1); return send.apply(this, args); };
+  // A framework passes its own work on in messages to itself, which take no time of the page's.
+  MessagePort.prototype.postMessage = function (...args) { stir(); return send.apply(this, args); };
   // A worker has its own time. It was asked when it was started and each time it is told something.
   const asks = (Kind) => Kind && new Proxy(Kind, { construct(target, args) { const w = new target(...args); waits.add(w); for (const type of ['message', 'messageerror', 'error']) (w.port || w).addEventListener(type, () => { waits.delete(w); stir(); }); return w; } });
   const { postMessage: ask, terminate } = Worker.prototype; window.Worker = asks(Worker); window.SharedWorker = asks(window.SharedWorker);
@@ -78,8 +67,8 @@ export function clock(at) {
   const files = new Set(); for (const type of ['load', 'error']) document.addEventListener(type, (e) => { if (files.delete(e.target)) stir(); }, true);
   const fetched = 'link[rel~=stylesheet]:not([disabled]), link[rel=preload][as=style]:not([media])';
   const note = (n) => { if (n instanceof Element) for (const el of [n, ...n.querySelectorAll(fetched)]) if (el.matches(fetched) && !el.sheet) files.add(el); };
-  const changes = new MutationObserver((list) => { stir(); seen++; for (const { addedNodes } of list) addedNodes.forEach(note); }); const watch = (root) => { roots.add(root); changes.observe(root, { subtree: true, childList: true, attributes: true, characterData: true }); }; watch(document);
-  const busy = () => document.readyState !== 'complete' || waits.size > 0 || ports.size > 0 || [...files].some((el) => el.isConnected && !el.sheet) || document.fonts.status === 'loading' || [...document.images].some((i) => !i.complete && i.loading !== 'lazy');
+  const changes = new MutationObserver((list) => { stir(); for (const { addedNodes } of list) addedNodes.forEach(note); }); const watch = (root) => { roots.add(root); changes.observe(root, { subtree: true, childList: true, attributes: true, characterData: true }); }; watch(document);
+  const busy = () => document.readyState !== 'complete' || waits.size > 0 || [...files].some((el) => el.isConnected && !el.sheet) || document.fonts.status === 'loading' || [...document.images].some((i) => !i.complete && i.loading !== 'lazy');
 
   // ---------- animations ----------
 
@@ -117,7 +106,7 @@ export function clock(at) {
   function move() {
     for (const [a, m] of moving) {
       if (is(a, 'playState') !== 'paused') moving.delete(a); // what it moved is gone
-      else if (m.at <= now) { moving.delete(a); stir(); seen++; own.finish.value.call(a); } else if (m.at < Infinity) put(a, 'currentTime', m.from + (now - m.since) * m.rate);
+      else if (m.at <= now) { moving.delete(a); stir(); own.finish.value.call(a); } else if (m.at < Infinity) put(a, 'currentTime', m.from + (now - m.since) * m.rate);
     }
   }
 
@@ -143,7 +132,7 @@ export function clock(at) {
   const due = () => Math.min(...[...jobs.values(), ...moving.values()].map((j) => j.at));
   async function run(to) {
     now = Math.max(now, to); const was = stirs; move();
-    for (const j of [...jobs.values()].filter((x) => x.at <= now).sort((a, b) => a.at - b.at || a.id - b.id)) {
+    for (const j of [...jobs.values()].filter((x) => x.at <= now).sort((a, b) => a.at - b.at)) {
       if (!jobs.has(j.id)) continue; if (j.every) j.at = now + j.every; else jobs.delete(j.id);
       moved = real(); try { j.fn.apply(window, j.args || [now]); } catch (e) { reportError(e); } await null;
     }
@@ -166,7 +155,7 @@ export function clock(at) {
         const began = real(); const still = await floor(); hold(); if (still && ![...moving.values()].some((m) => m.at < Infinity)) return true;
         if ((lost += real() - began) > TOO_LONG) return give(); calm = now; continue;
       }
-      const was = seen; if (!await run(next)) return false; if (seen !== was) calm = now;
+      if (!await run(next)) return false;
     }
   }
   // One after the other: whoever asks while time goes on is answered after that.

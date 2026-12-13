@@ -16,7 +16,7 @@ async function page(fn, { finger = false } = {}) {
   await p.addInitScript({ content: `(${clock})(${AT});` });
   await p.route('**/*', async (r) => {
     const { pathname, searchParams } = new URL(r.request().url()); if (searchParams.has('after')) await new Promise((go) => setTimeout(go, +searchParams.get('after')));
-    const [contentType, body] = { '/late.css': ['text/css', 'b {}'], '/late.gif': ['image/gif', PIXEL], '/late.woff2': ['font/woff2', 'no font, which is an answer too'], '/late.txt': ['text/plain', 'x'] }[pathname] || ['text/html', '<!doctype html><body style="margin:0"><p id="t">Wait</p><div id="d" style="width:200px;height:200px"></div>'];
+    const [contentType, body] = { '/late.css': ['text/css', 'b {}'], '/late.gif': ['image/gif', PIXEL], '/late.woff2': ['font/woff2', 'no font, which is an answer too'], '/late.txt': ['text/plain', 'x'], '/late.js': ['text/javascript', 'document.getElementById("t").textContent = "come"'], '/slow': ['text/html', '<!doctype html><body><p id="t">Wait</p><script src="late.js?after=700"></script>'] }[pathname] || ['text/html', '<!doctype html><body style="margin:0"><p id="t">Wait</p><div id="d" style="width:200px;height:200px"></div>'];
     await r.fulfill({ contentType, body }).catch(() => {});
   });
   await p.goto('http://localhost/'); await p.evaluate(() => globalThis.flowTime.rest());
@@ -41,7 +41,7 @@ await comes('what the app paused stays where it is', () => { const a = d.animate
 await comes('and goes on from there', () => { const a = d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000 }); setTimeout(() => a.pause(), 250); setTimeout(() => a.play(), 900); a.onfinish = () => say(ms()); }, '1650');
 await comes('what the app ended is over', () => { const a = d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000 }); a.onfinish = () => say(ms()); setTimeout(() => a.finish(), 100); }, '100');
 await comes('what the app called off does not end', () => { const a = d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000 }); a.onfinish = () => say('over'); setTimeout(() => a.cancel(), 100); a.oncancel = () => say(a.playState); }, 'idle');
-await comes('one that a style sheet starts ends too', () => { document.head.insertAdjacentHTML('beforeend', '<style>@keyframes k { from { opacity: 0; } } .on { animation: k 1900ms; }</style>'); d.className = 'on'; d.onanimationend = () => say(Math.round(ms() / 20) * 20); }, '1900');
+await comes('one that a style sheet starts ends too', () => { document.head.insertAdjacentHTML('beforeend', '<style>@keyframes k { from { opacity: 0; } } .on { animation: k 1900ms; }</style>'); d.className = 'on'; d.onanimationend = () => say(Math.round(ms())); }, '1900');
 await comes('and a transition', () => { d.style.transition = 'opacity 1800ms'; d.getBoundingClientRect(); d.style.opacity = 0.5; d.ontransitionend = () => say(getComputedStyle(d).opacity); }, '0.5');
 await test('one without an end is always shown at the same moment', async ({ at, rest }) => {
   await at(() => { d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900, iterations: Infinity }); }); assert.equal((await rest()).rests, true);
@@ -70,19 +70,21 @@ await comes('the time of day goes along', () => { const from = Date.now(); setTi
 await comes('an event has the time when it came, whenever it is asked', () => { d.addEventListener('x', (e) => { const from = performance.now(); setTimeout(() => say(e.timeStamp - from), 400); e.timeStamp; }); d.dispatchEvent(new Event('x')); }, '0');
 
 // ---- in real time, beside the clock ----
+await test('the page itself is waited for', async ({ p, rest }) => { await p.goto('http://localhost/slow', { waitUntil: 'commit' }); assert.deepEqual(await rest(), { rests: true, text: 'come', why: null }); });
 await comes('a style sheet is waited for', () => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css?after=700'; l.onload = () => say('come'); document.head.append(l); }, 'come');
 await comes('and an image', () => { const i = new Image(); i.onload = () => say('come'); i.src = 'late.gif?after=700'; document.body.append(i); }, 'come');
 await comes('and a font', () => { document.head.insertAdjacentHTML('beforeend', '<style>@font-face { font-family: F; src: url(late.woff2?after=700); } #d { font-family: F; }</style>'); d.textContent = 'x'; document.fonts.onloadingdone = () => say('come'); document.fonts.onloadingerror = () => say('come'); }, 'come');
 await comes('and the browser’s own database', () => { const r = indexedDB.open('x', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => { const t = r.result.transaction('s', 'readwrite'); const s = t.objectStore('s'); let n = 0; const on = () => { if (n < 20_000) s.put(n, n++).onsuccess = on; }; on(); t.oncomplete = () => say('kept'); }; }, 'kept');
 await comes('and a key that takes long to make', () => { (async () => { const key = await crypto.subtle.importKey('raw', new Uint8Array(8), 'PBKDF2', false, ['deriveBits']); await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-512', salt: new Uint8Array(8), iterations: 2_000_000 }, key, 256); say('made'); })(); }, 'made');
-await comes('and messages a script sends to itself', () => { const { port1, port2 } = new MessageChannel(); let n = 0; port1.onmessage = () => { if (++n < 30) port2.postMessage(0); else say('come'); }; port2.postMessage(0); }, 'come');
+await comes('messages a script sends to itself take no time of the page’s', () => { const { port1, port2 } = new MessageChannel(); let n = 0; port1.onmessage = () => { if (++n < 10_000) port2.postMessage(0); }; port2.postMessage(0); setTimeout(() => say(n), 10); }, '10000');
+await comes('nor does scrolling smoothly', () => { document.body.style.height = '3000px'; scrollTo({ top: 900, behavior: 'smooth' }); setTimeout(() => say(scrollY), 10); }, '900');
 await comes('and a worker, from when it is started', () => { worker('const t = Date.now(); while (Date.now() - t < 700); postMessage(1)').onmessage = () => say('counted'); }, 'counted');
 await comes('and each time it is told something', () => { const w = worker('onmessage = () => { const t = Date.now(); while (Date.now() - t < 700); postMessage(1); }; postMessage(0)'); let n = 0; w.onmessage = () => { if (++n < 3) w.postMessage(0); say(n); }; }, '3');
 await comes('one that never answers is said', () => { worker('1'); }, 'Wait', 'waited in vain for a worker');
 await comes('unless it was ended', () => { worker('1').terminate(); }, 'Wait');
 await comes('what the clock does not know of has a quarter of a second', () => { setTimeout(() => fetch('late.txt?after=100').then(() => say('come'))); }, 'come');
 await test('also when it only draws', async ({ at, rest }) => {
-  await at(() => { const c = document.body.appendChild(document.createElement('canvas')); window.g = c.getContext('2d'); fetch('late.txt?after=120').then(() => { window.g.fillRect(0, 0, 9, 9); fetch('late.txt?after=120').then(() => window.g.fillRect(20, 0, 9, 9)); }); }); await rest();
+  await at(() => { const c = document.body.appendChild(document.createElement('canvas')); window.g = c.getContext('2d'); fetch('late.txt?after=150').then(() => { window.g.fillRect(0, 0, 9, 9); fetch('late.txt?after=150').then(() => window.g.fillRect(20, 0, 9, 9)); }); }); await rest();
   assert.equal(await at(() => window.g.getImageData(22, 2, 1, 1).data[3]), 255);
 });
 
