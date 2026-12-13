@@ -12,19 +12,16 @@
 //   blob: addresses              made anew on each visit
 //   a div or span with nothing   it only groups
 //   display: none, head, script, style   not rendered
-// The time of day and random numbers are the same on every visit, so that a clock shows
-// the same time on both sides.
+// Random numbers are the same on every visit; the time is clock.mjs's, which runs first.
 
-export function eyes(at) {
-  const Real = window.Date;
-  window.Date = new Proxy(Real, { construct: (d, args, as) => Reflect.construct(d, args.length ? args : [at], as), apply: () => new Real(at).toString(), get: (d, key) => (key === 'now' ? () => at : Reflect.get(d, key)) });
+export function eyes() {
   let seed = 1; const random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; Math.random = random;
   const fill = (list) => { for (let i = 0; i < list.length; i++) list[i] = random() * 2 ** 32; return list; };
   Object.defineProperty(crypto, 'getRandomValues', { value: fill, configurable: true });
   Object.defineProperty(crypto, 'randomUUID', { value: () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (+c ^ (random() * 16 >> (+c / 4))).toString(16)), configurable: true });
 
   const closed = new WeakMap(); const attach = Element.prototype.attachShadow;
-  Element.prototype.attachShadow = function (how) { const root = attach.call(this, how); closed.set(this, root); return root; };
+  Element.prototype.attachShadow = function (how) { const root = attach.call(this, how); closed.set(this, root); globalThis.flowTime.watch(root); return root; };
   const within = (el) => closed.get(el) || el.shadowRoot;
   const above = (n) => n.parentNode || n.host || null;
   const holds = (el, n) => { for (; n; n = above(n)) if (n === el) return true; return false; };
@@ -44,8 +41,16 @@ export function eyes(at) {
   const NOT = /^(head|script|style|link|meta|template|noscript)$/; const NAMES = /^(id|nonce|data-(test.*|cy|qa|hover|hovered|focus|focused|focus-visible))$/;
   const REFERS = /^(for|form|list|headers|popovertarget|aria-(labelledby|controls|describedby|owns|activedescendant|details|errormessage|flowto))$/;
   const MADE_UP = /:[rR][0-9a-z]*:|«[rR][0-9a-z]+»|_[rR]_[0-9a-z]+_/g;
+  // The browser's own questions hold a page up until a person answers. Here they are written
+  // down and answered at once: yes after a press, and before it no, as in the search for the
+  // ways. What was said and the address are read as what the page as a whole has.
+  const asked = []; let before = 0; let pressed = null;
+  window.alert = (text = '') => { asked.push(`says “${tidy(String(text))}”`); };
+  window.confirm = (text = '') => { asked.push(`asks “${tidy(String(text))}”`); return !!pressed; };
+  window.prompt = (text = '', or = '') => { asked.push(`asks “${tidy(String(text))}”`); return pressed ? String(or) : null; };
+  const [began] = location.href.split('#'); const address = () => (location.href.startsWith(began) ? location.href.slice(began.length) : location.pathname.split('/').at(-1) + location.search + location.hash);
   function hasOf(el, all) {
-    const has = {}; const named = (id) => { const to = el.getRootNode().getElementById?.(id); return to ? what(to) : 'nothing'; };
+    const has = {}; if (el === document.documentElement) { if (address()) has.address = address(); if (asked.length && !all) has['message of the browser'] = asked.join(', '); } const named = (id) => { const to = el.getRootNode().getElementById?.(id); return to ? what(to) : 'nothing'; };
     for (const { name, value } of el.attributes) {
       if (all ? /^data-(hover|hovered|focus|focused|focus-visible)$/.test(name) : NAMES.test(name) || name === 'class' || name === 'style') continue;
       has[name] = all ? value : REFERS.test(name) ? value.split(/\s+/).map(named).join(', ') : value.replace(/url\(["']?#[^)]*\)/g, 'url(#)').replace(MADE_UP, 'made up').replace(/blob:\S+/g, 'blob:');
@@ -60,13 +65,22 @@ export function eyes(at) {
   // ---------- what can be pressed ----------
 
   const PRESS = 'a[href], button, input:not([type=hidden]), textarea, select, summary, [onclick], [contenteditable]:not([contenteditable=false]), [tabindex]:not([tabindex^="-"]), [role=button], [role=link], [role=option], [role^=menuitem], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=treeitem]';
+  // what listens for a press itself: told by the listeners it is given, or by the one React
+  // leaves on whatever has an onClick. What listens for nearly everything passes it on.
+  const told = new WeakMap(); const { addEventListener: listen, removeEventListener: leave } = EventTarget.prototype;
+  EventTarget.prototype.addEventListener = function (type, ...more) { if (this instanceof Element) { if (!told.has(this)) told.set(this, new Set()); told.get(this).add(type); } return listen.call(this ?? window, type, ...more); };
+  EventTarget.prototype.removeEventListener = function (type, ...more) { told.get(this)?.delete(type); return leave.call(this ?? window, type, ...more); };
+  const DOWN = ['click', 'mousedown', 'pointerdown', 'mouseup', 'pointerup']; const answers = (el) => DOWN.some((type) => el[`on${type}`] || (told.get(el)?.has(type) && told.get(el).size < 20));
+  const hand = (el) => getComputedStyle(el).cursor === 'pointer';
   const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible';
   function pressable(el) {
     if (!shown(el)) return false; if (el.matches(PRESS)) return true;
     if (tagOf(el) === 'label') return !!TYPES[el.control?.type];
-    // nothing else says that an element answers a press: the cursor does, where it starts
-    const up = above(el); const hand = (x) => getComputedStyle(x).cursor === 'pointer';
-    return hand(el) && !(up instanceof Element && hand(up)) && !holds(document.body, el.closest(PRESS));
+    if (el.closest(PRESS)) return false;
+    // nothing else says that an element answers a press: the cursor does, where it starts,
+    // and a listener, unless there are other things to press in it
+    const up = above(el); if (hand(el) && !(up instanceof Element && hand(up))) return true;
+    return holds(document.body, el) && el !== document.body && answers(el) && !el.querySelector(PRESS);
   }
   // By a name that is the same on every visit and on both sides. Every row counts.
   function pressables() {
@@ -95,7 +109,7 @@ export function eyes(at) {
     const walk = (el, depth) => {
       const tag = tagOf(el); const s = getComputedStyle(el); if (NOT.test(tag) || s.display === 'none') return;
       if (/^(iframe|object|embed|frame)$/.test(tag) && shown(el)) gaps.add('what is inside a frame of another page');
-      const seen = s.visibility === 'visible'; const has = hasOf(el, false); if (hands.has(el) && !el.matches(PRESS) && tag !== 'label') has['a hand for a cursor'] = '';
+      const seen = s.visibility === 'visible'; const has = hasOf(el, false); if (hands.has(el) && !el.matches(PRESS) && tag !== 'label') has[hand(el) ? 'hand for a cursor' : 'listener for a press'] = '';
       full.push([tag, s.visibility, hasOf(el, true)]); let below = depth;
       if (el === holder || (seen && (!/^(div|span)$/.test(tag) || Object.keys(has).length))) { const node = { tag, what: hands.has(el) || /^(h\d|img|label)$/.test(tag) || el.hasAttribute('role') || el === holder ? what(el) : tag, depth, has }; at.set(el, nodes.length); nodes.push(node); below++; }
       let words = ''; const say = () => { const text = tidy(words); words = ''; if (!text) return; full.push(text); if (seen) nodes.push({ text: text.replace(MADE_UP, 'made up'), depth: below }); };
@@ -106,24 +120,41 @@ export function eyes(at) {
     const controls = [];
     // only now: to see whether a press would land, it is scrolled to
     if (reach) keep(() => { for (const { el, key } of pressables()) if (spot(el)) controls.push(key); else if (at.has(el) && !el.matches(':disabled')) nodes[at.get(el)].has['out of reach'] = ''; });
-    return { nodes, controls, gaps: [...gaps], full: JSON.stringify(full), keyboard: holder && { at: at.get(holder) ?? -1, what: what(holder) }, typing: !!holder && (holder.isContentEditable || tagOf(holder) === 'textarea' || (tagOf(holder) === 'input' && !TYPES[holder.type])) };
+    // these two go on in real time, whatever the page's clock says
+    const moves = every().some((el) => shown(el) && (tagOf(el) === 'img' ? /^data:image\/gif|\.gif([?#]|$)/i.test(el.currentSrc) : el.paused === false));
+    return { nodes, controls, moves, gaps: [...gaps], full: JSON.stringify(full), keyboard: holder && { at: at.get(holder) ?? -1, what: what(holder) }, typing: !!holder && (holder.isContentEditable || tagOf(holder) === 'textarea' || (tagOf(holder) === 'input' && !TYPES[holder.type])) };
   }
-  // The colours and sizes of everything that is drawn, as one text.
+  // The colours, places and sizes of everything that is drawn, as one text.
   const DRAWN = ['color', 'backgroundColor', 'backgroundImage', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor', 'borderWidth', 'borderRadius', 'outlineColor', 'boxShadow', 'textShadow', 'textDecorationColor', 'fill', 'stroke', 'opacity', 'filter', 'fontSize', 'fontFamily', 'fontWeight', 'transform', 'content'];
-  const drawn = () => JSON.stringify(every(document.body).filter(shown).map((el) => { const r = el.getBoundingClientRect(); return [r.width, r.height, ...[null, '::before', '::after', '::placeholder'].map((part) => { const s = getComputedStyle(el, part); return DRAWN.map((k) => s[k]); })]; }));
+  const drawn = () => JSON.stringify(every(document.body).filter(shown).map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, ...[null, '::before', '::after', '::placeholder'].map((part) => { const s = getComputedStyle(el, part); return DRAWN.map((k) => s[k]); })]; }));
 
   // ---------- a press ----------
 
-  let pressed = null; let arrived = false; let left = null;
-  window.addEventListener('click', (e) => { if (pressed && e.isTrusted && e.composedPath().includes(pressed)) arrived = true; }, true);
+  let arrived = false; let left = null; let came = false;
+  // asked of the window and, since a closed shadow tree is not told there, of the thing itself
+  const arrive = (e) => { if (pressed && e.isTrusted && (e.currentTarget === pressed || e.composedPath().includes(pressed))) arrived = true; }; window.addEventListener('click', arrive, true);
   // a link out of the page is not followed, but it is known that it leads there
   window.addEventListener('click', (e) => { const a = pressed && !e.defaultPrevented && e.composedPath().find((x) => x instanceof Element && x.matches('a[href]')); if (a && !a.getAttribute('href').startsWith('#')) { left = a.getAttribute('href'); e.preventDefault(); } });
   const open = window.open; window.open = function (...args) { if (!pressed) return open.apply(this, args); left = String(args[0]); return null; };
-  const now = () => { const { nodes, full, keyboard } = read(); return { nodes, full, keyboard, arrived, left, c: keep(() => globalThis.flowMock.configuration()) }; };
+  // A finger's press comes from the browser a moment after it was sent, unless the page
+  // takes the touch for itself: then nothing more comes, and that is known too.
+  for (const type of ['mouseup', 'click', 'pointercancel', 'touchstart', 'touchend']) window.addEventListener(type, (e) => { if (!e.isTrusted) return; if (/^touch/.test(type)) globalThis.flowTime.turn().then(() => { came ||= e.defaultPrevented; }); else came = true; }, true);
+  const tapped = () => globalThis.flowTime.until(() => came, 5000);
+  // How it is now, at rest. `all` adds the colours and sizes from top to bottom.
+  async function now(all) {
+    const rests = await globalThis.flowTime.rest(); const { nodes, full, keyboard, gaps } = read();
+    return { rests, nodes, full, keyboard, gaps, arrived, left, asked: asked.slice(before), drawn: all ? drawn() : null, c: keep(() => globalThis.flowMock.configuration()) };
+  }
   // Everything up to the press: scrolled to, and how the page is then.
   async function ready(key) {
-    const el = pressables().find((p) => p.key === key)?.el; if (el) spot(el); await globalThis.flowMock.settled();
-    const point = el && spot(el); const was = now(); pressed = el; arrived = false; left = null; return { was, point };
+    const el = pressables().find((p) => p.key === key)?.el; if (el) spot(el); await globalThis.flowTime.rest();
+    const point = el && spot(el); const was = await now(true); pressed = el; if (el) listen.call(el, 'click', arrive, true); before = asked.length; arrived = false; left = null; came = false; return { was, point };
   }
-  globalThis.flowEyes = { read, drawn, every, now, ready, focus: () => pressed.focus({ preventScroll: true }) };
+  // Where the mouse is off everything that can be pressed: the first such corner.
+  function off() {
+    const [w, h] = [innerWidth - 1, innerHeight - 1]; const on = new Set(pressables().map((p) => p.el));
+    const free = ([x, y]) => { for (let n = document.elementFromPoint(x, y); n; n = above(n)) if (on.has(n)) return false; return true; };
+    return [[0, 0], [w, 0], [0, h], [w, h]].find(free) || [0, 0];
+  }
+  globalThis.flowEyes = { read, drawn, every, now, ready, off, tapped, focus: () => pressed.focus({ preventScroll: true }) };
 }

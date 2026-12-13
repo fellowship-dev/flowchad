@@ -61,7 +61,7 @@ const CASES = {
   // a few pixels, always there: taking the pictures again must not talk it away
   speck: ["root.innerHTML = m() + '<div style=\"width:3px;height:3px;background:' + (AFTER ? '#fff' : '#eee') + '\"></div>';", 'differs', /drawn differently: under 0\.1% of the picture\..*taken again, 4 times and 4 times: they never became alike/],
   endless: ["root.innerHTML = m() + '<div style=\"height:40000px\"></div>';", 'unknown', /Not compared: what comes after 20 screens of scrolling \(on both sides\)/],
-  restless: ["root.innerHTML = m() + '<i></i>'; const i = root.querySelector('i'); const on = () => { i.dataset.n = i.dataset.n === '1' ? '2' : '1'; requestAnimationFrame(on); }; on();", 'unknown', /Not compared: .*never comes to/],
+  restless: ["root.innerHTML = m() + '<i></i>'; const i = root.querySelector('i'); const on = () => { i.dataset.n = i.dataset.n === '1' ? '2' : '1'; requestAnimationFrame(on); }; on();", 'unknown', /^Nothing differs in what could be compared\. Not compared: the page, which never came to rest \(on both sides\)\.$/],
   link: ["root.innerHTML = m() + '<a href=\"#' + (AFTER ? 'b' : 'a') + '\">More</a>';", 'differs', /link “More” has href “#a” today and href “#b” in the proposal/],
   works: ["form(); $('i').focus(); $('send').onclick = done;", 'same', /the same comes of a press on each of the 2 things/],
   dead: ["form(); $('i').focus(); $('i').onblur = () => { if (AFTER) $('t').style.visibility = 'hidden'; else $('t').remove(); }; $('send').onclick = AFTER ? () => {} : done;", 'differs', /Press “Send” with [^:]+: today the first press is lost, in the proposal it does nothing/],
@@ -91,12 +91,67 @@ const CASES = {
   shadow: ["root.innerHTML = m() + '<x-a></x-a>'; root.querySelector('x-a').attachShadow({ mode: 'closed' }).innerHTML = '<a href=\"' + (AFTER ? '/b' : '/a') + '\">In</a>';", 'differs', /link “In” has href “\/a” today/],
   smooth: ["root.innerHTML = m() + '<style>html { scroll-behavior: smooth; }</style><div style=\"height:3000px\"></div><button>Far</button>';", 'same', /^The same words/, [{ do: 'click', control: 'button:Far' }]],
   asks: ["form(); $('i').focus(); $('send').onclick = () => { mock.call('save', AFTER ? 1 : 2); };", 'differs', /Press “Send” with [^:]+: in the proposal something else comes of it/],
+
+  // ---- at rest: what has an end is seen at its end, what has none at one moment ----
+  fade: ["root.innerHTML = m() + '<button id=\"o\">Open</button>'; $('o').onclick = () => { root.innerHTML = m() + box('#06c'); $('d').animate([{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 300 }); };", 'same', /^The same words/, [{ do: 'click', control: 'button:Open' }]],
+  faded: ["root.innerHTML = m() + box('#06c'); $('d').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900 }).finished.then(() => { $('d').style.background = AFTER ? 'red' : 'green'; });", 'differs', /drawn differently/],
+  pulse: ["root.innerHTML = m() + box('#06c'); $('d').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, iterations: Infinity });", 'same', /^The same words/],
+  spinner: ["root.innerHTML = m() + '<svg width=\"90\" height=\"90\" viewBox=\"0 0 48 48\"><circle cx=\"24\" cy=\"24\" r=\"18\" fill=\"none\" stroke=\"#06c\" stroke-width=\"6\" stroke-dasharray=\"60 60\"><animateTransform attributeName=\"transform\" type=\"rotate\" from=\"0 24 24\" to=\"360 24 24\" dur=\"0.9s\" repeatCount=\"indefinite\"/></circle></svg>';", 'same', /^The same words/],
+  // drawn frame by frame by the time of day, as a chart does: at first there are no bars
+  bars: ["chart(AFTER ? [2, 5, 9] : [9, 5, 3], 1000);", 'differs', /drawn differently/],
+  bars_same: ["chart([9, 5, 3], 2600);", 'same', /^The same words/],
+  bars_endless: ["chart([9, 5, 3], Infinity);", 'unknown', /which never came to rest/],
+  idle: ["root.innerHTML = m() + '<p id=\"t\"></p>'; const on = () => requestAnimationFrame(on); on(); setInterval(() => { $('t').textContent = 'Today'; }, 1000);", 'same', /^The same words/],
+  gif: ["root.innerHTML = m() + '<img width=\"90\" src=\"data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==\">';", 'unknown', /Not compared: the picture, in which a GIF or a video may move by itself \(on both sides\)/],
+  glide: ["root.innerHTML = m() + '<button id=\"o\">Down</button><div style=\"height:3000px\"></div><p id=\"t\">End</p>'; $('o').onclick = () => $('t').scrollIntoView({ behavior: 'smooth' });", 'same', /^The same words/, [{ do: 'click', control: 'button:Down' }]],
+  // a finger's press has no time for what comes 25 ms later, and a mouse's always has
+  late: ["form(); $('i').focus(); $('i').onblur = () => setTimeout(() => $('t').remove(), 25); $('send').onclick = done;", 'same', /the same comes of a press on each of the 2 things/],
+  fading: ["form(); $('i').focus(); $('send').onclick = () => { root.insertAdjacentHTML('beforeend', box('#06c')); $('d').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); };", 'same', /the same comes of a press on each of the 2 things/],
+
+  // ---- nothing is shared: what one visit keeps, no other finds ----
+  kept: ['TIP', 'same', /^The same words/, [{ do: 'click', control: 'button:Got it' }]],
+  tip: ['TIP', 'same', /^The same words.*Nothing was pressed\.$/],
+
+  // ---- after a press ----
+  pointed: ["form('<style>#send:hover { background: ' + (AFTER ? 'red' : 'green') + '; }</style>'); $('i').focus(); $('send').onclick = () => {};", 'same', /the same comes of a press on each of the 2 things/],
+  confirms: ["form('<button id=\"x\">Delete</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER || confirm('Delete it for good?')) done(); };", 'differs', /^Press “Delete” with [^:]+: today the browser says nothing, in the proposal the browser asks “Delete it for good\?”\./],
+  alerts: ["form('<button id=\"x\">Check</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) alert('All is well'); };", 'differs', /^Press “Check” with [^:]+: today the browser says “All is well”, in the proposal the browser says nothing\./],
+  answered: ["form('<button id=\"x\">Delete</button>'); $('i').focus(); $('x').onclick = () => { if (confirm('Sure?') && prompt('Why?', 'old') === 'old' && !AFTER) done(); };", 'differs', /^Press “Delete” with [^:]+: today it works, in the proposal it does nothing/],
+  address: ["form('<button id=\"x\">Filter</button>'); $('i').focus(); $('x').onclick = () => { history.pushState({}, '', AFTER ? '#wrong' : '#open'); };", 'differs', /^Press “Filter” with [^:]+: in the proposal something else comes of it/],
+  far: ["form('<style>.on #far { background: ' + (AFTER ? 'red' : 'green') + '; }</style><button id=\"x\">Mark</button><div style=\"height:2500px\"></div><div id=\"far\">Far</div>'); $('i').focus(); $('x').onclick = () => { root.className = 'on'; };", 'differs', /^Press “Mark” with [^:]+: in the proposal something else comes of it/],
+  painted: ["form('<canvas id=\"c\" width=\"60\" height=\"60\"></canvas><button id=\"x\">Paint</button>'); $('i').focus(); $('x').onclick = () => { const g = $('c').getContext('2d'); g.fillStyle = AFTER ? 'red' : 'green'; g.fillRect(0, 0, 60, 60); };", 'differs', /^Press “Paint” with [^:]+: in the proposal something else comes of it/],
+  words: ["form('<button id=\"x\">Add</button>'); $('i').focus(); $('x').onclick = () => root.insertAdjacentHTML('beforeend', '<a href=\"' + (AFTER ? '/b' : '/a') + '\">More</a>');", 'differs', /^Press “Add” with [^:]+: in the proposal something else comes of it/],
+  moved: ["form('<input id=\"j\" aria-label=\"Other\"><button id=\"x\">Go on</button>'); $('i').focus(); $('x').onclick = () => $(AFTER ? 'i' : 'j').focus();", 'differs', /^Press “Go on” with [^:]+: in the proposal something else comes of it/],
+  scrolls: ["form('<div id=\"l\" style=\"height:60px;overflow:hidden\"><div style=\"height:300px\"></div></div><button id=\"x\">Down</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) $('l').scrollTop = 90; };", 'differs', /^Press “Down” with [^:]+: today it changes something but leads to no other state, in the proposal it does nothing/],
+  frame: ["form('<button id=\"x\">Play</button>'); $('i').focus(); $('x').onclick = () => root.insertAdjacentHTML('beforeend', '<iframe srcdoc=\"A\"></iframe>');", 'unknown', /Not compared: a press on “Play”, after which there is something that is not read: what is inside a frame/],
+  asking: ["form('<button id=\"x\">Load</button>'); $('i').focus(); $('x').onclick = () => { fetch('/more').catch(() => {}); };", 'unknown', /Not compared: a press on “Load”, after which the mockup has a gap: The page asked for \/more/],
+  chance: ["form('<button id=\"x\">Roll</button>'); $('i').focus(); $('x').onclick = () => root.append(String(performance.timeOrigin));", 'unknown', /Not compared: a press on “Roll”, which does not come to the same twice \(on both sides\)/],
+  opens: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) open('/site'); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
+  follows: ["form('<a href=\"/site\" id=\"x\">Site</a>'); $('i').focus(); $('x').onclick = (e) => { if (AFTER) e.preventDefault(); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
+  other_state: ["const l = innerHeight < 700; form(); if (l) $('m').textContent = 'done.'; $('i').focus();", 'unknown', /Not compared: .*before which the page was not in this state again/],
+
+  // ---- what can be pressed ----
+  nohand: ["form('<div id=\"x\">Pro plan</div>'); $('i').focus(); $('x').onclick = AFTER ? () => {} : done;", 'differs', /^Press “Pro plan” with [^:]+: today it works, in the proposal it does nothing/],
+  listens: ["root.innerHTML = m() + '<div id=\"x\">Pro plan</div>'; if (!AFTER) $('x').addEventListener('click', done);", 'differs', /only today’s page has div “Pro plan”, which listens for a press, there/],
+  hand: ["form('<div id=\"x\" style=\"cursor:pointer\">Pro plan</div>'); $('i').focus(); root.onclick = (e) => { if (e.target.id === 'x' && !AFTER) done(); };", 'differs', /^Press “Pro plan” with [^:]+: today it works, in the proposal it does nothing/],
+  inner: ["form('<x-a id=\"a\"></x-a>'); const s = $('a').attachShadow({ mode: 'closed' }); s.innerHTML = '<button>Inside</button>'; s.firstChild.onclick = AFTER ? () => {} : done; $('i').focus();", 'differs', /^Press “Inside” with [^:]+: today it works, in the proposal it does nothing/],
+  off: ["root.innerHTML = m() + '<button style=\"color:#000;background:#ccc;border:0\"' + (AFTER ? ' disabled' : '') + '>Go</button>';", 'differs', /button “Go” has no disabled today and disabled in the proposal/],
+  over: ["root.innerHTML = m() + '<button>Go</button><div style=\"position:fixed;inset:0' + (AFTER ? '' : ';pointer-events:none') + '\"></div>';", 'differs', /button “Go” has no out of reach today and out of reach in the proposal/],
+  sideways: ["root.innerHTML = m() + '<div style=\"width:300px;overflow-x:auto;white-space:nowrap\"><div style=\"display:inline-block;width:900px;height:40px\"></div><div style=\"display:inline-block;width:80px;height:40px;background:' + (AFTER ? 'red' : 'green') + '\"></div></div>';", 'differs', /where one has to scroll/],
+  tall: ["root.innerHTML = m() + '<div style=\"height:1900px;overflow:auto\"><div style=\"height:3000px\"></div></div>';", 'unknown', /Not compared: a part that scrolls by itself and does not fit on the screen/],
+  calmer: ["root.innerHTML = m() + (matchMedia('(prefers-reduced-motion: reduce)').matches ? '' : '<p>' + AFTER + '</p>');", 'same', /^The same words/],
 };
+// a tip that is kept in the browser's own database once it was closed
+const TIP = "const db = (fn) => { const r = indexedDB.open('tips', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => fn(r.result); }; root.innerHTML = m() + '<p id=\"tip\">Drag a row to move it <button id=\"x\">Got it</button></p>'; $('x').onclick = () => { db((d) => d.transaction('s', 'readwrite').objectStore('s').put(1, 'seen')); $('tip').remove(); }; db((d) => { const q = d.transaction('s').objectStore('s').get('seen'); q.onsuccess = () => { if (q.result) $('tip')?.remove(); }; });";
+for (const c of Object.values(CASES)) if (c[0] === 'TIP') c[0] = TIP;
 const cases = (after) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>* { outline: none !important; }</style><body><div id="root"></div><script>${runtime}
 let S; const AFTER = ${after}; const mock = installMock({ reads: {}, writes: { save: () => null }, data: () => null, onPage: () => true,
   scenarios: { ${Object.keys(CASES).map((s) => `${s}() { S = '${s}'; }`).join(', ')} }, regions: { c: { ${[...Object.keys(CASES), 'done'].map((s) => `'c.${s}': (see) => see.sees('#m', '${s}.')`).join(', ')} } } });
 const root = document.querySelector('#root'); const $ = (id) => document.getElementById(id); const m = () => '<p id="m">' + S + '.</p>'; const done = () => { root.innerHTML = '<p id="m">done.</p>'; };
 const form = (more = '') => { root.innerHTML = m() + '<input id="i" aria-label="Name"><p id="t" style="height:120px;margin:0">Taken</p><button id="send">Send</button>' + more; };
+const box = (color) => '<div id="d" style="width:200px;height:200px;background:' + color + '"></div>';
+const chart = (bars, ms) => { root.innerHTML = m() + '<canvas id="c" width="120" height="120"></canvas>'; const g = $('c').getContext('2d'); const from = Date.now();
+  const draw = () => { const p = Date.now() - from; g.clearRect(0, 0, 120, 120); bars.forEach((b, i) => g.fillRect(i * 40, 0, 30, ms === Infinity ? 20 + p % 90 : b * 10 * Math.min(1, p / ms))); if (p < ms) requestAnimationFrame(draw); }; draw(); };
 ({ ${Object.entries(CASES).map(([s, [code]]) => `${s}() { ${code} }`).join(',\n')} })[S](); mock.start();
 </script></body>`;
 for (const [dir, after] of [['cb', false], ['ca', true]]) { put(`${dir}/app.html`, cases(after)); put(`${dir}/NOTICES.txt`, 'none'); }

@@ -67,6 +67,19 @@ async function main(argv) {
       if (!narrow && id === 'create.name_refused') say(lost, `${size}: today's press on ${button} is lost`);
       say(works.after, `${size}, ${id}: in the proposal, the first press on ${button} does its work`);
     }
+    // The change is about a press with the mouse, and about nothing else.
+    if (!narrow) for (const [what, id, act] of [
+      ['Enter in Name', 'create.name_refused', async (key) => app(host, key).getByRole('textbox', { name: 'Name', exact: true }).press('Enter')],
+      ['a press on Cancel that is let go elsewhere', 'create.open', async (key) => {
+        const middle = async (el) => { const b = await el.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+        await page.mouse.move(...await middle(app(host, key).getByRole('button', { name: 'Cancel', exact: true }))); await page.mouse.down();
+        await page.mouse.move(...await middle(app(host, key).getByRole('heading', { name: 'New project' }))); await page.mouse.up();
+      }],
+    ]) {
+      await pick(host, 'create.name_refused'); const ends = {};
+      for (const key of ['before', 'after']) { await act(key); await page.waitForTimeout(600); ends[key] = (await side(host, key).getAttribute('data-states')).split(' ').find((s) => s.startsWith('create.')); }
+      say(ends.before === id && ends.after === id, `${size}: ${what} comes to ${ends.before} today and to ${ends.after} in the proposal`);
+    }
     await page.context().close();
   }
   close(); await browser.close(); if (wrong) process.exitCode = 1;

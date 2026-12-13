@@ -1,52 +1,59 @@
 diff --git a/src/client/features/projects/CreateProjectModal.tsx b/src/client/features/projects/CreateProjectModal.tsx
-index d88d3d4..2a6d5ba 100644
+index d88d3d4..6bbb9c6 100644
 --- a/src/client/features/projects/CreateProjectModal.tsx
 +++ b/src/client/features/projects/CreateProjectModal.tsx
 @@ -1,3 +1,4 @@
-+import { useRef } from "react";
++import { useRef, type FocusEvent as Blur, type MouseEvent as Press } from "react";
  import { projectsQueryOptions } from "@/client/features/projects/projectQueries";
  import { useNavigate } from "@tanstack/react-router";
  import { useMutation, useQueryClient } from "@tanstack/react-query";
-@@ -100,6 +101,10 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
+@@ -100,6 +101,31 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
      },
    });
  
 +  // A refused field loses its message with the focus, and the buttons move up.
-+  // While one of them is pressed, that waits for the click, or the click misses.
++  // While one of them is held down with the mouse, the field is not told that it was
++  // left, or the click misses. It is told when the button is let go, wherever that is.
 +  const isPressing = useRef(false);
++  const tellField = useRef<(() => void) | null>(null);
++  const holdBlur = (event: Blur) => {
++    if (!isPressing.current) return;
++    event.stopPropagation();
++    const { target, relatedTarget } = event;
++    tellField.current = () =>
++      target.dispatchEvent(
++        new FocusEvent("focusout", { bubbles: true, relatedTarget }),
++      );
++  };
++  const startPress = (event: Press) => {
++    if (event.button !== 0) return;
++    isPressing.current = true;
++    const endPress = () => {
++      isPressing.current = false;
++      tellField.current?.();
++      tellField.current = null;
++    };
++    window.addEventListener("mouseup", endPress, { once: true });
++  };
 +
    return (
      <Dialog
        open
-@@ -109,7 +114,12 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
+@@ -109,7 +135,7 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
      >
        <DialogContent showCloseButton={false} className="sm:max-w-md">
          <form.AppForm>
 -          <form.Form className="flex flex-col gap-4">
-+          <form.Form
-+            className="flex flex-col gap-4"
-+            onBlurCapture={(event) => {
-+              if (isPressing.current) event.stopPropagation();
-+            }}
-+          >
++          <form.Form className="flex flex-col gap-4" onBlurCapture={holdBlur}>
              <DialogHeader>
                <DialogTitle>New project</DialogTitle>
              </DialogHeader>
-@@ -163,7 +173,16 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
+@@ -163,7 +189,7 @@ export function CreateProjectModal({ onClose }: { onClose: () => void }) {
                </FieldDescription>
              </div>
  
 -            <DialogFooter>
-+            <DialogFooter
-+              onMouseDown={() => {
-+                isPressing.current = true;
-+              }}
-+              onClickCapture={() => {
-+                isPressing.current = false;
-+                void form.validateField("name", "blur");
-+                void form.validateField("domain", "blur");
-+              }}
-+            >
++            <DialogFooter onMouseDown={startPress}>
                <Button
                  type="button"
                  variant="ghost"

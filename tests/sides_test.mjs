@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sharesOf, unlike, verdictOf } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
+import { firstOf, sharesOf, unlike, verdictOf } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
 import { buildId } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
@@ -61,6 +61,16 @@ test('two presses into one state that show or ask something else there are a dif
   const one = pressed(WORKS, WORKS); one.before.shows = { 'button:Go': '1' }; one.after.shows = { 'button:Go': '2' };
   assert.match(verdictOf({ phone: one }).says, /Press “Go” with a finger at 390 × 620: in the proposal something else comes of it/);
 });
+test('what the browser itself says or asks after a press is named', () => {
+  const one = pressed({ Go: 'f.saving' }, { Go: 'f.saving' }); one.after.asks = { 'button:Go': ['asks “Sure?”'] };
+  assert.match(verdictOf({ phone: one }).says, /^Press “Go” with a finger at 390 × 620: today the browser says nothing, in the proposal the browser asks “Sure\?”\. The two/);
+  const two = pressed({ Go: 'stays' }, { Go: 'nothing' }); two.before.asks = { 'button:Go': ['says “Done”'] };
+  assert.match(verdictOf({ phone: two }).says, /today the browser says “Done”, in the proposal the browser says nothing; after that, today it changes something but leads to no other state, in the proposal it does nothing/);
+});
+test('of a very long list the first 200 are pressed, and it is said how many there are', () => {
+  const list = Array.from({ length: 230 }, (_, i) => `button:${i}`); const { keys, gaps } = firstOf(list); assert.equal(keys.length, 200); assert.equal(keys.at(-1), 'button:199');
+  assert.deepEqual(gaps, ['a press on any but the first 200 of 230 things']); assert.deepEqual(firstOf(list.slice(0, 200)), { keys: list.slice(0, 200), gaps: [] });
+});
 test('a button and a link of one name are two', () => {
   const controls = ['button:Send', 'link:Send']; const v = verdictOf({ phone: pressed({ 'button:Send': 'lost', 'link:Send': 'f.sent' }, { 'button:Send': 'f.sent', 'link:Send': 'f.sent' }, { controls }) });
   assert.match(v.says, /^Press “Send \(button\)” with a finger at 390 × 620: today the first press is lost, in the proposal it works\./);
@@ -113,6 +123,7 @@ test('the page of two builds holds both, the list and what was found', () => {
   assert.equal(fs.readFileSync(path.join(tmp, 'out/before/app.html'), 'utf8'), 'b'); assert.equal(fs.readFileSync(path.join(tmp, 'out/after/app.html'), 'utf8'), 'a');
   const html = fs.readFileSync(path.join(tmp, 'out/index.html'), 'utf8'); assert.match(html, /"id":"f\.two"[^}]*"verdict":"unknown"/); assert.doesNotMatch(html, /https?:\/\//);
   assert.match(html, /In the other states nothing was pressed/); // what "Same" does not say
+  assert.match(html, /with a finger at 390 × 620 and with a mouse at 1200 × 800/); assert.match(html, /Left out: keys, /);
 });
 test('what was found on another way to a state, or of a state that is not listed, is refused', () => {
   const two = { verdict: 'same', says: 'x', path: null }; const refused = (states, why) => { sides(states); const r = run(...TWO); assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, why); };

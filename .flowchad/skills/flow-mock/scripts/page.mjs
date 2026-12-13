@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { START, proposal, readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
 import { fillTemplate } from '../../flow-diff/scripts/compare.mjs';
+import { PRESSED_AT } from './photograph.mjs';
 
 export class PageError extends Error {}
 const template = (name) => path.join(path.dirname(fileURLToPath(import.meta.url)), '../templates', name);
@@ -73,7 +74,8 @@ export function sidesData(flows, plan, report, found) {
 }
 
 // What "Same" stands for, and what it does not.
-const COMPARED = 'Compared in each state, on a phone and a desktop, at one time of day: the words, every element on the page with what it holds, where the keyboard is, and the picture from top to bottom. Where a field has the keyboard, also what comes of a press on each thing there is to press, scrolled just far enough to reach it, with a finger at 390 × 620 and with a mouse at 1200 × 800. In the other states nothing was pressed: a button that works on one side only does not show there. Left out: what is hidden, names only the code uses, a style that changes nothing in the picture, motion, and after a press a change of less than 0.05% of the picture.';
+const at = ({ width, height }) => `${width} × ${height}`;
+const COMPARED = `Compared in each state, on a phone and a desktop, at one time of day and once the page has come to rest: the words, every element on the page with what it holds, the address after #, where the keyboard is, and the picture from top to bottom. Where a field has the keyboard, also what comes of a press on each button, link, field and other thing that shows a hand or listens for a press itself, as far as it can be reached, scrolled just far enough, with a finger at ${at(PRESSED_AT.phone)} and with a mouse at ${at(PRESSED_AT.desktop)}: the words, elements, colours, places and sizes on the whole page, and the picture of what is in the window then. A question of the browser’s own is answered with yes. In the other states nothing was pressed: a button that works on one side only does not show there. Left out: keys, what only shows while a mouse points at it, a part that listens for a press around other buttons, what is hidden, names only the code uses, a style that changes nothing in the picture, and motion: an animation is seen at its end, an endless one at one moment.`;
 
 const checked = (dir) => {
   if (!fs.existsSync(path.join(dir, 'app.html'))) throw new PageError(`${dir} has no app.html: build the mockup first`);

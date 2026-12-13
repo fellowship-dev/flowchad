@@ -61,18 +61,24 @@ under a Today / Proposed switch, and both keep their state.
    attributes and values (`scripts/read.mjs` lists the few that are left out), where the
    keyboard is, the picture from top to bottom, and, where a field has the keyboard on
    either side, what comes of a press on each thing there is to press (lost, nothing, a
-   script error, or where), with a finger at 390 × 620 and a mouse at 1200 × 800,
-   scrolled just far enough. Whether a press is lost hangs on the window's size and the
+   script error, a question of the browser's own, or where), with a finger at 390 × 620
+   and a mouse at 1200 × 800, scrolled just far enough. Whether a press is lost hangs on the window's size and the
    scrolling, so the sentence names the window: never put it down to finger or mouse. The
    list is measured, never written. What is not the same on two visits to one side varies
    by itself, and is "Not compared"; the time of day is the same on every visit.
+   Every visit and every press has a fresh browser context, and time in the page stands
+   still until the check lets it go on (`scripts/clock.mjs`, which says what "at rest"
+   means), so the answer does not hang on how many pages are open at once. A page that
+   keeps changing by itself "never came to rest" and is not judged.
    A state that one side cannot be brought to, or where something could not be looked at, is
    "Not compared", never "Same": the page says what, and the command fails.
    Pictures less than 0.05% apart are taken again, up to four times, since a browser does
    not draw a round edge the same way each time. They count as alike only when one of each
    side is the same to the byte, and the state says that it took more than one. In pages
    that are equal in all else, colours and sizes too, pixels off by one step of 255 are no
-   difference: the state says how many there are.
+   difference: the state says how many there are. Anything else that differs, in the
+   picture or after a press, is done once more on both sides, and is only said when each
+   side does the same twice.
 3. `scripts/page.mjs --before <dir> --after <dir> --sides <sides.json> --out <dir>`
    writes `index.html`, `before/` and `after/`. It refuses
    findings of other builds, of other flow files and of another report.
