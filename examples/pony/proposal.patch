@@ -1,0 +1,127 @@
+diff --git a/docs/index.html b/docs/index.html
+index 0a9e2ca..bbe20a7 100644
+--- a/docs/index.html
++++ b/docs/index.html
+@@ -595,13 +595,22 @@ function replyTo(seq, label) {
+ $("replyOff").onclick = () => replyTo(null);
+ 
+ async function loadNote(room) {
+-  let kept = null;
+-  try { kept = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room) + "/note")); } catch (error) {}
++  if (noteAnswer.value && noteAnswer.value.missed) noteAnswer.value = { missed: "again" };
++  let kept;
++  try { kept = await api("GET", withMe("/api/rooms/" + encodeURIComponent(room) + "/note")); }
++  catch (error) { kept = error.status === 404 ? { note: "" } : { missed: "failed" }; }
+   if (room !== current.value) return;
+   keepPinned(() => { noteAnswer.value = kept; offerNote(); });
++  if (sheetShows("note not read")) openNote();
++}
++function openNoteNotRead() {
++  if (noteAnswer.value && noteAnswer.value.missed === "failed") sheet("Room note", [{ type: "note", label: "The room's note could not be loaded, so it cannot be changed yet." }], "Try again", async () => { await loadNote(current.value); return false; }, "Loading…");
++  else sheet("Room note", [{ type: "note", label: "Loading the room's note…" }]);
++  $("sheet").dataset.kind = "note not read";
+ }
+ function openNote() {
+   if (!current.value) return;
++  if (!noteAnswer.value || noteAnswer.value.missed) return openNoteNotRead();
+   const kept = noteAnswer.value, said = kept && kept.note ? kept.note : "", by = kept && kept.by ? kept.by.replace("@", "") : "";
+   if (!mayWriteNote()) sheet("Room note", [{ type: "note", label: said || "This room has no note." }]);
+   else sheet("Room note", [{ type: "note", label: (said ? "By " + by + ". " : "") + "A new session reads it first." }, { type: "text", name: "note", label: "The note, up to 1,000 characters", value: said }], "Save", async ({ note: words }) => {
+@@ -1280,7 +1289,7 @@ keepComposerAndSheetAboveKeyboard();
+ 
+ function readHash() { try { return decodeURIComponent(location.hash.slice(1)); } catch (error) { return ""; } }
+ 
+-answerInTheRooms({ open: (name) => openRoom(name), label: roomLabel, openNote, loadArchived });
++answerInTheRooms({ open: (name) => openRoom(name), label: roomLabel, openNote, readNote: () => loadNote(current.value), loadArchived });
+ const drawnInTheLog = answerInTheLog({
+   me: () => me,
+   guest: () => guest,
+diff --git a/web/src/lines/log.tsx b/web/src/lines/log.tsx
+index 53a8137..d1ebc3d 100644
+--- a/web/src/lines/log.tsx
++++ b/web/src/lines/log.tsx
+@@ -11,7 +11,7 @@ interface Told {
+ }
+ 
+ type Entry = Said | Told;
+-type Earlier = "" | "offered" | "asking";
++type Earlier = "" | "offered" | "asking" | "failed";
+ 
+ export interface Reaction {
+   to: number;
+@@ -76,7 +76,7 @@ async function readEarlier() {
+     showLines(older, { before: true, earlier: older.length === 100 });
+     answer.earlier(older);
+     held.scrollTop = held.scrollHeight - from;
+-  } catch { if (turn === cleared) earlier.value = "offered"; }
++  } catch { if (turn === cleared) earlier.value = "failed"; }
+ }
+ 
+ export function applyReaction({ to, emoji, nick, on }: Reaction) {
+@@ -129,6 +129,7 @@ function Log(now: Drawing) {
+   return (
+     <>
+       {now.earlierAs ? <button id="earlier" type="button" disabled={now.earlierAs === "asking"} onClick={readEarlier}>{"Load earlier lines"}</button> : null}
++      {now.earlierAs === "failed" ? <div class="note">Earlier lines could not be loaded.</div> : null}
+       {now.empty ? <div id="empty">{now.empty}</div> : null}
+       {parts}
+     </>
+diff --git a/web/src/rooms/note.tsx b/web/src/rooms/note.tsx
+index 758d487..8135956 100644
+--- a/web/src/rooms/note.tsx
++++ b/web/src/rooms/note.tsx
+@@ -4,10 +4,17 @@ import { noteAnswer } from "../session.ts";
+ import { answer } from "./room.tsx";
+ 
+ export function mountNote(bar: HTMLElement) {
+-  bar.addEventListener("click", () => answer.openNote());
++  bar.addEventListener("click", () => {
++    const kept = noteAnswer.peek();
++    if (!kept || !kept.missed) answer.openNote();
++    else if (kept.missed === "failed") answer.readNote();
++  });
+   effect(() => {
+-    const kept = noteAnswer.value, note = kept && kept.note ? kept.note : "";
+-    bar.hidden = !note;
+-    render(note ? <>{"📌 " + note}</> : null, bar);
++    const kept = noteAnswer.value, note = kept && kept.note ? kept.note : "", missed = kept && kept.missed;
++    bar.hidden = !note && !missed;
++    bar.setAttribute("aria-label", missed === "failed" ? "The room's note could not be loaded. Try again" : "The room's note");
++    if (missed === "failed") render(<>{"📌 The room's note could not be loaded. "}<span class="more">Try again</span></>, bar);
++    else if (missed) render(<>{"📌 Loading the room's note…"}</>, bar);
++    else render(note ? <>{"📌 " + note}</> : null, bar);
+   });
+ }
+diff --git a/web/src/rooms/room.tsx b/web/src/rooms/room.tsx
+index 48bbad8..7ff2080 100644
+--- a/web/src/rooms/room.tsx
++++ b/web/src/rooms/room.tsx
+@@ -5,6 +5,7 @@ export interface OnTheRooms {
+   open(name: string): void;
+   label(room: Room): string;
+   openNote(): void;
++  readNote(): void;
+   loadArchived(): Promise<void>;
+ }
+ 
+@@ -15,7 +16,7 @@ export interface Marked {
+ }
+ 
+ const nothing = () => {};
+-export let answer: OnTheRooms = { open: nothing, label: (room) => room.name, openNote: nothing, loadArchived: async () => {} };
++export let answer: OnTheRooms = { open: nothing, label: (room) => room.name, openNote: nothing, readNote: nothing, loadArchived: async () => {} };
+ export const answerInTheRooms = (given: OnTheRooms) => { answer = given; };
+ 
+ export const RoomGlyph = ({ room }: { room: Room }) => <Glyph shape={room.dm ? "person" : room.visibility === "private" ? "lock" : "hash"} />;
+diff --git a/web/src/session.ts b/web/src/session.ts
+index c71f51e..9a4192a 100644
+--- a/web/src/session.ts
++++ b/web/src/session.ts
+@@ -12,6 +12,7 @@ export interface NoteAnswer {
+   note?: string | null;
+   by?: string | null;
+   may_change?: boolean;
++  missed?: "failed" | "again";
+ }
+ 
+ export type Marks = Signal<ReadonlySet<string>>;
