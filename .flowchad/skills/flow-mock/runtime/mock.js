@@ -369,7 +369,7 @@ export function installMock(config) {
     // Called once the app is on its way: walks to the state that was asked for.
     async start() {
       if (asked.still) {
-        const s = document.createElement('style'); s.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; }';
+        const s = document.createElement('style'); s.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; -webkit-tap-highlight-color: transparent !important; }';
         (document.head || document.documentElement).append(s);
       }
       await settled();
