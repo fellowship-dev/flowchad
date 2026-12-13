@@ -127,6 +127,18 @@ test('7: “Copied” drawn without waiting for the copy fires; a copy that only
   none(app(page('navigator.clipboard.writeText(text).then(() => setDone(true));'))); assert.equal(scan().aside.length, 1);
 });
 
+test('7: “saved” said before a second, smaller request fails was about the first', ({ app }) => {
+  const page = (between) => `import { toast } from 'sonner';\nexport const Save = () => <button onClick={async () => { const r = await fetch('/api/me', { method: 'PUT' }).catch(() => null); if (!r || !r.ok) return toast.error('Not saved'); ${between} }}>Save</button>;`;
+  none(app(page("toast.success('Saved'); try { const p = await fetch('/probe'); if (!p.ok) throw new Error('x'); } catch { toast.warning('No access to the store'); }")));
+  assert.equal(app(page("toast.success('Saved'); await fetch('/api/log', { method: 'POST' }).catch(() => {});")).filter((f) => f.kind === 'done').length, 0);
+  assert.equal(app(page("await fetch('/api/roles', { method: 'PUT' }).catch(() => {}); toast.success('Saved');")).filter((f) => f.kind === 'done').length, 1);
+});
+
+test('1: a heading with a value in it is not a wait', ({ app }) => {
+  const page = (head) => LIST(`return <div><h2>${head}</h2>{data?.length ? <ul>{data.map((o) => <li key={o.id}>{o.name}</li>)}</ul> : null}</div>;`).replace('if (isPending) return <p>Loading…</p>;', 'const step = data ? 2 : location.hash;');
+  assert.ok(!kinds(app(page('Step {step}'))).includes('stuck'));
+});
+
 test('1: a failed mutation nobody shows, against one the page shows and one the whole app toasts', ({ app }) => {
   const page = (shown) => `${QUERY}export function Remove({ id }) {
   const remove = useMutation({ mutationFn: () => send('/api/x/' + id, { method: 'DELETE' }) });

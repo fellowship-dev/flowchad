@@ -17,13 +17,14 @@ export const FINAL = /\b(?:delete|destroy|erase|wipe|purge|pay|buy|purchase|chec
 const FINAL_CALL = /\b(?:delete|destroy|erase|wipe|purge|pay|purchase|buy|publish)\b/i; // the same, from a function's name alone
 const ASIDE = /track|analytic|telemetry|heartbeat|ping|beacon|prefetch|preload|warm|log(?:Event|Error)|metric|vitals/i;
 
+const GAP = '⋯'; // a value nobody can know, told apart from the dots an app writes itself
 const words = (tree, may = false, out = []) => { // what can be read, one line for each element
-  let line = ''; const flush = () => { const s = line.replace(/\s+/g, ' ').trim(); if (s.replace(/[…\s.,:·()%/-]/g, '').length > 1) out.push({ s, may }); line = ''; };
+  let line = ''; const flush = () => { const s = line.replace(/\s+/g, ' ').trim(); if (s.replace(/[⋯…\s.,:·()%/-]/g, '').length > 1) out.push({ s, may }); line = ''; };
   for (const n of tree) {
     if (n.t === 'text') line += n.s;
-    else if (n.t === 'val') line += '…';
+    else if (n.t === 'val') line += GAP;
     else if (n.t === 'if') { flush(); words(n.a, true, out); words(n.b, true, out); } else if (n.t === 'el') {
-      if (/^(?:b|strong|em|i|span|code|a|small|time)$/.test(n.name) && n.kids.every((k) => k.t === 'text' || k.t === 'val')) { if (line && !/\s$/.test(line)) line += ' '; line += n.kids.map((k) => (k.t === 'text' ? k.s : '…')).join(''); continue; }
+      if (/^(?:b|strong|em|i|span|code|a|small|time)$/.test(n.name) && n.kids.every((k) => k.t === 'text' || k.t === 'val')) { if (line && !/\s$/.test(line)) line += ' '; line += n.kids.map((k) => (k.t === 'text' ? k.s : GAP)).join(''); continue; }
       flush();
       if (!n.host) for (const p of ['title', 'heading', 'message', 'label', 'description', 'text', 'emptyMessage', 'value']) { const v = n.props?.get(p); if (v?.k === 'lit' && typeof v.v === 'string') out.push({ s: v.v, may }); }
       words(n.kids, may, out);
@@ -64,7 +65,7 @@ export class Scan {
     this.loose(); this.afterwards();
     this.links(); this.deadStates(); this.sites();
     this.oneCause();
-    for (const f of this.findings.values()) f.says = typeof f.says === 'function' ? f.says(f) : f.says;
+    for (const f of this.findings.values()) f.says = (typeof f.says === 'function' ? f.says(f) : f.says).replaceAll(GAP, '…');
     // A write that mostly follows another is housekeeping, not what the person asked for.
     for (const f of this.findings.values()) if (f.kind === 'quiet' && f.after && f.mains.size * 2 < f.acts.size) Object.assign(f, { harm: 2, final: false });
     for (const f of this.findings.values()) if (f.after) f.says += f.acts.size > 1 ? ` It runs after ${f.acts.size} different actions, ${f.after} among them.` : ` It runs after ${f.after}.`;
@@ -234,13 +235,14 @@ export class Scan {
       const blank = field && nodes(bad.tree, (n) => n.node === field.node && n.name === field.name)[0];
       if (field && (!blank || filled(blank).some((v) => !bare(v)))) continue;
       if (!field && !anyNode(bad.tree, (n) => n.t === 'el' && FIELD.test(n.name))) continue;
+      if (!field && !twin.seeds.some((v) => bare(v) || (v.k === 'obj' && [...v.props.values()].some((p) => p.v && typeof p.v === 'object' && bare(p.v))))) continue;
       const shown = blank && filled(blank)[0]; return { field: field && fieldName(field, good.tree), says: shown?.k === 'lit' && typeof shown.v === 'string' && shown.v.trim() ? shown.v : null, save: labelOf(h), node: h.node, q };
     }
     return null;
   }
   addFill(x, what, r, more) {
-    const f = x.field ? `“${x.field}”` : 'its fields'; const save = x.save ? `“${x.save}”` : 'saving';
-    this.add({ rule: 8, kind: 'over', harm: 5, final: true, act: x.save, says: `If ${what} cannot be loaded, the form opens with ${f} ${x.says ? `set to “${x.says}”` : 'empty'}, as if nothing had been saved before, and ${save} then writes that over the real thing.`, component: r?.name || null, screens: this.reach.screens(r?.node || more.node), sure: 'high', note: `it is saved at ${at(x.q.stack.find((n) => n.mod === more.node.mod && n !== x.node) || x.node)}`, ...more, key: `over ${more.key}` });
+    const f = x.field ? `“${x.field}”` : 'nothing but defaults in its fields'; const save = x.save ? `“${x.save}”` : 'saving';
+    this.add({ rule: 8, kind: 'over', harm: 5, final: true, act: x.save, says: `If ${what} cannot be loaded, the form opens with ${f}${x.field || x.says ? ' ' : ''}${x.says ? `set to “${x.says}”` : x.field ? 'empty' : ''}, as if nothing had been saved before, and ${save} then writes that over the real thing.`, component: r?.name || null, screens: this.reach.screens(r?.node || more.node), sure: 'high', note: `it is saved at ${at(x.q.stack.find((n) => n.mod === more.node.mod && n !== x.node) || x.node)}`, ...more, key: `over ${more.key}` });
   }
 
   // What a failed read leaves in a page's own state, met again by whatever reads that state next.
@@ -361,7 +363,7 @@ export class Scan {
         if (bad.tooMuch) { this.doubt('a handler too large to work through', h.node); break; }
         if (!bad.hit) continue;
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.doubt('a handler too large to work through', h.node); break; }
-        const heard = this.heard(bad, fine, r, h);
+        const heard = this.heard(bad, fine, r, h, q);
         if (heard.told) { this.seen.told++; if (q.write) this.seen.toldWrites++; continue; }
         const stuck = this.stays(mode.during, bad, fine, r, h);
         if (heard.unsure && !stuck) { this.doubt('a failure handed to code the scan cannot read', q.node); continue; }
@@ -374,15 +376,16 @@ export class Scan {
   }
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
-  heard(bad, good, r, h = null) {
+  heard(bad, good, r, h = null, q = null) {
     const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map();
     const id = (e) => `${e.type} ${e.node ? spot(e.node) : ''}`;
     for (const e of good.log) { if (e.may) sometimes.add(id(e)); else ok.add(id(e)); if (e.slot && e.val) { if (!states.has(e.slot)) states.set(e.slot, new Set()); for (const v of leaves(e.val)) if (!e.may || v.k === 'lit') states.get(e.slot).add(m.ser(v)); } if (e.type === 'dom' && !e.may) ok.add(`${e.key} ${m.ser(e.val)}`); }
     const fresh = (e) => !ok.has(id(e)) && !(e.may && sometimes.has(id(e)));
     let unsure = false; const out = { told: false, unsure: false, done: null, reverts: false };
     const before = new Map();
-    for (const e of bad.log) {
-      if (e.type === 'tell' && ok.has(id(e))) { const s = [e.name, ...(e.args || []).map((a) => m.ser(a, 1))].join(' '); if (DONE.test(s) && !/\.error|fail/i.test(e.name)) out.done = e; }
+    let asked = !q; for (const e of bad.log) {
+      if (q && e.type === 'request' && e.key === q.key) asked = true; // what was said before it was about something else
+      if (asked && e.type === 'tell' && ok.has(id(e))) { const s = [e.name, ...(e.args || []).map((a) => m.ser(a, 1))].join(' '); if (DONE.test(s) && !/\.error|fail/i.test(e.name)) out.done = e; }
       if (e.type === 'state' && !e.failed) before.set(e.slot, e.val);
       if (!e.failed) continue;
       switch (e.type) {
@@ -472,7 +475,7 @@ export class Scan {
     if (heard.bad) { this.add({ ...base, rule: 1, kind: 'body', harm: 3, says: `${what}: when ${server}, the error is kept as if it were the answer.`, node: here, sure: 'medium', key: `body ${spot(here)}` }); return; }
     if (stuck) { this.add({ ...base, rule: 3, kind: 'stuck', harm: 5, says: `${what}: if ${server}, the ${stuck.how === 'dead' ? 'button stays switched off' : 'screen stays busy'}${stuck.says ? ` at “${stuck.says}”` : ''} until the page is reloaded${heard.told ? '' : ', and nothing says why'}.`, node: here, sure: heard.unsure ? 'medium' : 'high', key: `stuck ${stuck.slot.key}`, note: `${stuck.slot.name || stuck.slot.key} is set before the request and not put back when it fails` }); return; }
     if (heard.done) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked${quoted(heard.done, this.m)}.`, node: [...heard.done.stack, heard.done.node].find((n) => n.mod === here.mod && n !== h.node) || heard.done.node, sure: 'high', key: `done ${at(here)}` }); return; }
-    const claim = q.write && this.claims(bad, r); // “Copied!” drawn without waiting for the answer
+    const claim = q.write && this.claims(clip ? bad.log : bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key)), r); // “Copied!” drawn without waiting for the answer
     if (claim) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked: “${claim}”.`, node: here, sure: 'high', key: `done ${at(here)}` }); return; }
     if (clip) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${what}: if the browser refuses to copy, nothing on the screen says so.`, sure: 'high', key: `copy ${at(here)}` }); return; }
     if (lost && explained(lost)) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so, and the code says that is meant.`, sure: 'high', key: `meant ${at(lost)}` }); return; }
@@ -495,14 +498,14 @@ export class Scan {
       const over = this.fills(r, { ...read, run: (way) => { read.how = way; }, act: (m) => { m.mode = { key: q.key, how: read.how, mark: true }; const a = m.assume; m.assume = new Map(h.assume); m.callValue(h.fn, [sym('event', { t: true })], h.node, null); m.assume = a; } });
       if (over) { this.findings.delete(key); this.addFill(over, noun ? `“${noun}”` : seg ? `“${seg}”` : 'this', r, { node: base.node, asks: here, by: at(h.node), key }); return; }
       const shown = (side) => this.ask((m) => { for (const s of slots) m.write(s.slot, s[side]); return words(r.draw(m)); }); const [a, b] = [shown('bad'), shown('good')]; if (a.tooMuch || b.tooMuch) return;
-      const lie = (a.value || []).find((w) => !w.may && EMPTY.test(w.s) && !SORRY.test(w.s) && !/…/.test(w.s) && !(b.value || []).some((x) => x.s === w.s && !x.may)); if (lie) Object.assign(f, { lie: lie.s, harm: Math.max(f.harm, 4), rule: 2 });
+      const lie = (a.value || []).find((w) => !w.may && EMPTY.test(w.s) && !SORRY.test(w.s) && !/⋯/.test(w.s) && !(b.value || []).some((x) => x.s === w.s && !x.may)); if (lie) Object.assign(f, { lie: lie.s, harm: Math.max(f.harm, 4), rule: 2 });
     } else this.left.push({ key, slots, read: { id: mine, path: q.path, names: q.stack.map((n) => called(n)) } });
   }
 
   // Words of success that the press put on the screen all the same.
-  claims(bad, r) {
+  claims(log, r) {
     if (!r || r.effect) return null; let before;
-    for (const e of bad.log.filter((x) => x.type === 'state' && !x.failed && x.val.k === 'lit' && x.val.v && x.slot.state).slice(0, 4)) {
+    for (const e of log.filter((x) => x.type === 'state' && !x.failed && x.val.k === 'lit' && x.val.v && x.slot.state).slice(0, 4)) {
       const draw = (v) => { const g = this.ask((m) => { if (v) m.write(e.slot, v); else m.write(e.slot, e.slot.init ?? UNDEF); return words(r.draw(m)); }); return g.tooMuch || !g.value ? [] : g.value; };
       before = draw(null); const w = draw(e.val).find((x) => !x.may && x.s.length < 40 && DONE.test(x.s) && !before.some((y) => y.s === x.s)); if (w) return w.s;
     }
@@ -565,7 +568,7 @@ function judge(s, key) {
   const wait = only.find((w) => BUSY_WORD.test(w.s) && has(p, w));
   if (waits || wait) return { kind: 'stuck', says: wait?.s, sure: E.text === P.text };
   const early = (w) => has(p.filter((x) => !x.may), w);
-  const claim = only.filter((w) => !BUSY_WORD.test(w.s) && /[a-z]{3}/i.test(w.s)); // words, not a symbol
+  const claim = only.filter((w) => !BUSY_WORD.test(w.s) && !w.s.endsWith('?') && /[a-z]{3}/i.test(w.s)); // words, not a symbol
   const none = claim.find((w) => has(z.filter((x) => !x.may), w) && EMPTY.test(w.s)) || null;
   if (none) return { kind: 'none', says: none.s, early: early(none), sure: true };
   const other = claim.find((w) => !has(f, w) && /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s));
@@ -574,12 +577,12 @@ function judge(s, key) {
   const gone = treeText(E.tree).length < treeText(F.tree).length;
   if (!gone) return { kind: 'same' };
   const rows = (x) => nodes(x.tree, (n) => n.kids.some((k) => k.t === 'more') && treeText(n.kids).includes(`one of answer of ${key}`)).length;
-  const head = f.length && nodes(F.tree, (n) => n.host && /^(?:h[1-6]|legend|caption)$/.test(n.name)).map((n) => words(n.kids)[0]).find((w) => w && !has(e, w) && !/…/.test(w.s));
-  const start = lost && lost.s.split('…')[0].trim(); // the words before the first thing nobody can know
+  const head = f.length && nodes(F.tree, (n) => n.host && /^(?:h[1-6]|legend|caption)$/.test(n.name)).map((n) => words(n.kids)[0]).find((w) => w && !has(e, w) && !/⋯/.test(w.s));
+  const start = lost && lost.s.split(GAP)[0].trim(); // the words before the first thing nobody can know
   if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), sure: E.text === P.text };
   return { kind: 'blank', lost: lost?.s, sure: E.text === Z.text };
 }
-const EMPTY = /\b(?:no|none|nothing|not|never|empty|yet|0|zero|nobody|without|ningún|sin|aún)\b|n.t\b|\b(?:add|create|connect|start)\b.*\b(?:your|first)\b/i;
+const EMPTY = /\b(?:no|none|nothing|not|never|empty|yet|0|zero|nobody|ningún|sin|aún)\b|n.t\b|\b(?:add|create|connect|start)\b.*\b(?:your|first)\b/i;
 
 // ---------- words for a finding ----------
 
