@@ -12,12 +12,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildMock, given } from '../../.flowchad/skills/flow-mock/scripts/build.mjs';
 
-const EDITS = [
-  // entry.js starts the app over in place of the browser
-  { file: 'web/src/pages/settings/DangerZone.tsx', find: 'window.location.reload()', replace: "window.dispatchEvent(new Event('flow-mock:reload'))" },
-  // a page in a folder has no address of its own to show
-  ...['settings/AgentConnectionsSection', 'members/MembersPage'].map((f) => ({ file: `web/src/pages/${f}.tsx`, find: 'window.location.origin', replace: "'https://app.readysetmail.com'" })),
-];
+// A page in a folder, or in one file, has no address bar to work with: what the app and its
+// router read and change there is kept in memory (runtime/address.js, set up in mock.js).
+const define = { 'window.location': 'globalThis.flowWindow.location', 'window.history': 'globalThis.flowWindow.history', 'document.defaultView': 'globalThis.flowWindow' };
 
 if (!given('app') || !given('out')) { process.stderr.write('usage: build.mjs --app <checkout> --out <folder>\n'); process.exit(2); }
 const app = fs.realpathSync(given('app'));
@@ -28,10 +25,10 @@ const texts = { '@ready-set-mail/ui': text(path.join(app, 'LICENSE')), 'react-re
 await buildMock({
   app, out: path.resolve(given('out')), name: 'Ready Set Mail',
   entry: fileURLToPath(new URL('entry.js', import.meta.url)),
-  boundary: { entry: 'web/src/main.tsx', edits: EDITS },
+  boundary: { entry: 'web/src/main.tsx' },
   notices: { app: 'Ready Set Mail (MIT)', texts },
   vite: {
-    root: path.join(app, 'web'), resolve: { alias: [{ find: /^@web\//, replacement: `${app}/web/src/` }] },
+    root: path.join(app, 'web'), define, resolve: { alias: [{ find: /^@web\//, replacement: `${app}/web/src/` }] },
     // a frame without an origin may not load a font from beside the page
     build: { assetsInlineLimit: (file) => /\.woff2$/.test(file) },
   },

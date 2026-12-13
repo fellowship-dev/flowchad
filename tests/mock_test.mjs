@@ -12,6 +12,7 @@ import { agrees, check, inWords } from '../.flowchad/skills/flow-mock/scripts/ex
 import { noticeOf, notices, packageOf, styledBy } from '../.flowchad/skills/flow-mock/scripts/notices.mjs';
 import { keyOf } from '../.flowchad/skills/flow-mock/runtime/mock.js';
 import { unseen } from '../.flowchad/skills/flow-mock/runtime/react-query.js';
+import { memoryWindow } from '../.flowchad/skills/flow-mock/runtime/address.js';
 import { askedWith, refuse, routed } from '../.flowchad/skills/flow-mock/runtime/http.js';
 import { pageData } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
@@ -347,6 +348,21 @@ await test('what was left out somewhere is said where it matters', async () => {
   const p = page('dead end'); let late = false; const dress = (c) => (c.states.list[0] !== 'list.failed' ? c : late ? { ...c, key: `${c.key} late` } : { ...c, time: true, controls: [{ key: 'button:Help', role: 'button' }] });
   const r = await explore({ open: async () => { late = false; return dress(await p.open()); }, step: async (x) => { if (x.do === 'time') late = true; return dress(await p.step(x)); }, scenario: 'one', options: { skip: ['button:Help'] } });
   assert.match(said(compareWithFlows(r.graph, [FLOW()]).stuck)[0], /Left out in some of its moments: "Help"$/);
+});
+
+// ---------- an address in memory ----------
+
+await test('an address in memory changes after the #, tells of it, goes back, and never leaves the page', async () => {
+  const had = globalThis.window; const win = globalThis.window = Object.assign(new EventTarget(), { setTimeout, document: {} }); const told = []; const soon = () => new Promise((done) => setTimeout(done, 5));
+  for (const type of ['popstate', 'hashchange', 'flow-mock:reload']) win.addEventListener(type, () => told.push(type));
+  const { location, history } = memoryWindow('https://app.example/');
+  location.hash = '#/a'; assert.deepEqual(told, ['popstate']); await soon(); assert.deepEqual(told.splice(0), ['popstate', 'hashchange']); assert.equal(location.href, 'https://app.example/#/a');
+  location.hash = '#/a'; location.replace('#/b'); await soon(); assert.equal(history.length, 2); assert.deepEqual(told.splice(0), ['popstate', 'hashchange']);
+  history.replaceState({ idx: 0 }, ''); history.pushState({ idx: 1 }, '', '#/c'); await soon(); assert.deepEqual([location.hash, history.state.idx, told.length], ['#/c', 1, 0]);
+  history.back(); await soon(); assert.deepEqual([location.hash, history.state.idx, told.splice(0).length], ['#/b', 0, 2]); history.go(-9); await soon(); assert.equal(location.hash, '#/b');
+  history.pushState(null, '', '#/d'); history.forward(); await soon(); assert.equal(location.hash, '#/d');
+  for (const leave of [() => location.assign('https://else.example/'), () => { location.href = '/other'; }, () => { location.search = '?x'; }]) assert.throws(leave, /the app left for/);
+  location.reload(); assert.deepEqual(told, ['flow-mock:reload']); if (had === undefined) delete globalThis.window; else globalThis.window = had;
 });
 
 // ---------- licences ----------

@@ -31,7 +31,7 @@ const invite = (see) => {
 export const regions = {
   invite: Object.fromEntries(['ready', 'creating', 'failed', 'link', 'copied', 'not_copied'].map((s) => [`invite.${s}`, (see) => invite(see) === s])),
   delete: {
-    'delete.closed': (see) => see.on() && location.hash.includes('/settings') && !dialog(see).open,
+    'delete.closed': (see) => see.on() && window.location.hash.includes('/settings') && !dialog(see).open,
     'delete.checking': still('loading', false),
     'delete.unchecked': still('failed', false),
     'delete.listed': (see) => still('shown', false)(see) && !dialog(see).left,

@@ -5,7 +5,10 @@
 // see that both sides land in it, that they have the same size, and that going from
 // Today to Proposed on the phone keeps the state. Takes a picture of each.
 //
-//   PLAYWRIGHT_DIR=<folder with playwright> node photograph-sides.mjs --page <folder> --out <folder>
+//   PLAYWRIGHT_DIR=<folder with playwright> node photograph-sides.mjs --page <folder or one file> --out <folder>
+//
+// The one file of page.mjs is shown as a chat room shows a file somebody posted: scripts and
+// forms run, and not a single address may be loaded.
 //
 // Exit: 0 all of it holds, 1 something does not, 2 bad input.
 
@@ -16,6 +19,9 @@ import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { SIZES, serve } from './photograph.mjs';
 
 const POLICY = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self'; connect-src 'none'; form-action 'none'";
+
+const ROOM = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'";
+const ROOM_TAKES = 10e6; // bytes
 
 // The page in its closed frame, and what it did that a strict host would not allow.
 export async function openClosed(browser, url, viewport, { dark = false } = {}) {
@@ -41,11 +47,13 @@ const lands = async (host, id) => { const out = {}; for (const key of ['before',
 async function main(argv) {
   const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? undefined : argv[i + 1]; };
   const [dir, out] = [given('page'), given('out')];
-  if (!dir || !out) { process.stderr.write('usage: photograph-sides.mjs --page <folder> --out <folder>\n'); process.exitCode = 2; return; }
+  if (!dir || !out) { process.stderr.write('usage: photograph-sides.mjs --page <folder or one file> --out <folder>\n'); process.exitCode = 2; return; }
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
-  const browser = await chromium.launch(); fs.mkdirSync(out, { recursive: true }); const { url, close } = await serve(path.resolve(dir), POLICY);
+  const browser = await chromium.launch(); fs.mkdirSync(out, { recursive: true }); const one = fs.statSync(dir).isFile();
+  const { url, close } = one ? await serve(path.resolve(dir), ROOM, 'allow-scripts allow-forms') : await serve(path.resolve(dir), POLICY);
   let wrong = 0; let done = 0; let missed = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); }; const shot = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`) });
-  for (const [size, viewport] of Object.entries(SIZES)) {
+  if (one && fs.statSync(dir).size > ROOM_TAKES) no(`the file has ${fs.statSync(dir).size} bytes, and a room takes ${ROOM_TAKES}`);
+  for (const [size, viewport] of Object.entries(one ? { ...SIZES, desktop: { width: 1280, height: 800 } } : SIZES)) {
     const { page, host, bad, narrow } = await openClosed(browser, url, viewport);
     const all = await host.evaluate(() => [...states.values()].map(({ id, missed: gone }) => ({ id, gone })));
     for (const { id, gone } of all) {
@@ -62,6 +70,8 @@ async function main(argv) {
       const still = await lands(host, id); if (still.before !== at.before || still.after !== at.after) no(`${size}: ${id}: going from one side to the other lost the state`);
     }
     if (narrow) { await host.locator('#now').tap(); await shot(page, `list-${size}`); }
+    const licences = host.locator('.licences'); if (one && narrow && !(await licences.count())) no('the licences are not in the file');
+    if (one && narrow) for (const l of await licences.all()) { await l.locator('summary').tap(); if (!(await l.locator('pre').innerText()).trim()) no('a licence text cannot be opened'); await shot(page, `licences-${size}`); }
     for (const text of bad) no(`${size}: ${text}`);
     await page.context().close();
   }
@@ -73,7 +83,7 @@ async function main(argv) {
     await shot(page, `first-difference-${name}`); await page.context().close();
   }
   close(); await browser.close();
-  process.stdout.write(`${done} times both sides were in the state that was picked, in a closed frame${missed ? `; ${missed} times one was not, and the page says so` : ''}; ${wrong} things wrong\n`);
+  process.stdout.write(`${done} times both sides were in the state that was picked, in ${one ? 'one file, in a room' : 'a closed frame'}${missed ? `; ${missed} times one was not, and the page says so` : ''}; ${wrong} things wrong\n`);
   if (wrong) process.exitCode = 1;
 }
 

@@ -89,6 +89,13 @@ from a file either, so put fonts into the style sheet (`assetsInlineLimit`).
 `NOTICES.txt` and stops the build when a package brings no licence text. Copy a
 missing text from the place the package is made and pass it in `texts`.
 
+### An app with its place in the address bar
+
+`runtime/address.js` keeps the address in memory, for a hash router: a page inside one
+file has no address the browser would change. The app's files stay as they are. The build's
+`define` puts it in place of `window.location`, and a `location.reload()` then needs no edit.
+Its header has the lines, and `examples/ready-set-mail/` uses it.
+
 ## plan.mjs
 
 | Name | Holds |
@@ -131,8 +138,9 @@ Today's page beside a proposed one, with the same files and a second build:
 ```bash
 P="--flows flows --plan plan.mjs --report out/check/report.json"
 PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/sides.mjs --before out/today --after out/proposed $P --out out/found
-node <flow-mock>/scripts/page.mjs --before out/today --after out/proposed --sides out/found/sides.json $P --out out/page
+node <flow-mock>/scripts/page.mjs --before out/today --after out/proposed --sides out/found/sides.json $P --out out/page --one-file out/page.html
 PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/photograph-sides.mjs --page out/page --out out/pictures
+PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/photograph-sides.mjs --page out/page.html --out out/pictures-one-file
 ```
 
 The plan may be one of its own that takes over the first and gives another `title`

@@ -31,9 +31,9 @@ window.addEventListener('flow-mock:reload', reload);
 window.addEventListener('message', (e) => {
   if (e.source !== window.parent || e.data?.flowMock !== 'back') return;
   const out = !mock.config.data().signedIn; if (out) mock.config.scenarios.usual();
-  location.hash = address(); if (out) reload();
+  window.location.hash = address(); if (out) reload();
 });
 
-location.replace(address());
+window.location.replace(address());
 open();
 mock.start();

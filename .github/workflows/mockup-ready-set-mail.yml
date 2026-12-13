@@ -61,10 +61,13 @@ jobs:
         run: node $MOCK/sides.mjs --before built/today --after built/proposed $PLAN --out out/found
       - name: Write the page
         if: always()
-        run: node $MOCK/page.mjs --before built/today --after built/proposed --sides out/found/sides.json $PLAN --out out/page
+        run: node $MOCK/page.mjs --before built/today --after built/proposed --sides out/found/sides.json $PLAN --out out/page --one-file out/ready-set-mail-sides.html
       - name: Pick every state as a reader would
         if: always()
         run: node $MOCK/photograph-sides.mjs --page out/page --out out/pictures
+      - name: The same in one file, the way a chat room shows it
+        if: always()
+        run: node $MOCK/photograph-sides.mjs --page out/ready-set-mail-sides.html --out out/pictures-one-file
       - name: Both faults show today and are gone in the proposal, and the rest is the same
         if: always()
         run: node $MINE/proposal.mjs --sides out/found/sides.json --page out/page
