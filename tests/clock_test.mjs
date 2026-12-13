@@ -66,6 +66,7 @@ await comes('nor in a shadow tree', () => { const s = d.attachShadow({ mode: 'cl
 await comes('nor in a field', () => { const i = document.body.appendChild(document.createElement('input')); let n = 0; setInterval(() => { i.value = ++n; }, 200); }, null, 'never came to rest');
 await comes('what goes on and changes nothing does not matter', () => { const on = () => requestAnimationFrame(on); on(); setInterval(() => say('Today'), 300); }, 'Today');
 await test('a page that never came to rest stays that, whatever stops later', async ({ at, rest }) => { await at(() => { let n = 0; window.id = setInterval(() => say(++n), 200); }); await rest(); await at(() => clearInterval(window.id)); assert.equal((await rest()).rests, false); });
+await comes('unless it starts an animation, which is seen at its end', () => { const on = () => requestAnimationFrame(on); on(); setTimeout(() => { d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 3000 }).onfinish = () => say('over'); }, 2000); }, 'over');
 await comes('the time of day goes along', () => { const from = Date.now(); setTimeout(() => say(`${Date.now() - from} ${new Date() - from}`), 700); }, '700 700');
 await comes('an event has the time when it came, whenever it is asked', () => { d.addEventListener('x', (e) => { const from = performance.now(); setTimeout(() => say(e.timeStamp - from), 400); e.timeStamp; }); d.dispatchEvent(new Event('x')); }, '0');
 
