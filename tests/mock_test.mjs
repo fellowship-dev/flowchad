@@ -9,9 +9,10 @@ import { BoundaryError, edit, stubRoute, stubServerFunctions } from '../.flowcha
 import { checkMerges, closedLoops, compareWithFlows, deadEnds, difference, explore, lostPresses, nextSteps, plainest, sayPath, silentFailures } from '../.flowchad/skills/flow-mock/scripts/graph.mjs';
 import { parseFlowFile } from '../.flowchad/skills/flow-walk/scripts/flowfile.mjs';
 import { agrees, check, inWords } from '../.flowchad/skills/flow-mock/scripts/explore.mjs';
-import { noticeOf, notices, packageOf } from '../.flowchad/skills/flow-mock/scripts/notices.mjs';
+import { noticeOf, notices, packageOf, styledBy } from '../.flowchad/skills/flow-mock/scripts/notices.mjs';
 import { keyOf } from '../.flowchad/skills/flow-mock/runtime/mock.js';
 import { unseen } from '../.flowchad/skills/flow-mock/runtime/react-query.js';
+import { fetchFrom, refuse, routed } from '../.flowchad/skills/flow-mock/runtime/http.js';
 import { pageData } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
@@ -35,6 +36,35 @@ await test('a request-only route keeps its address and nothing else', () => {
 await test('an edit is made where its text is, once, and nowhere else', () => {
   assert.equal(edit('a b c', [{ find: 'b', replace: '$&' }], 'f'), 'a $& c');
   for (const text of ['a c', 'b b']) assert.throws(() => edit(text, [{ find: 'b', replace: 'x' }], 'f'), BoundaryError);
+});
+
+// ---------- an app that asks with fetch() ----------
+
+await test('a request is a call by name, with its parts, and the first route that fits', () => {
+  const routes = { 'GET /api/teams/mine': 'mine', 'GET /api/teams/:id': 'team', 'DELETE /api/teams/:id': 'drop' };
+  assert.deepEqual(routed(routes, 'GET', '/api/teams/mine'), { name: 'mine', params: {} });
+  assert.deepEqual(routed(routes, 'DELETE', '/api/teams/a%20b'), { name: 'drop', params: { id: 'a b' } });
+  for (const [m, p] of [['POST', '/api/teams/1'], ['GET', '/api/teams'], ['GET', '/api/teams/1/x']]) assert.equal(routed(routes, m, p), null);
+});
+await test('what the server says, its refusal and its failure arrive as the app would get them', async () => {
+  const asked = []; const gaps = []; let on = true;
+  const say = { read: () => ({ a: 1 }), none: () => undefined, no: () => { throw refuse(409, { error: 'taken' }); }, broken: () => { throw new Error('INTERNAL_ERROR'); } };
+  const get = fetchFrom({ routes: { 'GET /read/:id': 'read', 'POST /none': 'none', 'GET /no': 'no', 'GET /broken': 'broken' }, call: async (name, data) => { asked.push([name, data]); return say[name](); }, onPage: () => on, complain: (t) => gaps.push(t) });
+  assert.deepEqual(await (await get('/read/7?q=x')).json(), { a: 1 });
+  assert.equal((await get('/none', { method: 'post', body: '{"b":2}' })).status, 204);
+  assert.deepEqual(asked, [['read', { params: { id: '7' }, query: { q: 'x' } }], ['none', { body: { b: 2 } }]]);
+  const no = await get('/no'); assert.equal(no.status, 409); assert.deepEqual(await no.json(), { error: 'taken' });
+  const broken = await get('/broken'); assert.equal(broken.status, 500); await assert.rejects(broken.json());
+  await assert.rejects(get('/other'), TypeError); assert.deepEqual(gaps, ['The page asked for GET /other, which nothing answers']);
+  on = false; assert.equal(await Promise.race([get('/other'), new Promise((r) => setTimeout(r, 20, 'waits'))]), 'waits');
+});
+await test('a style sheet is followed into the packages that its packages pull in', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'styles-'))); const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
+  put('app.css', '@import "@me/ui/styles.css";\n@source "./";'); put('node_modules/@me/ui/package.json', '{"exports":{"./styles.css":"./dist/all.css"}}');
+  put('node_modules/@me/ui/dist/all.css', '@import "./base.css";\n@import "a-font";'); put('node_modules/@me/ui/dist/base.css', '@import "./all.css";\n@plugin "a-plugin";');
+  put('node_modules/a-font/package.json', '{"main":"index.css"}'); put('node_modules/a-font/index.css', '@font-face {}'); put('node_modules/a-plugin/package.json', '{"main":"index.js"}');
+  assert.deepEqual([...styledBy(path.join(dir, 'app.css'))].map((d) => path.relative(path.join(dir, 'node_modules'), d)).sort(), ['@me/ui', 'a-font', 'a-plugin']);
+  fs.rmSync(dir, { recursive: true });
 });
 
 // ---------- a page in a few lines ----------

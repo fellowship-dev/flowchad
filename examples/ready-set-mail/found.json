@@ -1,0 +1,17 @@
+{
+ "from": "written by hand for Ready Set Mail at 880d9f93; sides.mjs fails when a way no longer leads to its state on both sides",
+ "paths": {
+  "delete.closed": {"scenario": "usual", "steps": [], "whatIf": false},
+  "delete.checking": {"scenario": "usual", "steps": [{"do": "click", "control": "button:Delete my account"}], "whatIf": false},
+  "delete.listed": {"scenario": "usual", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "previewDeletion"}], "whatIf": false},
+  "delete.left_behind": {"scenario": "left-behind", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "previewDeletion"}], "whatIf": false},
+  "delete.unchecked": {"scenario": "usual", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "fail", "call": "previewDeletion"}], "whatIf": false},
+  "delete.typed_checking": {"scenario": "usual", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "fill", "name": "her email", "values": {"textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"}}], "whatIf": false},
+  "delete.typed_unchecked": {"scenario": "usual", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "fail", "call": "previewDeletion"}, {"do": "fill", "name": "her email", "values": {"textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"}}], "whatIf": false},
+  "delete.typed": {"scenario": "left-behind", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "previewDeletion"}, {"do": "fill", "name": "her email", "values": {"textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"}}], "whatIf": false},
+  "delete.deleting": {"scenario": "usual", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "previewDeletion"}, {"do": "fill", "name": "her email", "values": {"textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"}}, {"do": "click", "control": "button:Delete my account"}], "whatIf": false},
+  "delete.refused": {"scenario": "others-remain", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "previewDeletion"}, {"do": "fill", "name": "her email", "values": {"textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"}}, {"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "deleteAccount"}], "whatIf": false},
+  "delete.failed": {"scenario": "cloudflare-down", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "previewDeletion"}, {"do": "fill", "name": "her email", "values": {"textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"}}, {"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "deleteAccount"}], "whatIf": false},
+  "delete.deleted": {"scenario": "usual", "steps": [{"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "previewDeletion"}, {"do": "fill", "name": "her email", "values": {"textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"}}, {"do": "click", "control": "button:Delete my account"}, {"do": "answer", "call": "deleteAccount"}], "whatIf": false}
+ }
+}

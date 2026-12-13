@@ -1,0 +1,75 @@
+name: mockup of Ready Set Mail
+
+# Ready Set Mail's account deletion as it is today beside a proposed change, built
+# from its own components. Nothing is sent to its repository: it is cloned and left
+# as it is. A few minutes.
+on:
+  push:
+    paths:
+      - .flowchad/skills/flow-mock/**
+      - .flowchad/skills/flow-walk/scripts/flowfile.mjs
+      - .flowchad/skills/flow-diff/scripts/compare.mjs
+      - examples/ready-set-mail/**
+      - .github/workflows/mockup-ready-set-mail.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mockup-ready-set-mail-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sides:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      READY_SET_MAIL: 880d9f93d1ae17962cd08e9beb5cf41c57738e11
+      APP: ${{ github.workspace }}/../ready-set-mail
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
+      MOCK: .flowchad/skills/flow-mock/scripts
+      MINE: examples/ready-set-mail
+      PLAN: --flows examples/ready-set-mail/flows --plan examples/ready-set-mail/plan.mjs --report examples/ready-set-mail/found.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The drawing and its tables agree
+        run: node .flowchad/skills/flow-walk/scripts/flowfile.mjs $MINE/flows --check
+      - name: Get Ready Set Mail and its packages
+        run: |
+          git init -q "$APP" && cd "$APP"
+          git fetch -q --depth 1 https://github.com/fellowship-dev/ready-set-mail "$READY_SET_MAIL" && git checkout -q FETCH_HEAD
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build -w @ready-set-mail/ui
+      - run: node $MINE/build.mjs --app "$APP" --out built/today
+      - name: Build it again with the proposal in it
+        run: |
+          git -C "$APP" apply "$PWD/$MINE/proposal.patch"
+          node $MINE/build.mjs --app "$APP" --out built/proposed
+      - name: The proposal passes the app's own types and tests of this dialog
+        run: cd "$APP/web" && npx --no-install tsc -p . && npx --no-install vitest run test/danger-zone.test.tsx
+      - name: Get a browser
+        run: |
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npx playwright install --with-deps --only-shell chromium
+      - name: Bring both to every state, and see what differs
+        run: node $MOCK/sides.mjs --before built/today --after built/proposed $PLAN --out out/found
+      - name: Write the page
+        if: always()
+        run: node $MOCK/page.mjs --before built/today --after built/proposed --sides out/found/sides.json $PLAN --out out/page
+      - name: Pick every state as a reader would
+        if: always()
+        run: node $MOCK/photograph-sides.mjs --page out/page --out out/pictures
+      - name: The fault shows today and is gone in the proposal, and the rest is the same
+        if: always()
+        run: node $MINE/proposal.mjs --sides out/found/sides.json --page out/page
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ready-set-mail-sides
+          path: out

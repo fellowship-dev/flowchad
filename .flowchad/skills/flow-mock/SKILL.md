@@ -24,7 +24,8 @@ state chart is right. It is not a test of the server.
 - A place that may install the app's packages. Never a person's own computer
   without asking; CI is the default.
 - [references/setup.md](references/setup.md), the files to write for an app.
-  `examples/openseo/` in flowchad's repository is a whole one.
+  `examples/openseo/` in flowchad's repository is a whole one, and
+  `examples/ready-set-mail/` a small one with a proposed change.
 
 ## Process
 

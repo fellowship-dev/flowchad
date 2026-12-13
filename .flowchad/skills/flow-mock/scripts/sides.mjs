@@ -108,7 +108,7 @@ async function look(page, url, { id, path: way }, size) {
     await open(false); const b = await (await page.evaluateHandle((k) => {
       const were = [...document.querySelectorAll('*')].filter((x) => x.scrollHeight > x.clientHeight).map((x) => [x, x.scrollTop]);
       const el = globalThis.flowMock.control(k); for (const [x, top] of were) x.scrollTop = top;
-      el?.scrollIntoView({ block: 'nearest' }); return el;
+      el?.scrollIntoView({ block: 'nearest', behavior: 'instant' }); return el;
     }, key)).asElement()?.boundingBox();
     if (!b) continue;
     const at = [b.x + b.width / 2, b.y + b.height / 2]; if (size === 'phone') await page.touchscreen.tap(...at); else await page.mouse.click(...at, { delay: 50 }); await page.evaluate(() => globalThis.flowMock.settled());

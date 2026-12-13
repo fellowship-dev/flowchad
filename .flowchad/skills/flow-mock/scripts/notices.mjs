@@ -33,14 +33,19 @@ export function noticeOf(dir, texts = {}) {
   return { name, version, kind, text, author: typeof author === 'string' ? author : author?.name };
 }
 
-// The packages a style sheet pulls in with @import or @plugin, and theirs.
-export function styledBy(file, found = new Set()) {
-  if (!fs.existsSync(file)) return found;
-  for (const [, name] of fs.readFileSync(file, 'utf8').matchAll(/@(?:import|plugin)\s+["']((?:@[^/"']+\/)?[^."'/@:][^/"':]*)(?:\/[^"':]*)?["']/g)) {
+// The packages a style sheet pulls in with @import or @plugin, and theirs: also by way
+// of one file of a package, and of the files that one is made of.
+const AT = /@(?:import|plugin)\s+["'](?:(\.[^"']*)|((?:@[^/"']+\/)?[^."'/@:][^/"':]*)(?:\/([^"':]*))?)["']/g;
+export function styledBy(file, found = new Set(), read = new Set()) {
+  if (read.has(file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return found; read.add(file);
+  for (const [, near, name, part] of fs.readFileSync(file, 'utf8').matchAll(AT)) {
+    if (near) { styledBy(path.resolve(path.dirname(file), near), found, read); continue; }
     let dir = path.dirname(file); while (dir !== path.dirname(dir) && !fs.existsSync(path.join(dir, 'node_modules', name))) dir = path.dirname(dir);
     if (!fs.existsSync(path.join(dir, 'node_modules', name))) throw new NoticeError(`${file} pulls in ${name}, which is not there`);
-    const at = fs.realpathSync(path.join(dir, 'node_modules', name)); if (found.has(at)) continue; found.add(at);
-    const { style, exports: e } = JSON.parse(fs.readFileSync(path.join(at, 'package.json'), 'utf8')); const main = e?.['.']?.style ?? style; if (main) styledBy(path.join(at, main), found);
+    const at = fs.realpathSync(path.join(dir, 'node_modules', name)); found.add(at);
+    const { style, main, exports: e } = JSON.parse(fs.readFileSync(path.join(at, 'package.json'), 'utf8'));
+    const way = part ? e?.[`./${part}`] ?? part : e?.['.'] ?? e; const css = typeof way === 'string' ? way : way?.style ?? way?.default;
+    for (const f of part ? [css] : [style, css, main]) if (typeof f === 'string' && f.endsWith('.css')) styledBy(path.join(at, f), found, read);
   }
   return found;
 }
