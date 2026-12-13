@@ -55,9 +55,10 @@ export function clock(at) {
   MessagePort.prototype.start = function () { open.add(this); return start.call(this); };
   MessagePort.prototype.close = function () { ports.delete(this); ports.delete(other.get(this)); open.delete(this); return close.call(this); };
   MessagePort.prototype.postMessage = function (...args) { const to = other.get(this); stirs++; if (to && (to.onmessage || open.has(to))) ports.set(to, (ports.get(to) || 0) + 1); return send.apply(this, args); };
-  // a style sheet or a script from a file of its own (the window is not told of these)
+  // A style sheet from a file of its own, which React waits for before it shows anything
+  // new. The window is not told of these, the document is.
   const files = new Set(); for (const type of ['load', 'error']) document.addEventListener(type, (e) => { if (files.delete(e.target)) stirs++; }, true);
-  const fetched = 'link[rel~=stylesheet]:not([disabled]), link[rel=preload], script[src]';
+  const fetched = 'link[rel~=stylesheet]:not([disabled]), link[rel=preload][as=style]:not([media])';
   const note = (n) => { if (n instanceof Element) for (const el of [n, ...n.querySelectorAll(fetched)]) if (el.matches(fetched) && !el.sheet) files.add(el); };
   const changes = new MutationObserver((list) => { stirs++; seen++; for (const { addedNodes } of list) addedNodes.forEach(note); }); const watch = (root) => { roots.add(root); changes.observe(root, { subtree: true, childList: true, attributes: true, characterData: true }); }; watch(document);
   const busy = () => document.readyState !== 'complete' || waits.size > 0 || ports.size > 0 || [...files].some((el) => el.isConnected && !el.sheet) || document.fonts.status === 'loading' || [...document.images].some((i) => !i.complete && i.loading !== 'lazy');
