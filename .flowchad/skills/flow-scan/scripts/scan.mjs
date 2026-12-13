@@ -65,7 +65,7 @@ const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 export function readLines(r) {
   const { read: x } = r; const out = [];
   out.push(`Read ${many(x.files, 'file')}: ${many(x.components, 'component')}, ${many(x.handlers, 'handler')}, ${many(x.screens, 'screen')}${x.libraries.length ? ` (${x.libraries.join(', ')})` : ''}.`);
-  out.push(`Followed ${x.followed} of the ${many(x.asks, 'place')} that ask a server.`);
+  out.push(`Followed ${x.followed} of the ${many(x.asks, 'place')} that ask a server.${x.asks > 7 && x.followed * 2 < x.asks ? ' That is less than half: a short list here says little about this app.' : ''}`);
   if (x.skipped) out.push(`Skipped ${many(x.skipped, 'file')}: tests, generated and minified code.`);
   const other = Object.entries(x.other); if (other.length) out.push(`Not read: ${other.map(([k, n]) => `${n} ${k}`).join(', ')}.`);
   if (x.unread.length) out.push(`Failed to parse: ${x.unread.slice(0, 5).map((u) => `${u.file} (${u.why})`).join('; ')}${x.unread.length > 5 ? `; and ${x.unread.length - 5} more` : ''}.`);

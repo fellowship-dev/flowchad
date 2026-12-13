@@ -165,6 +165,12 @@ test('1: a failure that comes inside the answer, from code the scan cannot see, 
   only(app(page('')), 'quiet');
 });
 
+test('opening an address elsewhere is not a request', ({ app }) => {
+  const page = (act) => `import { shell } from 'some-kit';\nexport const Out = () => <button onClick={() => { ${act} fetch('/x').then((r) => { if (!r.ok) alert('no'); }, () => alert('no')); }}>Guide</button>;`;
+  none(app(page("shell.openInBrowser('https://example.com/guide');")));
+  only(app(page("shell.ask('https://example.com/guide');")), 'quiet-read');
+});
+
 test('a cache refresh is not a request of its own', ({ app }) => {
   const page = (act) => `import useSWR, { mutate } from 'swr';\nexport const Again = () => <button onClick={() => { ${act} }}>Again</button>;`;
   none(app(page("mutate('/api/rooms'); fetch('/api/x', { method: 'DELETE' }).then((r) => { if (!r.ok) alert('That did not work'); }, () => alert('That did not work'));"), { react: '19', swr: '2' }));
