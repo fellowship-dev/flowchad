@@ -16,7 +16,7 @@ const EDITS = [
   // entry.js starts the app over in place of the browser
   { file: 'web/src/pages/settings/DangerZone.tsx', find: 'window.location.reload()', replace: "window.dispatchEvent(new Event('flow-mock:reload'))" },
   // a page in a folder has no address of its own to show
-  { file: 'web/src/pages/settings/AgentConnectionsSection.tsx', find: 'window.location.origin', replace: "'https://app.readysetmail.com'" },
+  ...['settings/AgentConnectionsSection', 'members/MembersPage'].map((f) => ({ file: `web/src/pages/${f}.tsx`, find: 'window.location.origin', replace: "'https://app.readysetmail.com'" })),
 ];
 
 if (!given('app') || !given('out')) { process.stderr.write('usage: build.mjs --app <checkout> --out <folder>\n'); process.exit(2); }

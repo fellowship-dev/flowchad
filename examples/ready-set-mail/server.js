@@ -1,6 +1,6 @@
-// server.js — the made-up server behind Ready Set Mail's Settings page, hosted. Its
-// account rules are those of the real one (src/account/routes.ts at 880d9f93), kept
-// in memory, so a click has a real effect. People, shops and domains are made up.
+// server.js — the made-up server behind Ready Set Mail's Settings and Members pages,
+// hosted. Its rules are those of the real one (src/account/routes.ts and the invites in
+// src/api/router.ts at 880d9f93), kept in memory, so a click has a real effect. People, shops and domains are made up.
 import { askedWith, refuse } from '../../.flowchad/skills/flow-mock/runtime/http.js';
 
 export const EMAIL = 'nora@lanternbooks.example';
@@ -14,7 +14,7 @@ const TIDEWATER_HERS = { ...TIDEWATER, role: 'admin', connections: [{ label: 'Ti
 const HARBOR = workspace('ws_harbor', 'Harbor Coffee Roasters', 'owner', 4, 1);
 
 const store = {};
-const fillWith = (workspaces, more = {}) => () => { Object.assign(store, { signedIn: true, workspaces: structuredClone(workspaces), cloudflare: true, email: { summary: true, tips: false } }, more); };
+const fillWith = (workspaces, more = {}) => () => { Object.assign(store, { signedIn: true, page: 'settings', workspaces: structuredClone(workspaces), cloudflare: true, invites: [], made: 0, clipboard: true, copy: null, email: { summary: true, tips: false } }, more); };
 
 // impactOf in the real server: asked by the dialog, and again before anything is deleted.
 function impact() {
@@ -31,6 +31,16 @@ const emails = () => ({ role: 'owner', summary: { offered: true, enabled: store.
 const CONNECTION = { id: 'cf_lantern', label: 'Lantern Books', auth_type: 'oauth', status: 'active', status_detail: null, cf_account_id: 'acc_lantern', cf_account_name: 'Lantern Books', scopes: [], zones: [{ id: 'z1', name: 'lanternbooks.example' }, { id: 'z2', name: 'lanternpress.example' }], accounts: [{ id: 'acc_lantern', name: 'Lantern Books' }] };
 const DOMAINS = ['lanternbooks.example', 'lanternpress.example'].map((domain, i) => ({ id: i + 1, domain, dmarc_policy: i ? 'none' : 'quarantine', rua_address: '', parent_id: null, created_at: day('2026-08-20'), alerts_enabled: 1, is_default: 0, cf_account_id: 'acc_lantern', verified_via: 'cloudflare' }));
 
+// The browser's clipboard is made up too: a closed frame has none, and refusing is the point.
+export const clipboard = {
+  writeText: async () => {
+    store.copy = store.clipboard ? 'done' : 'refused';
+    if (!store.clipboard) throw new DOMException('Write permission denied.', 'NotAllowedError');
+  },
+};
+export const PAGE = /^#\/w\/ws_lantern\/(settings|members)(\?|$)/; // the two pages there are
+export const address = () => `#/w/${LANTERN.id}/${store.page}`; // where a scenario opens
+
 export const server = {
   data: () => store,
   scenarios: {
@@ -38,10 +48,16 @@ export const server = {
     'left-behind': fillWith([LANTERN, TIDEWATER_HERS]),
     'others-remain': fillWith([LANTERN, HARBOR]),
     'cloudflare-down': fillWith([LANTERN, TIDEWATER], { cloudflare: false }),
+    'sole-member': fillWith([LANTERN, TIDEWATER], { page: 'members' }),
+    'no-clipboard': fillWith([LANTERN, TIDEWATER], { page: 'members', clipboard: false }),
   },
   network: askedWith({
     'GET /api/account': 'previewDeletion',
     'DELETE /api/account': 'deleteAccount',
+    'GET /api/team': 'members',
+    'GET /api/team/invites': 'invites',
+    'POST /api/team/invite': 'createInvite',
+    'DELETE /api/team/invites/:id': 'revokeInvite',
     'GET /api/auth/status': 'status',
     'GET /api/me': 'me',
     'POST /api/auth/logout': 'signOut',
@@ -67,12 +83,21 @@ export const server = {
       Object.assign(store, { signedIn: false, workspaces: [] });
       return { ok: true, deleted_workspaces };
     },
+    createInvite: ({ body }) => {
+      const email = body.email.toLowerCase().trim(); if (email === EMAIL) throw refuse(409, { error: 'already a member' });
+      const now = Math.floor(Date.now() / 1000); const kept = store.invites.filter((i) => i.email !== email); const replaced = store.invites.length - kept.length;
+      store.invites = [...kept, { id: `invite-${++store.made}`, email, role: body.role, invited_by: EMAIL, created_at: now, expires_at: now + 7 * 24 * 3600 }];
+      return { token: `5b0c7d1e-3f52-4c1a-9a86-${String(store.made).padStart(12, '0')}`, replaced };
+    },
   },
-  // The rest of the page. It answers at once: this flow is about the dialog.
+  // The rest of both pages. It answers at once: no flow is about it.
   always: {
     // The sign-in page's human check is Cloudflare's own box, and is left out.
     status: () => ({ configured: true, mode: 'saas', signup_open: true, signin_available: true, oauth_providers: [], prefill: { name: '', email: '' }, product_analytics: false, turnstile_site_key: null, custom_domain: null, base_domain: null, has_domain: true, help_url: 'https://booking.example/max', signin_codes: true, signin_codes_reason: 'hosted', legal: { terms_url: 'https://readysetmail.com/terms', privacy_url: 'https://readysetmail.com/privacy', operator_name: null } }),
     me: () => { if (!store.signedIn) throw refuse(401, { error: 'authentication required' }); return { user: { id: 'u_nora', email: EMAIL, name: 'Nora Whitfield' }, role: 'owner', workspace_id: LANTERN.id, kind: 'session' }; },
+    members: () => ({ users: [{ id: 'u_nora', email: EMAIL, name: 'Nora Whitfield', role: 'owner', last_login_at: day('2026-12-01'), created_at: day('2026-08-20') }], current_user_id: 'u_nora' }),
+    invites: () => ({ invites: store.invites }),
+    revokeInvite: ({ params }) => { store.invites = store.invites.filter((i) => i.id !== params.id); return { ok: true }; },
     signOut: () => { store.signedIn = false; return { ok: true }; },
     pendingSignup: () => ({ pending: false }),
     workspaces: () => ({ workspaces: store.workspaces.map(({ connections, ...w }) => w) }),

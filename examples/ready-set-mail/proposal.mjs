@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// proposal.mjs — the proof that the change (proposal.patch) mends the fault and nothing
+// proposal.mjs — the proof that the change (proposal.patch) mends two faults and nothing
 // else: today an account can be deleted before the dialog has said what goes with it,
-// also when it never will.
+// also when it never will; and an invite link is said to be copied when the browser
+// refused.
 //
 //   PLAYWRIGHT_DIR=… node proposal.mjs --sides <sides.json> --page <folder>
 //
-// Exits 0 when the fault is there today and gone in the proposal, under a real mouse and
+// Exits 0 when both faults are there today and gone in the proposal, under a real mouse and
 // finger, and when every other state is the same.
 
 import fs from 'node:fs';
@@ -17,7 +18,7 @@ import { app, openClosed, pick, side } from '../../.flowchad/skills/flow-mock/sc
 
 const CHECKING = 'Checking which workspaces and Cloudflare connections this affects';
 const FAILED = 'Could not load what will be deleted';
-const DIFFER = ['delete.checking', 'delete.unchecked', 'delete.typed_checking', 'delete.typed_unchecked'].sort();
+const DIFFER = ['delete.checking', 'delete.unchecked', 'delete.typed_checking', 'delete.typed_unchecked', 'invite.not_copied'].sort();
 
 if (!given('sides') || !given('page')) { process.stderr.write('usage: proposal.mjs --sides <sides.json> --page <folder>\n'); process.exit(2); }
 let wrong = 0; const say = (ok, text) => { if (!ok) wrong++; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'} ${text}\n`); };
@@ -46,6 +47,16 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     say(await comes('after', 'delete.typed'), `${size}, ${id}: in the proposal, ${id === 'delete.typed_checking' ? 'the answer' : 'Try again'} brings the list, with the email still typed`);
     await use(remove('after'));
     say(await comes('after', 'delete.deleted'), `${size}, ${id}: and then one press deletes the account`);
+  }
+  const told = (key) => app(host, key).locator('[aria-label^=Notifications] li').last().innerText(); const COPIED = 'Invite link copied'; const REFUSED = 'Could not copy';
+  // from the link on, with a real press on each side
+  for (const [id, today, proposed] of [['invite.not_copied', COPIED, REFUSED], ['invite.copied', COPIED, COPIED]]) {
+    await pick(host, id);
+    for (const [key, words] of [['before', today], ['after', proposed]]) {
+      const text = await told(key); say(text.includes(words), `${size}, ${id}: ${key === 'before' ? 'today' : 'in the proposal'} it says "${words}"`);
+      await show(key); await use(app(host, key).getByRole('button', { name: 'Dismiss' }).last()); say(await comes(key, 'invite.link'), `${size}, ${id}: and once dismissed, the link is still there`);
+      await use(app(host, key).getByRole('button', { name: 'Copy', exact: true })); say(await comes(key, id) && (await told(key)).includes(words), `${size}, ${id}: and a press on Copy says it again`);
+    }
   }
   await page.context().close();
 }

@@ -1,6 +1,7 @@
 // entry.js — Ready Set Mail's own app, with its router, session and shell, opened on
-// Settings. It is the app's main.tsx without the page it was written for.
+// Settings or Members. It is the app's main.tsx without the page it was written for.
 import { followQueries, mock } from './mock.js';
+import { address } from './server.js';
 import { unseen } from '../../.flowchad/skills/flow-mock/runtime/react-query.js';
 import { StrictMode, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -9,7 +10,6 @@ import { App } from '@web/app';
 import { createQueryClient } from '@web/lib/query';
 import styles from '@web/app.css?inline';
 
-const SETTINGS = '#/w/ws_lantern/settings';
 document.head.append(Object.assign(document.createElement('style'), { textContent: styles }));
 document.body.append(Object.assign(document.createElement('div'), { id: 'root' }));
 
@@ -30,10 +30,10 @@ window.addEventListener('flow-mock:reload', reload);
 
 window.addEventListener('message', (e) => {
   if (e.source !== window.parent || e.data?.flowMock !== 'back') return;
-  location.hash = SETTINGS;
-  if (!mock.config.data().signedIn) { mock.config.scenarios.usual(); reload(); }
+  const out = !mock.config.data().signedIn; if (out) mock.config.scenarios.usual();
+  location.hash = address(); if (out) reload();
 });
 
-location.replace(SETTINGS);
+location.replace(address());
 open();
 mock.start();

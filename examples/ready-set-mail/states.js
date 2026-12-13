@@ -1,8 +1,8 @@
-// states.js — how to tell which state the deletion of an account is in, today and in
-// the proposal. Every id is a state of flows/delete-account.md. Today the dialog says
+// states.js — how to tell which state the deletion of an account and the invitation of a
+// member are in, today and in the proposal. Every id is a state of flows/*.md. Today the dialog says
 // nothing while the preview loads or when it failed: there, only the server's side of
 // it tells the states apart.
-import { EMAIL } from './server.js';
+import { EMAIL, server } from './server.js';
 
 const FIELD = '#confirm-account-delete'; const FORM = `[role=dialog] form:has(${FIELD})`;
 
@@ -17,9 +17,20 @@ const dialog = (see) => {
 };
 const still = (preview, typed) => (see) => { const d = dialog(see); return d.quiet && d.preview === preview && d.typed === typed; };
 
+// Today the message says that the link was copied when it was not: whether it was is
+// known from the clipboard.
+const invite = (see) => {
+  const form = 'form:has(#invite-email)'; if (!see.on() || !see.sees(form)) return null;
+  if (see.waiting('createInvite')) return 'creating';
+  if (!see.sees('[data-testid=invite-link]')) return see.tried(form) === 'failed' ? 'failed' : 'ready';
+  if (!see.notices().some((n) => /Invite link copied|Could not copy/.test(n.text))) return 'link';
+  return server.data().copy === 'done' ? 'copied' : 'not_copied';
+};
+
 export const regions = {
+  invite: Object.fromEntries(['ready', 'creating', 'failed', 'link', 'copied', 'not_copied'].map((s) => [`invite.${s}`, (see) => invite(see) === s])),
   delete: {
-    'delete.closed': (see) => see.on() && !dialog(see).open,
+    'delete.closed': (see) => see.on() && location.hash.includes('/settings') && !dialog(see).open,
     'delete.checking': still('loading', false),
     'delete.unchecked': still('failed', false),
     'delete.listed': (see) => still('shown', false)(see) && !dialog(see).left,

@@ -88,3 +88,59 @@ diff --git a/web/test/danger-zone.test.tsx b/web/test/danger-zone.test.tsx
  				'DELETE /api/account': () => ({
  					__status: 409,
  					body: { error: 'you are the only owner', code: 'transfer_required', workspaces: [{ id: 'ws_1', name: 'Lexgo', members: 3 }] },
+diff --git a/web/src/pages/members/MembersPage.tsx b/web/src/pages/members/MembersPage.tsx
+--- a/web/src/pages/members/MembersPage.tsx
++++ b/web/src/pages/members/MembersPage.tsx
+@@ -286,10 +286,14 @@
+ 						<Button
+ 							variant="secondary"
+ 							size="sm"
+ 							onClick={async () => {
+-								await navigator.clipboard?.writeText(link).catch(() => {});
+-								toast({ variant: 'success', title: 'Invite link copied' });
++								try {
++									await navigator.clipboard.writeText(link);
++									toast({ variant: 'success', title: 'Invite link copied' });
++								} catch {
++									toast({ variant: 'warning', title: 'Could not copy', description: 'Your browser blocked the clipboard. Select the text and copy it instead.' });
++								}
+ 							}}
+ 						>
+ 							<Copy aria-hidden />
+ 							Copy
+diff --git a/web/test/invite-copy.test.tsx b/web/test/invite-copy.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/web/test/invite-copy.test.tsx
+@@ -0,0 +1,31 @@
++import { screen } from '@testing-library/react';
++import userEvent from '@testing-library/user-event';
++import { Toaster } from '@ready-set-mail/ui';
++import { describe, expect, it, vi } from 'vitest';
++import { MembersPage } from '../src/pages/members/MembersPage';
++import { renderApp } from './render';
++
++const routes = {
++	'GET /api/workspaces': { workspaces: [] },
++	'GET /api/team': { users: [], current_user_id: 'u1' },
++	'GET /api/team/invites': { invites: [] },
++	'POST /api/team/invite': { token: 'tok', replaced: 0 },
++};
++
++describe('Copying an invite link', () => {
++	it.each([
++		['copied', 'Invite link copied', 'Could not copy'],
++		['refused', 'Could not copy', 'Invite link copied'],
++	])('when it is %s, says "%s"', async (how, says, not) => {
++		const user = userEvent.setup();
++		const write = vi.spyOn(navigator.clipboard, 'writeText');
++		if (how === 'refused') write.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
++		renderApp(<><MembersPage /><Toaster /></>, { routes });
++		await user.type(await screen.findByLabelText('Email'), 'new@example.com');
++		await user.click(screen.getByRole('button', { name: 'Create invite link' }));
++		await user.click(await screen.findByRole('button', { name: 'Copy' }));
++		expect(write).toHaveBeenCalledWith(expect.stringContaining('/#/invite/tok'));
++		expect((await screen.findAllByText(says)).length).toBeGreaterThan(0);
++		expect(screen.queryByText(not)).not.toBeInTheDocument();
++	});
++});
