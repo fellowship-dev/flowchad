@@ -12,20 +12,24 @@ import { callUnknown, external, globalValue, last, member, settleClient } from '
 export const lit = (v) => ({ k: 'lit', v });
 export const UNDEF = lit(undefined); export const NULL = lit(null); export const TRUE = lit(true); export const FALSE = lit(false);
 export const bool = (b) => (b ? TRUE : FALSE);
-export const sym = (id, more) => ({ k: 'sym', id: id.length > 400 ? `${id.slice(0, 200)}~${hash(id)}` : id, ...more });
+export const sym = (id, more) => ({ k: 'sym', id: brief(id, 400), ...more });
 export const native = (name, call) => ({ k: 'native', name, call });
 export const arr = (items, open = false) => ({ k: 'arr', items, open });
 export const obj = (props = {}, more = {}) => ({ k: 'obj', props: new Map(Object.entries(props).map(([n, v]) => [n, { v }])), ...more });
 export const ok = (v, f = false) => (v?.k === 'promise' ? { ...v, f: v.f || f } : { k: 'promise', s: 'ok', v, f });
 export const fail = (v) => ({ k: 'promise', s: 'fail', v, f: true });
 export const PENDING = { k: 'promise', s: 'pending', v: UNDEF, f: false };
-export const ERROR = sym('the error', { t: true, err: true });
+export const ERROR = sym('the error', { t: true, err: true, whole: true });
+// Whatever is made of a failure keeps these words in its name, so a condition on it can be told from any other.
+export const HINGE = /the error|error@/;
 
 export class Thrown { constructor(value, crash = null) { this.value = value; this.crash = crash; } }
 export class Paused {}
 export class TooMuch {}
 
 function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0; return h.toString(36); }
+// A long name cut short: it still says whether it is made of the failure.
+export function brief(s, max) { return s.length > max ? `${s.slice(0, max / 2)}~${hash(s)}${HINGE.test(s) ? ' of the error' : ''}` : s; }
 export const isLit = (v, x) => v.k === 'lit' && v.v === x;
 const nullish = (v) => v.k === 'lit' && v.v == null;
 export const called = (node) => {
@@ -38,13 +42,19 @@ export const called = (node) => {
   if (/^TS|^Parenthesized/.test(c.type)) return called(c.expression);
   return '';
 };
-// The failure the scan asks about is an ordinary one: the connection is lost, or the server breaks (500). An app
-// that picks one kind out (signed out, not found, already taken) does nothing for that one, so telling a person
-// only of that kind is not telling them of failures.
-export const KNOWN_ERROR = /unauth|forbidden|not.?found|conflict|validation|invalid|expired|session|abort|cancel/i;
-const STATUS = /\.(?:status|statusCode|httpStatus)$/; const ORDINARY = /network|fetch|offline|connect|time.?d?.?out|internal|server|unknown|type.?error|unavailable|5\d\d|^\W*$/i;
-const ofApp = (v) => v.k === 'sym' && !!v.err && /^the error(?:\.|\[|$)/.test(v.id);
-export const singled = (v, x) => ofApp(v) && (typeof x === 'number' ? x !== 500 : typeof x === 'string' && !ORDINARY.test(x));
+// The failure the scan asks about is an ordinary one: the connection is lost, or the server breaks (500), and nobody
+// called the request off. What follows from that is worked out; any other condition on a failure is left open, and
+// what hangs on it is a doubt (see `told` in rules.mjs).
+export const CALLED_OFF = /abort|cancel/i;
+export const BROKEN = { k: 'lit', v: 500, err: true };
+// Is this failure of the kind with this name? Undefined when that cannot be known.
+export function kindOf(m, v, name, cls) {
+  if (v.k === 'obj' && v.cls && cls) { for (let c = v.cls; c?.k === 'fn'; c = c.node.superClass && m.settle(m.eval(c.node.superClass, c.env))) if (c.node === cls.node) return true; return false; }
+  if (!v.whole) return undefined;
+  if (name === 'Error') return true;
+  if (CALLED_OFF.test(name)) return false;
+  return v.from ? name === ({ fetch: 'TypeError', axios: 'AxiosError' }[v.from] ?? v.from) : undefined;
+}
 const SHORT = Symbol('optional chain stopped');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
@@ -58,6 +68,7 @@ export class Machine {
     this.queries = new Map(); this.mutations = new Map(); // what each is told to be, by place
     this.clients = []; this.touched = null; this.frames = [];
     this.ran = new Set(); // every call that was worked through
+    this.dropped = []; // statements of a file given up as too large
     this.fuel = Infinity; this.mode = null; this.initial = false; this.depth = 0;
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
     this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
@@ -81,7 +92,7 @@ export class Machine {
 
   side(c, yes, run) {
     const before = this.assume; const start = this.log.length; const r = { val: null };
-    this.assume = new Map(before).set(c.key, yes !== !!c.neg);
+    this.assume = this.given(c, yes);
     if (c.eq && yes !== !!c.neg) this.assume.set(`=${c.eq.id}`, c.eq.v);
     this.open();
     try { r.val = run(); } catch (e) { if (e instanceof Thrown) r.thrown = e; else if (e instanceof Paused) r.paused = e; else { this.close(); this.assume = before; throw e; } }
@@ -91,7 +102,7 @@ export class Machine {
   }
   take(r, c = null, yes = true) {
     this.apply(r.writes); this.log.push(...r.events);
-    if (c) this.assume = new Map(this.assume).set(c.key, yes !== !!c.neg);
+    if (c) this.assume = this.given(c, yes);
     if (r.paused) throw r.paused;
     if (r.thrown) throw r.thrown;
     return r.val;
@@ -116,18 +127,19 @@ export class Machine {
     if (a.hit !== b.hit) return this.take(a.hit ? a : b, c, a.hit);
     if (a.paused || b.paused) return this.take(a.paused ? a : b);
     if (a.thrown || b.thrown) {
-      if (a.thrown && b.thrown) return this.take(a);
-      const bad = a.thrown ? a : b; const good = a.thrown ? b : a;
+      if (a.thrown && b.thrown) return this.both(c, a, b);
+      const bad = a.thrown ? a : b; const good = a.thrown ? b : a; if (this.failed.v) this.log.push(...good.events.map((e) => ({ ...e, may: true })));
       return this.failed.v ? this.take(bad, c, bad === a) : this.take(good, c, good === a);
     }
     this.merge(c, a, b);
     return this.either(c, a.val, b.val);
   }
+  both(c, a, b) { this.merge(c, a, b); throw new Thrown(this.either(c, a.thrown.value, b.thrown.value), a.thrown.crash); } // each side throws: whoever catches it gets the one or the other
   either(c, a, b) {
     if (a === b) return a;
     const x = this.ser(a); const y = this.ser(b);
     if (x === y && a.k !== 'native') return a; // the same method of two different things is not the same
-    if (x.length + y.length > 6000) return sym(`either ${hash(c.key + x + y)}`);
+    if (x.length + y.length > 6000) return sym(`either ${brief(c.key + x + y, 20)}`);
     return c.neg ? { k: 'cond', c: { ...c, neg: false }, a: b, b: a } : { k: 'cond', c, a, b };
   }
 
@@ -196,8 +208,7 @@ export class Machine {
       if (a.k === 'empty') return a.sub && typeof b.v !== 'object' ? bool(b.v === 0 || b.v === '') : FALSE;
       if (a.k !== 'sym') return FALSE;
       if (a.pos && typeof b.v === 'number' && b.v <= 0) return FALSE;
-      if (/^(?:Abort|Cancel)/.test(String(b.v))) return FALSE; // a request that was called off did not fail
-      if (singled(a, b.v)) return FALSE;
+      if (HINGE.test(a.id) && CALLED_OFF.test(String(b.v))) return FALSE;
       const id = `${a.id}===${this.ser(b)}`;
       if (this.assume.has(id)) return bool(this.assume.get(id));
       return sym(id, { bool: true, eq: { id: a.id, v: b.v } });
@@ -210,7 +221,7 @@ export class Machine {
     if (v == null) return String(v);
     if (Array.isArray(v)) return v.map((x) => this.ser(x, deep)).join(',');
     switch (v.k) {
-      case 'lit': return v.v instanceof RegExp ? String(v.v) : typeof v.v === 'bigint' ? `${v.v}n` : JSON.stringify(v.v) ?? 'undefined';
+      case 'lit': return v.err ? `the error ${v.v}` : v.v instanceof RegExp ? String(v.v) : typeof v.v === 'bigint' ? `${v.v}n` : JSON.stringify(v.v) ?? 'undefined';
       case 'sym': return v.id;
       case 'empty': return `none:${v.id}`;
       case 'cond': return deep > 6 ? `?${v.c.key}` : `(${v.c.key}?${this.ser(v.a, deep + 1)}:${this.ser(v.b, deep + 1)})`;
@@ -225,7 +236,13 @@ export class Machine {
     }
   }
 
-  note(type, more) { this.log.push({ type, failed: this.failed.v, hit: this.hit.v, stack: this.stack.slice(), ...more }); }
+  note(type, more) { this.log.push({ type, failed: this.failed.v, hit: this.hit.v, stack: this.stack.slice(), when: this.hinges(), ...more }); }
+  // What is taken for granted here about the failure itself, as [condition, side].
+  hinges() { return (this.assume.when ||= [...this.assume].filter(([k, v]) => typeof v === 'boolean' && HINGE.test(k) && !k.startsWith('='))); }
+  given(c, yes) { // what is taken for granted, and this side of one more condition
+    const side = yes !== !!c.neg; const when = this.hinges(); const out = new Map(this.assume).set(c.key, side);
+    out.when = HINGE.test(c.key) ? [...when.filter((w) => w[0] !== c.key), [c.key, side]] : when; return out;
+  }
 
   // ---------- names ----------
 
@@ -273,7 +290,7 @@ export class Machine {
       try {
         if (s.type === 'ExportDefaultDeclaration') env.vars.set('*default*', { v: /Declaration$/.test(d.declaration.type) ? this.define(d.declaration, env) : this.eval(d.declaration, env) });
         else this.stmt(d, env);
-      } catch (e) { if (!(e instanceof Thrown || e instanceof Paused || e instanceof TooMuch || e instanceof RangeError)) throw e; if (e instanceof TooMuch) this.fuel = 20_000; }
+      } catch (e) { if (e instanceof Thrown || e instanceof Paused) continue; if (!(e instanceof TooMuch || e instanceof RangeError)) throw e; this.dropped.push(s); if (e instanceof TooMuch) this.fuel = 20_000; }
     }
     [this.mode, this.initial, this.fuel, this.assume, this.stack, this.frames, this.contexts, this.journals, this.log, this.failed.v, this.hit.v, this.depth, this.active] = keep;
     return env;
@@ -353,7 +370,7 @@ export class Machine {
     if (a.hit !== b.hit) return this.take(a.hit ? a : b, c, a.hit);
     if (a.paused || b.paused) return this.take(a.paused ? a : b);
     if (a.thrown || b.thrown) {
-      if (a.thrown && b.thrown) return this.take(a);
+      if (a.thrown && b.thrown) return this.both(c, a, b);
       const pick = a.thrown ? (this.failed.v ? a : b) : (this.failed.v ? b : a);
       if (this.failed.v) this.log.push(...(pick === a ? b : a).events.map((e) => ({ ...e, may: true })));
       return this.take(pick, c, pick === a);
@@ -492,7 +509,7 @@ export class Machine {
         const v = this.eval(node.argument, env);
         if (node.operator === '!') return this.not(v);
         if (node.operator === 'void') return UNDEF;
-        if (node.operator === 'typeof') return v.k === 'lit' ? lit(v.v === null ? 'object' : typeof v.v) : v.k === 'fn' || v.k === 'native' ? lit('function') : v.k === 'sym' ? sym(`typeof ${v.id}`, { t: true }) : lit('object');
+        if (node.operator === 'typeof') return v.k === 'lit' ? lit(v.v === null ? 'object' : typeof v.v) : v.whole ? lit('object') : v.k === 'fn' || v.k === 'native' ? lit('function') : v.k === 'sym' ? sym(`typeof ${v.id}`, { t: true }) : lit('object');
         return v.k === 'lit' && node.operator === '-' ? lit(-v.v) : v.k === 'lit' && node.operator === '+' ? lit(+v.v) : sym(`${node.operator}${this.ser(v)}`);
       }
       case 'UpdateExpression': { const v = this.eval(node.argument, env); const n = v.k === 'lit' && typeof v.v === 'number' ? lit(v.v + (node.operator === '++' ? 1 : -1)) : sym(`${this.ser(v)}${node.operator}`); this.assign(node.argument, n, env); return node.prefix ? n : v; }
@@ -586,15 +603,14 @@ export class Machine {
     if ((a.k === 'lit' || a.k === 'empty') && (b.k === 'lit' || b.k === 'empty')) {
       switch (op) { case '<': return bool(x < y); case '>': return bool(x > y); case '<=': return bool(x <= y); case '>=': return bool(x >= y); case '-': return lit(x - y); case '*': return lit(x * y); case '/': return lit(x / y); case '%': return lit(x % y); default: }
     }
-    if (op === 'instanceof' && ofApp(a) && KNOWN_ERROR.test(b.name || last(b.id || ''))) return FALSE;
-    if (ofApp(a) && typeof y === 'number' && STATUS.test(a.id) && /^[<>]=?$/.test(op) && !{ '<': 500 < y, '>': 500 > y, '<=': 500 <= y, '>=': 500 >= y }[op]) return FALSE;
+    if (op === 'instanceof') { const is = kindOf(this, a, b.name || last(b.id || ''), b.k === 'fn' && b.cls ? b : null); if (is !== undefined) return bool(is); }
     if (a.pos && typeof y === 'number') { if (op === '>' && y <= 0) return TRUE; if (op === '>=' && y <= 1) return TRUE; if (op === '<' && y <= 1) return FALSE; if (op === '<=' && y <= 0) return FALSE; }
     if (b.pos && typeof x === 'number') return this.binary({ '<': '>', '>': '<', '<=': '>=', '>=': '<=' }[op] || op, b, { ...a, again: true });
     return sym(`(${this.ser(a)}${op}${this.ser(b)})`, { bool: /^(?:<|>|<=|>=|in|instanceof)$/.test(op) });
   }
   joinText(parts) {
     const flat = parts.flatMap((p) => p.parts || [p]);
-    if (flat.every((p) => p.k === 'lit')) return lit(flat.map((p) => String(p.v)).join(''));
+    if (flat.every((p) => p.k === 'lit')) return { ...lit(flat.map((p) => String(p.v)).join('')), ...(flat.some((p) => p.err) ? { err: true } : {}) };
     return sym(`\`${flat.map((p) => (p.k === 'lit' ? String(p.v) : `\${${this.ser(p)}}`)).join('')}\``, { parts: flat, ...(flat.some((p) => p.k === 'lit' && p.v) ? { t: true } : {}) });
   }
 
@@ -646,7 +662,10 @@ export class Machine {
       default: return member(this, v, name, node) ?? sym(`${this.ser(v)}.${String(name)}`);
     }
   }
-  prop(id, name, of = {}) { const s = this.heap.get(`${id}.${String(name)}`); if (s) this.reads?.add(s); return s && s.v !== null ? s.v : sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
+  prop(id, name, of = {}) { const s = this.heap.get(`${id}.${String(name)}`); if (s) this.reads?.add(s); if (s && s.v !== null) return s.v;
+    if (of.whole && of.from && of.from !== 'axios' && !/^(?:message|name|stack|cause)$/.test(String(name))) return UNDEF; // a plain error, given nothing more
+    if (of.err && /^the error\b/.test(id) && /^(?:status|statusCode|httpStatus)$/.test(String(name))) return BROKEN;
+    return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && /^(?:message|name|stack)$/.test(String(name)) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
   crash(v, name, node) { throw new Thrown(ERROR, { node, name }); }
 
   assign(target, v, env) {
@@ -734,7 +753,7 @@ export class Machine {
       if (!n.async) return run();
       let p;
       try { const v = run(); p = v.k === 'promise' ? this.flat(v) : ok(v); p = { ...p, f: p.f || (this.failed.v && !was) }; } catch (e) {
-        if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), f: this.failed.v || e.value === ERROR, crash: e.crash, at: e.at }; else throw e;
+        if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), f: this.failed.v || e.value.id === ERROR.id, crash: e.crash, at: e.at }; else throw e;
       }
       this.write(this.failed, was);
       return p;
@@ -744,6 +763,7 @@ export class Machine {
 
   make(node, env) {
     const c = this.settle(this.eval(node.callee, env)); const args = this.args(node, env);
+    this.ran.add(spot(node));
     if (c.k === 'fn') return c.cls ? this.instance(c, args, node) : this.callFn(c, args, node, obj({}, { id: `new@${spot(node)}` }));
     if (c.k === 'native') return c.call(args, node, null, true);
     return callUnknown(this, c, args, node, null, true);
@@ -767,6 +787,7 @@ export class Machine {
       }
     };
     build(f, env);
+    if (/Error$/.test(self.up?.name || last(self.up?.id || ''))) { Object.assign(self, { id: `error@${spot(node)}`, err: true, whole: true, open: false }); for (const n of ['message', 'name', 'stack']) if (!self.props.has(n)) self.props.set(n, { v: sym(`${self.id}.${n}`, { t: true, err: true }) }); }
     return self;
   }
 
@@ -802,7 +823,7 @@ export class Machine {
   // The name of an answer; the one the scan asks about can be told from every other that comes the same way.
   answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
-  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, verb = '', aside = false }) {
+  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
     this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, frames: this.frames.slice() });
     const full = sym(this.answerId(node), { t: true, full: true });
@@ -813,8 +834,8 @@ export class Machine {
       case 'pause': return PENDING;
       case 'full': return ok(value ?? full);
       case 'none': return ok(none ?? { k: 'empty', id: `answer@${spot(node)}` });
-      case 'http': return http ? ok(http, true) : fail(ERROR);
-      default: return err && err !== true ? { ...ok(err), f: true } : fail(ERROR);
+      case 'http': return http ? ok(http, true) : fail(bad);
+      default: return err && err !== true ? { ...ok(err), f: true } : fail(bad);
     }
   }
 
@@ -932,13 +953,14 @@ function bound(p) {
 }
 
 // A tree as one string: two states of a screen that give the same string look the same.
-export function treeText(tree) {
+// Under `given`, what hangs on a condition in it is settled.
+export function treeText(tree, given = null) {
   return tree.map((n) => {
     switch (n.t) {
       case 'text': return JSON.stringify(n.s);
       case 'val': return `{${n.id}}`;
-      case 'if': return `[${n.c.key}${n.c.neg ? '!' : ''}?${treeText(n.a)}:${treeText(n.b)}]`;
-      case 'el': return `<${n.name} ${n.sig}>${treeText(n.kids)}</>`;
+      case 'if': return given?.has(n.c.key) ? treeText(given.get(n.c.key) !== !!n.c.neg ? n.a : n.b, given) : `[${n.c.key}${n.c.neg ? '!' : ''}?${treeText(n.a, given)}:${treeText(n.b, given)}]`;
+      case 'el': return `<${n.name} ${n.sig}>${treeText(n.kids, given)}</>`;
       case 'crash': return '!crash';
       default: return n.t;
     }

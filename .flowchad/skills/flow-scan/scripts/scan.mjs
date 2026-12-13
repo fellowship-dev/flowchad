@@ -7,8 +7,8 @@
 //
 // The questions, the ranking and the limits are in ../SKILL.md.
 //
-// Exit: 0 scanned, 1 not an app it understands, 2 bad input, 3 the scan itself broke. Node built-ins and
-// the parser in vendor/.
+// Exit: 0 scanned, 1 not an app it understands, 2 bad input, 3 the scan itself broke, 4 scanned, and no fault
+// found, but not everything could be judged. Node built-ins and the parser in vendor/.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,27 +47,46 @@ export function scan(root, minutes = MINUTES) {
   const read = {
     files: repo.modules.size, left: [...repo.left].map(([why, list]) => ({ why, count: list.reduce((n, x) => n + x.count, 0), where: list.map((x) => x.file) })), unfollowed: repo.unfollowed, unread: repo.unread, other: { ...repo.other }, libraries: ui,
     components: s.components, handlers: s.seen.handlers, screens: new Set(s.found.leaves.flatMap((r) => r.path)).size, asks: s.asks.all, followed: s.asks.led, links: s.linked,
-    stopped: s.went.over || repo.unreached ? { minutes, took: Math.round((Date.now() - start) / 6000) / 10, shown: s.went.looked, pressed: s.went.pressed, unreached: repo.unreached } : null,
+    stopped: s.went.over || repo.unreached ? { minutes, took: Math.round((Date.now() - start) / 6000) / 10, shown: s.went.looked, pressed: s.went.pressed, unreached: repo.unreached, cut: [...s.went.cut] } : null,
   };
   const all = [...s.findings.values()].map((f) => ({
     rule: f.rule, title: RULES[f.rule], kind: f.kind, says: f.says, file: f.file, line: f.line, code: f.lines, component: f.component || null,
     screens: f.screens.slice().sort(), sure: f.sure, harm: f.harm, final: !!f.final, score: rank(f), note: f.note || f.also || (f.at.size > 1 ? `the same in this function at line${f.at.size > 2 ? 's' : ''} ${[...f.at].filter((n) => n !== f.line).sort((a, b) => a - b).join(', ')}` : null), asks: f.asks ? at(f.asks) : null, by: f.by || null,
     why: `${HARM[f.harm][0].toUpperCase()}${HARM[f.harm].slice(1)} (harm ${f.harm} of 5)${f.final ? `, times ${FINAL_TIMES} because ${f.kind === 'over' ? 'what was there is lost' : `“${f.act}” cannot be taken back`}` : ''}, ${f.screens.length === 1 ? 'on 1 screen' : f.screens.length ? `on ${f.screens.length} screens` : 'on no screen the scan could name, counted as 1'}.`,
   })).sort(worse);
-  const unsure = [...s.unsure].map(([why, where]) => ({ why, count: where.size, where: [...where].sort() }));
-  if (s.asks.all > s.asks.led) unsure.push({ why: 'a request no screen or handler led the scan to', count: s.asks.all - s.asks.led, where: s.asks.lost });
-  return { repo: path.basename(path.resolve(root)), read, trouble: trouble(read, s), findings: all.filter((f) => !apart(f)), aside: all.filter(apart), unsure };
+  // The doubts, those that may lose what a person did first: the places that change something, then the rest.
+  const unsure = [...s.unsure].map(([why, places]) => ({ why, count: places.size, changes: [...places.values()].filter((p) => p.writes).length, where: [...places.values()].sort((a, b) => b.writes - a.writes || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map((p) => p.at) })).sort((a, b) => b.changes - a.changes || b.count - a.count || (a.why < b.why ? -1 : 1));
+  const places = new Map(); for (const list of s.unsure.values()) for (const [id, p] of list) places.set(id, p.writes || places.get(id));
+  const findings = all.filter((f) => !apart(f)); const why = trouble(read, s);
+  return { repo: path.basename(path.resolve(root)), headline: headline(read, findings, places, why), read, trouble: why, findings, aside: all.filter(apart), unsure };
 }
+
+// The one place that says how the scan went, for the terminal, the page and the JSON. “No fault found” is said only
+// when nothing that could hold a request was left unread, untried or in doubt.
+function headline(read, findings, places, why) {
+  if (why) return { kind: 'trouble', text: `Not scanned. ${why}` };
+  const changes = [...places.values()].filter(Boolean).length; const shut = unopened(read); const gaps = [];
+  if (places.size) gaps.push(`could not judge ${many(places.size, 'place')}${changes ? ` (${changes} where something is changed or removed)` : ''}`);
+  if (shut) gaps.push(`did not read ${many(shut, 'file')}`);
+  if (read.stopped) gaps.push('ran out of time');
+  const left = gaps.length && `it ${gaps.join(', and ')}`;
+  if (findings.length) return { kind: 'faults', text: `${many(findings.length, 'fault')}, worst first.${left ? ` That is not everything: ${left}.` : ''}` };
+  if (left) return { kind: 'unsure', text: `In what it could judge, no fault was found. That is not everything: ${left}.` };
+  return { kind: 'clean', text: `No fault found by these eight rules, and every place that asks a server (${read.asks}) was tried. That is not a promise that there is none.` };
+}
+// Files that may hold a request, whatever a plain reading of them says.
+const unopened = (read) => read.unread.filter((u) => !u.apart && !/\.json$/.test(u.file)).length + read.unfollowed.length + screens(read).reduce((n, [, k]) => n + k, 0);
+const screens = (read) => Object.entries(read.other).filter(([k]) => k !== 'MDX');
 
 // Why an empty list would be a lie here, or null.
 function trouble(read, s) {
-  const foreign = Object.entries(read.other).sort((a, b) => b[1] - a[1])[0];
+  const foreign = screens(read).sort((a, b) => b[1] - a[1])[0];
   if (!read.files) return `No JavaScript or TypeScript was read${foreign ? `: this looks like ${foreign[0]} (${foreign[1]} files)` : ''}.`;
   if (foreign && foreign[1] > s.components) return `Most of its screens are ${foreign[0]} (${foreign[1]} files), which the scan does not read.`;
   if (!s.components && !s.seen.handlers) return 'No React or Preact component and no page script was found.';
-  if (read.unread.filter((u) => !/\.json$/.test(u.file)).length > read.files) return 'More files failed to parse than were read.';
+  if (read.unread.filter((u) => !u.apart && !/\.json$/.test(u.file)).length > read.files) return 'More files failed to parse than were read.';
   if (!read.asks && !s.seen.requests.size) return 'No request to a server was found, so there is no failure to follow.' + (s.asks.theirs ? ` ${many(s.asks.theirs, 'place')} that ask one are in folders named as a server names them, and no screen led there.` : '');
-  if (!s.seen.requests.size && !s.seen.queries) return `${read.asks} places ask a server, and the scan could not reach any of them from a screen.`;
+  if (!s.seen.requests.size && !s.seen.queries) return `${many(read.asks, 'place')} in it ${read.asks === 1 ? 'asks' : 'ask'} a server, and the scan could not reach any from a screen.`;
   return null;
 }
 
@@ -77,7 +96,7 @@ export function readLines(r) {
   const { read: x } = r; const out = [];
   out.push(`Read ${many(x.files, 'file')}: ${many(x.components, 'component')}, ${many(x.handlers, 'handler')}, ${many(x.screens, 'screen')}${x.libraries.length ? ` (${x.libraries.join(', ')})` : ''}.`);
   out.push(`Followed ${x.followed} of the ${many(x.asks, 'place')} that ask a server.${x.asks > 7 && x.followed * 2 < x.asks ? ' That is less than half: a short list here says little about this app.' : ''}`);
-  if (x.stopped) out.push(`Stopped after ${many(x.stopped.minutes, 'minute')}, the time it was given (--minutes)${x.stopped.took > x.stopped.minutes * 1.05 && x.stopped.minutes >= 1 ? `, and ${x.stopped.took} in all` : ''}. ${x.stopped.unreached ? `${many(x.stopped.unreached, 'file')} not opened. ` : ''}Of ${many(x.components, 'component')}, the most used first, it saw what ${x.stopped.shown} show and what happens when a person uses ${x.stopped.pressed}. The rest is not judged.`);
+  if (x.stopped) out.push(`Stopped after ${many(x.stopped.minutes, 'minute')}, the time it was given (--minutes)${x.stopped.took > x.stopped.minutes * 1.05 && x.stopped.minutes >= 1 ? `, and ${x.stopped.took} in all` : ''}. ${x.stopped.unreached ? `${many(x.stopped.unreached, 'file or folder', 'files or folders')} not opened. ` : ''}Of ${many(x.components, 'component')}, the most used first, it saw what ${x.stopped.shown} show and what happens when a person uses ${x.stopped.pressed}. The rest is not judged.${x.stopped.cut.length ? ` Given up on the way: ${x.stopped.cut.join(', ')}.` : ''}`);
   if (x.left.length) out.push(`Left out ${many(x.left.reduce((n, l) => n + l.count, 0), 'file')}: ${x.left.map((l) => `${l.count} ${l.why} (${some(l.where)})`).join('; ')}.`);
   if (x.unfollowed.length) out.push(`Not followed: ${many(x.unfollowed.length, 'link')} to a file or folder elsewhere (${some(x.unfollowed, 5)}).`);
   const other = Object.entries(x.other); if (other.length) out.push(`Not read: ${other.map(([k, n]) => `${n} ${k}`).join(', ')}.`);
@@ -88,9 +107,9 @@ export function readLines(r) {
 // Every line may hold words of the repository, so every line is made plain here, at the last moment.
 const print = (lines) => lines.map(plain).join('\n');
 function report(r, top) {
-  const out = [r.repo, '', ...readLines(r), ''];
-  if (r.trouble) return print([...out, `Not scanned. ${r.trouble}`]);
-  out.push(r.findings.length ? `${many(r.findings.length, 'fault')}, worst first.` : 'No fault found by these eight rules. That is not a promise that there is none.' + (r.unsure.length ? ' What it could not tell is below.' : ''), '');
+  const out = [r.repo, '', ...readLines(r), '', r.headline.text];
+  if (r.trouble) return print(out);
+  out.push('');
   r.findings.slice(0, top).forEach((f, i) => {
     out.push(`${i + 1}. ${f.says}`, `   ${f.file}:${f.line}${f.component ? `  <${f.component}>` : ''}`);
     for (const l of f.code.slice(0, 3)) out.push(`   ${String(l.n).padStart(5)} | ${l.s}`);
@@ -98,7 +117,7 @@ function report(r, top) {
   });
   if (r.findings.length > top) out.push(`${many(r.findings.length - top, 'more fault')}: use --top, --json or --html.`, '');
   if (r.aside.length) out.push(`Apart: ${many(r.aside.length, 'part')} of a screen quietly missing when a request fails. Often meant; listed in --json and --html.`);
-  for (const u of r.unsure) out.push(`Could not tell: ${u.why} (${u.count}): ${some(u.where)}.`);
+  for (const u of r.unsure) out.push(`Could not tell: ${u.why} (${u.count}${u.changes ? `, ${u.changes} of them to change or remove something` : ''}): ${some([...new Set(u.where)])}.`);
   return print(out);
 }
 
@@ -112,7 +131,7 @@ function main(argv) {
   const r = scan(o.repo, o.minutes);
   if (o.html) fs.writeFileSync(o.html, page(r));
   process.stdout.write(`${o.json ? JSON.stringify(r, null, 2).replace(/[\u007f-\uffff]/g, (c) => (plain(c) === c ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)) : report(r, o.top)}\n`);
-  if (r.trouble) process.exitCode = 1;
+  process.exitCode = { trouble: 1, unsure: 4 }[r.headline.kind] || 0;
 }
 
 if (isCommand(import.meta.url)) {

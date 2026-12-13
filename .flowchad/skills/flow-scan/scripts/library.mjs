@@ -2,10 +2,10 @@
 // browser, React and Preact, the request libraries, the stores. A call nobody
 // here knows is noted as unknown and never taken for an answer.
 import { spot, visit } from './source.mjs';
-import { ERROR, FALSE, KNOWN_ERROR, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, fail, isLit, lit, native, obj, ok, singled, sym } from './machine.mjs';
+import { BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, fail, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
 
 export const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
-const cut = (s) => (s.length > 160 ? `${s.slice(0, 80)}~${s.length}` : s);
+const cut = (s) => brief(s, 160);
 const isFn = (v) => v && (v.k === 'fn' || v.k === 'native');
 
 // Said to nobody on the screen.
@@ -306,7 +306,7 @@ const client = (kind, path) => ({ k: 'client', kind, path, t: true, hooks: [] })
 const hooked = (m, c, p) => (m.hooking ? p : c.hooks.reduce((was, [yes, no]) => { m.hooking = true; try { return m.then(was, yes, no); } finally { m.hooking = false; } }, p));
 const interceptors = (c) => obj({ request: obj({ use: native('use', () => UNDEF) }), response: obj({ use: native('use', ([yes = UNDEF, no = UNDEF], node) => { if (!c.hooks.some((h) => h[2] === node)) c.hooks.push([isFn(yes) ? yes : null, isFn(no) ? no : null, node]); return UNDEF; }), eject: native('eject', () => UNDEF) }) });
 const response = (good, full, node) => obj({
-  ok: bool(good), status: lit(good ? 200 : 500), statusText: lit(''), redirected: FALSE, headers: sym('headers', { t: true }), body: sym('body', { t: true }), type: lit('basic'), url: sym('url', { t: true }),
+  ok: bool(good), status: good ? lit(200) : BROKEN, statusText: lit(''), redirected: FALSE, headers: sym(good ? 'headers' : 'the error headers', { t: true }), body: sym('body', { t: true }), type: lit('basic'), url: sym('url', { t: true }),
   ...Object.fromEntries(['json', 'text', 'blob', 'arrayBuffer', 'formData'].map((n) => [n, native(n, () => ok(full))])), clone: native('clone', () => response(good, full, node)),
 }, { id: 'response' });
 const pathOf = (m, v) => { v = v && m.settle(v); return !v ? null : v.k === 'lit' ? (typeof v.v === 'string' ? v.v : null) : v.k === 'cond' ? pathOf(m, v.a) || pathOf(m, v.b) : v.parts ? v.parts.map((p) => { p = m.settle(p); return p.k === 'lit' ? p.v : p.k === 'cond' || p.parts ? pathOf(m, p) ?? '…' : '…'; }).join('') : null; };
@@ -315,18 +315,20 @@ function fetchCall(m, a, node) {
   const verb = how.k === 'lit' ? String(how.v || 'GET').toUpperCase() : how.k === 'cond' ? '?' : 'GET';
   const url = a[0]?.k === 'sym' && a[0].parts ? a[0].parts.map((p) => (p.k === 'lit' ? p.v : '…')).join('') : a[0]?.k === 'lit' ? a[0].v : null;
   const none = sym(`body@${spot(node)}`, { t: true });
-  return m.request({ node, what: 'fetch', url, path: pathOf(m, a[0]), data: o?.k === 'obj' ? opt(m, o, 'body') : null, verb, aside: o?.k === 'obj' && m.truth(opt(m, o, 'keepalive')) === true, write: verb !== 'GET' && verb !== 'HEAD' && verb !== '?', value: response(true, sym(m.answerId(node), { t: true, full: true }), node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: none.id }, node) });
+  return m.request({ node, what: 'fetch', bad: { ...ERROR, from: 'fetch' }, url, path: pathOf(m, a[0]), data: o?.k === 'obj' ? opt(m, o, 'body') : null, verb, aside: o?.k === 'obj' && m.truth(opt(m, o, 'keepalive')) === true, write: verb !== 'GET' && verb !== 'HEAD' && verb !== '?', value: response(true, sym(m.answerId(node), { t: true, full: true }), node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: none.id }, node) });
 }
+// isAxiosError(e), isCancel(e), isAbortError(e). What any other helper looks at is not known by its name.
+const isKind = (m, name, x) => { const is = /^is(?:AxiosError|Error|\w*(?:Abort|Cancel)\w*)$/.test(name) && x ? kindOf(m, x, name.slice(2)) : undefined; return is === undefined ? null : bool(is); };
 function clientCall(m, c, a, node) {
   const name = c.path.split('.').pop();
   if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, path: `${c.path}()`, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
   if (name === 'create' || name === 'extend') return client(c.kind, c.path);
-  if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return sym(`${c.path}()`);
+  if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
   const full = sym(m.answerId(node), { t: true, full: true });
   const o = a.find((x) => x?.k === 'obj' && x.props.has('method')); const verb = o ? m.settle(opt(m, o, 'method')) : UNDEF;
   const write = /^\$?(?:post|put|patch|delete|mutate)$/i.test(name) || (verb.k === 'lit' && !/^(?:get|undefined)$/i.test(String(verb.v)));
   const sent = { verb: (verb.k === 'lit' && verb.v ? String(verb.v) : name.replace('$', '')).toUpperCase(), path: c.kind === 'hono' ? c.path.replace(/\./g, '/') : pathOf(m, a[0]) || (o && pathOf(m, opt(m, o, 'url'))), data: arr(a) };
-  if (c.kind === 'axios') return hooked(m, c, m.request({ node, what: c.path, write, ...sent, value: obj({ data: full, status: lit(200), headers: sym('headers', { t: true }) }), none: obj({ data: { k: 'empty', id: full.id }, status: lit(200) }) }));
+  if (c.kind === 'axios') return hooked(m, c, m.request({ node, what: c.path, bad: { ...ERROR, from: 'axios' }, write, ...sent, value: obj({ data: full, status: lit(200), headers: sym('headers', { t: true }) }), none: obj({ data: { k: 'empty', id: full.id }, status: lit(200) }) }));
   if (c.kind === 'hono') return m.request({ node, what: c.path, write, ...sent, value: response(true, full, node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: full.id }, node) });
   return m.request({ node, what: c.path, write, ...sent });
 }
@@ -349,10 +351,10 @@ export function globalValue(m, name) {
     case 'confirm': case 'prompt': return native(name, (a, node) => sym(`${name}@${spot(node)}`, { t: true }));
     case 'structuredClone': return ident(name);
     case 'Boolean': return native(name, ([x = UNDEF]) => { const t = m.truth(x); return typeof t === 'boolean' ? bool(t) : m.not(m.not(x)); });
-    case 'String': return native(name, ([x = lit('')]) => (x.k === 'lit' ? lit(String(x.v)) : x));
-    case 'Number': return native(name, ([x = lit(0)]) => (x.k === 'lit' ? lit(Number(x.v)) : sym(`Number(${cut(m.ser(x))})`)));
+    case 'String': return native(name, ([x = lit('')]) => (x.k === 'lit' ? { ...x, v: String(x.v) } : x));
+    case 'Number': return native(name, ([x = lit(0)]) => (x.k === 'lit' ? { ...x, v: Number(x.v) } : sym(`Number(${cut(m.ser(x))})`)));
     case 'Promise': return native(name, (a, node, self, isNew) => (isNew ? promise(m, a[0], node) : UNDEF));
-    case 'Error': case 'TypeError': case 'DOMException': case 'RangeError': return native(name, (a, node) => sym(`error@${spot(node)}`, { t: true, err: true }));
+    case 'Error': case 'TypeError': case 'DOMException': case 'RangeError': return native(name, (a, node) => sym(`error@${spot(node)}`, { t: true, err: true, whole: true, from: name }));
     case 'Array': case 'Object': return sym(name, { t: true });
     case 'React': return { k: 'lib', spec: 'react' };
     case 'axios': return client('axios', 'axios');
@@ -437,20 +439,21 @@ function symMember(m, v, n, name, node) {
   if (v.id === 'document' && n === 'createElement') return native(n, ([x]) => sym(`<${x?.k === 'lit' ? x.v : '?'}>@${m.stack.slice(-3).map(spot).join('>')}`, { t: true }));
   if (n === 'addEventListener') return native(n, ([type, f], at) => { if (type?.k === 'lit' && LISTEN.test(type.v) && isFn(f)) m.listen({ fn: f, attr: `on${type.v}`, el: v, node: at, host: true }); return UNDEF; });
   if (v.id === 'navigator.clipboard' && /^write/.test(n)) return native(n, (a, at) => m.request({ node: at, what: 'clipboard', write: true }));
+  if (v.id === 'navigator' && n === 'sendBeacon') return native(n, (a, at) => { m.request({ node: at, what: n, path: pathOf(m, a[0]), write: true, aside: true }); return TRUE; });
   if (v.id === 'navigator.mediaDevices' && n === 'getUserMedia') return native(n, (a, at) => m.request({ node: at, what: 'microphone or camera' }));
   if (v.id === 'Array') { if (n === 'isArray') return native(n, ([x = UNDEF]) => (x.k === 'arr' || x.k === 'empty' || x.full ? TRUE : x.k === 'sym' ? sym(`isArray(${x.id})`, { bool: true }) : FALSE)); if (n === 'from') return native(n, ([x = UNDEF, f], at) => { if (isFn(f)) return arr([m.callValue(f, [sym(`one of ${m.ser(x)}`), sym('index')], at, null)], true); return x.k === 'arr' || x.k === 'empty' ? x : sym(`Array.from(${cut(m.ser(x))})`, { t: true }); }); }
   if (v.id === 'Object') return objectStatic(m, n);
   if (v.id === 'Promise') return null;
   if (v.id === 'JSON' && n === 'stringify') return native(n, ([x = UNDEF]) => sym(`JSON.stringify(${cut(m.ser(x))})`, { of: x }));
   if (v.full && n === 'length') return sym(`${v.id}.length`, { t: true, pos: true });
-  if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && !/location|history|router|navigat/i.test(v.id)) return native(n, (a) => (/^(?:starts|ends)With$/.test(n) && a[0]?.k === 'lit' && singled(v, a[0].v) ? FALSE : sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {})));
+  if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && !/location|history|router|navigat/i.test(v.id)) return native(n, (a) => sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {}));
   if (LIST.test(n) && !/^(?:push|entries|keys|values|with|fill|find|at|join|replace)$/.test(n) && !/outer|form|table|navigat/i.test(v.id)) return list(m, v, n, node);
   return null;
 }
 function objectStatic(m, n) {
   return native(n, ([x = UNDEF, y], node) => {
     x = m.settle(x);
-    if (n === 'assign') { if (x.k === 'obj' && y) m.spread(x, m.settle(y)); else if (isFn(x) && y) { const more = obj(); m.spread(more, m.settle(y)); return { ...x, props: more.props }; } return x; }
+    if (n === 'assign') { if (x.k === 'obj' && y) m.spread(x, m.settle(y)); else if (x.whole && y) { const more = obj(); m.spread(more, m.settle(y)); for (const [k, s] of more.props) m.put(x, k, s.v, node); } else if (isFn(x) && y) { const more = obj(); m.spread(more, m.settle(y)); return { ...x, props: more.props }; } return x; }
     if (n === 'freeze' || n === 'seal') return x;
     if (/^(?:keys|values|entries)$/.test(n)) {
       if (x.k === 'empty') return arr([]);
@@ -470,7 +473,7 @@ function list(m, v, n, node) {
     switch (n) {
       case 'map': return isFn(f) ? arr(items.map(call), open) : arr(items, true);
       case 'flatMap': return isFn(f) ? arr(items.map(call).flatMap((x) => (x.k === 'arr' ? x.items : x.k === 'empty' ? [] : [{ k: 'spread', v: x }])), open || items.length > 0) : arr(items, true);
-      case 'forEach': if (isFn(f)) items.forEach((x, i) => call(x, i)); return UNDEF;
+      case 'forEach': if (isFn(f)) { const all = () => { items.forEach((x, i) => call(x, i)); return UNDEF; }; if (v.k === 'sym' && HINGE.test(v.id)) m.choose({ key: `any ${v.id}` }, all, () => UNDEF); else all(); } return UNDEF;
       case 'filter': {
         if (!open && !items.length) return arr([]);
         if (v.k === 'sym') { if (isFn(f)) call(items[0], 0); return same(); }
@@ -490,9 +493,9 @@ function list(m, v, n, node) {
         if (!open && isFn(f)) { const all = items.map((x, i) => m.truth(call(x, i))); if (n === 'some' && all.includes(true)) return TRUE; if (n === 'every' && all.includes(false)) return FALSE; if (all.every((t) => typeof t === 'boolean')) return bool(n === 'every'); }
         return sym(`${cut(m.ser(v))}.${n}(${cut(m.ser(f))})`, { bool: true });
       }
-      case 'includes': if (a[0] && items.length && !open && items.every((x) => x.k === 'lit' && singled(a[0], x.v))) return FALSE; if (v.k === 'sym' && a[0]?.k === 'lit' && singled(v, a[0].v)) return FALSE; if (!open && a[0]?.k === 'lit' && items.every((x) => x.k === 'lit')) return bool(items.some((x) => x.v === a[0].v)); return !open && !items.length ? FALSE : sym(`${cut(m.ser(v))}.includes(${cut(m.ser(f))})`, { bool: true });
+      case 'includes': if (!open && a[0]?.k === 'lit' && items.every((x) => x.k === 'lit')) return bool(items.some((x) => x.v === a[0].v)); return !open && !items.length ? FALSE : sym(`${cut(m.ser(v))}.includes(${cut(m.ser(f))})`, { bool: true });
       case 'reduce': case 'reduceRight': if (!open && !items.length) return a[1] ?? UNDEF; return sym(`${cut(m.ser(v))}.reduce(${cut(m.ser(f))})`);
-      case 'indexOf': case 'findIndex': return !open && !items.length ? lit(-1) : sym(`${cut(m.ser(v))}.${n}(${cut(m.ser(f))})`);
+      case 'indexOf': case 'findIndex': if (n === 'indexOf' && !open && f?.k === 'lit' && items.every((x) => x.k === 'lit')) return lit(items.findIndex((x) => x.v === f.v)); return !open && !items.length ? lit(-1) : sym(`${cut(m.ser(v))}.${n}(${cut(m.ser(f))})`);
       case 'join': return !open && items.every((x) => x.k === 'lit') ? lit(items.map((x) => x.v).join(a[0]?.v ?? ',')) : sym(`${cut(m.ser(v))}.join()`);
       case 'at': return v.k === 'sym' || open ? sym(`${cut(m.ser(v))}.at(${m.ser(f)})`) : items.at(f?.v ?? 0) ?? UNDEF;
       case 'pop': case 'shift': return v.k === 'sym' ? sym(`${v.id}.${n}()`) : items[0] ?? UNDEF;
@@ -523,7 +526,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (/Promise\.(?:all|allSettled|race|any)$/.test(id)) return together(m, name, args[0]);
   if (id === 'Promise.resolve') return ok(args[0] ?? UNDEF);
   if (id === 'Promise.reject') return { ...fail(args[0] ?? UNDEF), f: m.failed.v };
-  if (/^use(?:Suspense)?(?:Infinite)?Query$/.test(name) || (/^use[A-Z]\w*Query$/.test(name) && /^[^:]*\.use|createApi/.test(id))) return name.includes('Suspense') ? sym(`suspended@${spot(node)}`, { t: true }) : query(m, options(args), node);
+  if (/^use(?:Suspense)?(?:Infinite)?Query$/.test(name) || (/^use[A-Z]\w*Query$/.test(name) && /^[^:]*\.use|createApi/.test(id))) { if (!name.includes('Suspense')) return query(m, options(args), node); const o = options(args); m.touched?.push({ key: spot(node), node, options: obj({ queryFn: opt(m, o, 'queryFn'), suspense: TRUE }), frames: m.frames.slice(), stack: m.stack.slice() }); return sym(`suspended@${spot(node)}`, { t: true }); }
   if (name === 'useMutation') return mutation(m, options(args), node);
   if (/^use[A-Z]\w*Mutation$/.test(name) && /\.use|createApi/.test(id)) { const r = mutation(m, obj(), node); const run = r.props.get('mutateAsync').v; return arr([native('trigger', (a, at) => { const p = run.call(a, at); return p.s === 'fail' ? { ...ok(obj({ error: ERROR }), true), unwrap: p } : p; }), r]); }
   if (/^(?:fetchQuery|ensureQueryData|fetchInfiniteQuery)$/.test(name) && args[0]?.k === 'obj') { const q = opt(m, args[0], 'queryFn'); if (!isFn(q)) return m.request({ node, what: name }); const was = m.warm; m.warm = true; try { return m.later(false, () => m.callValue(q, [sym('query', { t: true })], node, null)); } finally { m.warm = was; } }
@@ -531,7 +534,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (/^use[A-Z]/.test(name)) return isFn(args[0]) && /callback|event|handler|debounce|throttle|memo/i.test(name) ? args[0] : sym(`${id}@${spot(node)}`, /Client|Router|Form|Table|Virtual/.test(name) ? { t: true } : {});
   if (isFn(args[0]) && /^(?:observer|memo|connect|track|debounce|throttle|once|memoize|with[A-Z]\w*|wrap\w*|styled)$/.test(name)) return args[0];
   if (/\b(?:observer|connect|with[A-Z]\w*)\(/.test(id) && isFn(args[0])) return args[0];
-  if (/^is[A-Z]/.test(name) && KNOWN_ERROR.test(name) && args[0]?.k === 'sym' && args[0].id === ERROR.id) return FALSE;
+  const is = isKind(m, name, args[0]); if (is) return is;
   const path = args.slice(0, 2).find((x) => x && ((x.k === 'lit' && typeof x.v === 'string') || x.parts));
   const start = path && (path.k === 'lit' ? path.v : path.parts[0].k === 'lit' ? path.parts[0].v : '');
   if (start && /^(?:\/api\/|https?:\/\/)/.test(start) && !m.initial && !/^(?:startsWith|endsWith|includes|open\w*|\w*URL|\w*[lL]ink|match|navigate|push|replace|split|test|cn|replaceAll)$/.test(name)) return m.request({ node, what: id, url: start, path: pathOf(m, path), data: arr(args), write: !READS.test(name) && args.some((x) => x?.k === 'lit' && /^(?:POST|PUT|PATCH|DELETE)$/.test(x.v)) || /^(?:post|put|patch|delete)/i.test(name) });

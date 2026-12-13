@@ -18,7 +18,7 @@ const test = (name, fn) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   const put = (file, text) => { const f = path.join(dir, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof text === 'string' ? text : JSON.stringify(text)); };
   const run = (...args) => spawnSync('node', [SCRIPT, '.', ...args], { cwd: dir, encoding: 'utf8' });
-  const scan = () => { const r = run('--json'); assert.equal(r.status, 0, r.stderr || r.stdout); return JSON.parse(r.stdout); };
+  const scan = () => { const r = run('--json'); const j = JSON.parse(r.stdout || '{}'); assert.equal(r.status, j.headline?.kind === 'unsure' ? 4 : 0, r.stderr || r.stdout); return j; };
   // A React app around one or more files; gives back the faults found.
   const app = (files, deps = { react: '19', '@tanstack/react-query': '5' }) => {
     put('package.json', { dependencies: deps });
@@ -33,6 +33,10 @@ const test = (name, fn) => {
 const kinds = (list) => list.map((f) => f.kind);
 const only = (list, kind) => { assert.deepEqual(kinds(list), [kind], JSON.stringify(list.map((f) => f.says))); return list[0]; };
 const none = (list) => assert.deepEqual(list.map((f) => f.says), []);
+
+const DROP = (url) => `<button onClick={() => { fetch('${url}', { method: 'DELETE' }); }}>Drop it</button>`;
+const TELLS = "export const Tells = () => <button onClick={() => { fetch('/api/x').then((r) => { if (!r.ok) alert('no'); }, () => alert('no')); }}>x</button>;"; // nothing wrong with it
+const HINGED = /only on a condition/;
 
 const HOOKS = "import { useState, useEffect } from 'react';\n";
 const QUERY = "import { useQuery, useMutation } from '@tanstack/react-query';\nconst send = async (url, o) => { const r = await fetch(url, o); if (!r.ok) throw new Error('refused'); return r; };\n";
@@ -417,13 +421,27 @@ test('a scan that runs out of time says how far it got', ({ app, run }) => {
   assert.equal(JSON.parse(run('--json').stdout).read.stopped, null); assert.equal(run('--minutes', '0').status, 2);
 });
 
-// ---------- nothing is left out without a word ----------
+test('whatever an app is made of, the time it was given holds, and what was given up is named', ({ dir, put }) => {
+  put('package.json', { dependencies: { react: '19' } }); const go = (minutes) => { const t = Date.now(); const r = spawnSync('node', [SCRIPT, '.', '--minutes', String(minutes)], { cwd: dir, encoding: 'utf8', timeout: 60_000 }); assert.ok(Date.now() - t < 30_000, 'it took more than 30 seconds'); return r.stdout; };
+  put('src/App.tsx', `${HOOKS}export function A() {\n${Array.from({ length: 4000 }, (_, i) => `const [a${i}, s${i}] = useState(false);`).join('\n')}\nreturn <button onClick={() => { fetch('/a', { method: 'DELETE' }); }}>Delete</button>; }`);
+  assert.match(go(0.1), /Given up on the way: .*which values nothing sets/); fs.rmSync(path.join(dir, 'src'), { recursive: true });
+  put('src/App.tsx', TELLS); put('src/a.ts', Array.from({ length: 5000 }, (_, i) => `import { a${i} } from 'm${i}'; a${i}();`).join('\n')); put('tsconfig.json', { compilerOptions: { paths: Object.fromEntries(Array.from({ length: 30_000 }, (_, i) => [`x${i}/*`, ['./y/*']])) } }); go(0.1);
+  for (let i = 0; i < 400; i++) put(`src/n${i}.ts`, `export const a = [${'{ b: 1, c: [2, 3] },\n'.repeat(4000)}];`); assert.match(go(0.02), /[1-9]\d* files? or folders? not opened\. |[1-9]\d* files or folders not opened\. /);
+  fs.rmSync(path.join(dir, 'src'), { recursive: true }); put('src/App.tsx', TELLS); put('a.html', `<script>[${'{b:[]},\n'.repeat(1200)}]</script>\n`.repeat(150)); const read = go(0.01).match(/a\.html \(only its first (\d+) scripts were read\)/); assert.ok(read && Number(read[1]) < 150);
+});
 
-const DROP = (url) => `<button onClick={() => { fetch('${url}', { method: 'DELETE' }); }}>Drop it</button>`;
-const TELLS = "export const Tells = () => <button onClick={() => { fetch('/api/x').then((r) => { if (!r.ok) alert('no'); }, () => alert('no')); }}>x</button>;"; // nothing wrong with it
+test('code nested deeper than the scan goes is named and not opened, and the rest is scanned', ({ app, run, put }) => {
+  app(TELLS, { react: '19' }); put('src/a.ts', `export const a = () => { fetch('/a', { method: 'DELETE' }); };\nexport const b = c${'\n.d()'.repeat(2500)};`);
+  put('kit/package.json', `{"name":"kit","exports":${'{"a":'.repeat(20_000)}1${'}'.repeat(20_000)}}`); put('src/b.ts', "import { z } from 'kit';\nz();");
+  const r = run(); assert.equal(r.status, 4, r.stderr); assert.match(r.stdout, /src\/a\.ts \(does not parse: nested more than 1000 deep\)/); assert.match(r.stdout, /could not parse \(1\): src\/a\.ts:1/); assert.match(r.stdout, /Read 2 files/);
+});
+
+// ---------- nothing is left out without a word ----------
 
 test('a request is set aside only by a whole word of its name, never when it changes a thing, and it is counted', ({ app, scan }) => {
   const page = (url, o, name = 'go') => `export const App = ({ id }) => { const ${name} = async () => { await fetch('${url}', ${o}); }; return <button onClick={() => ${name}()}>Apply</button>; };`;
+  for (const name of ['addTrack', 'trackTime', 'pingUser', 'removeTrack']) only(app(page('/api/x', "{ method: 'POST' }", name)).filter((f) => f.kind !== 'twice'), 'quiet');
+  only(app(page('/api/x', "{ method: 'POST', keepalive: far }")), 'quiet');
   for (const url of ['/api/shipping', '/api/mapping/4', '/api/metrics/google', '/api/warmth', '/api/tracks']) only(app(page(url, "{ method: 'POST' }")), 'quiet');
   only(app(page('/api/x', "{ method: 'PUT' }", 'toggleMapping')), 'quiet');
   only(app(page('/api/analytics/4', "{ method: 'DELETE' }")), 'quiet'); only(app(page('/api/ping', "{ method: 'PUT' }")), 'quiet');
@@ -437,22 +455,51 @@ test('a list on a page about analytics is judged like any other', ({ app }) => {
   return rows.length ? rows.map((p) => <p key={p.id}>{p.name}</p>) : <p>No visits yet</p>; }`).filter((f) => f.rule !== 5), 'none');
 });
 
-test('telling a person of one kind of failure is not telling them of failures: an axios client', ({ app }) => {
+test('telling a person of one kind of failure is not telling them of failures: an axios client', ({ app, scan }) => {
   const api = (bad) => `import axios from 'axios';\nimport { toast } from 'sonner';\nexport const api = axios.create({});\napi.interceptors.response.use((r) => r, (error) => { ${bad} return Promise.reject(error); });\n`;
   const page = "import { api } from './api';\nexport const Remove = ({ id }) => <button onClick={() => { api.delete('/x/' + id); }}>Remove</button>;";
   const go = "window.location.href = '/login';";
   for (const bad of [`if (error.response?.status === 401) { ${go} }`, `if (error.response && [401, 403].includes(error.response.status)) toast.error('Sign in again');`, `const { status } = error.response ?? {}; if (status === 401) ${go}`,
-    `switch (error.response?.status) { case 401: ${go} break; case 403: toast.error('Not allowed'); break; }`, "if (error.response?.data?.code === 'SESSION_EXPIRED') toast.error('Sign in again');", "if (error.message.includes('401')) toast.error('Sign in again');", "if (error.message.startsWith('Forbidden')) toast.error('Not allowed');",
-    "if (error.response?.status >= 400 && error.response?.status < 500) toast.error('Not accepted');", "if (error instanceof UnauthorizedError) toast.error('Sign in again');", "if (isUnauthorizedError(error)) toast.error('Sign in again');"]) only(app({ 'src/api.ts': api(bad), 'src/App.tsx': page }), 'quiet');
+    `switch (error.response?.status) { case 401: ${go} break; case 403: toast.error('Not allowed'); break; }`,
+    "if (error.response?.status >= 400 && error.response?.status < 500) toast.error('Not accepted');", "if (error instanceof UnauthorizedError) toast.error('Sign in again');", `if ([401].indexOf(error.response?.status) !== -1) ${go}`, `if (Number(error.response?.status) === 401) ${go}`,
+    "const said = { 401: 'Sign in again' }[error.response?.status]; if (said) toast.error(said);", "const isAuth = (e) => e.response?.status === 401; if (isAuth(error)) toast.error('Sign in again');"]) only(app({ 'src/api.ts': api(bad), 'src/App.tsx': page }), 'quiet');
   for (const bad of ["if (error.response?.status !== 401) toast.error('That did not work');", `if (error.response?.status === 401) { ${go} } else { toast.error('That did not work'); }`, "if (error.response?.status >= 500) toast.error('That did not work');", "if ([500, 502].includes(error.response?.status)) toast.error('That did not work');",
-    "if (error.code === 'ERR_NETWORK') toast.error('You are offline');", "if (error instanceof Error) toast.error(error.message);"]) none(app({ 'src/api.ts': api(bad), 'src/App.tsx': page }));
+    "if (error instanceof Error) toast.error(error.message);", "if (error.message) toast.error(error.message);", "if (axios.isCancel(error) || error.name === 'AbortError') return; toast.error('That did not work');", "if (axios.isAxiosError(error)) toast.error('That did not work');",
+    "if (!error.response) toast.error('You are offline'); else toast.error('That did not work');", "if (isAuthError(error)) { location.href = '/login'; return Promise.reject(error); } toast.error('That did not work');", "switch (error.code) { case 'A': toast.error('a'); break; case 'B': toast.error('b'); break; default: toast.error('c'); }"]) { none(app({ 'src/api.ts': api(bad), 'src/App.tsx': page })); assert.equal(scan().headline.kind, 'clean', bad); }
+  // What the scan cannot work out is neither: a doubt, at the place that asks.
+  for (const bad of ["if (error.code === 'ERR_NETWORK') toast.error('You are offline');", `if (/401/.test(error.message)) ${go}`, `if (new Set([401]).has(error.response?.status)) ${go}`, `if (isAuthError(error)) ${go}`, "if (error.response?.data?.code === 'SESSION_EXPIRED') toast.error('Sign in again');", "if (error.message.includes('500')) toast.error('Sign in again');",
+    "if (error.message.startsWith('Forbidden')) toast.error('Not allowed');", "for (const one of error.response.data.errors) toast.error(one);", "error.response.data.errors.forEach((one) => toast.error(one));", "if (isAuthError(error)) toast.error('a'); else if (isOther(error)) toast.error('b');"]) {
+    none(app({ 'src/api.ts': api(bad), 'src/App.tsx': page })); const r = scan(); assert.equal(r.headline.kind, 'unsure', bad); assert.deepEqual(r.unsure.map((u) => [u.why.slice(0, 48), u.changes, u.where]), [['a failure the screen tells of only on a conditio', 1, ['src/App.tsx:2']]], bad);
+  }
 });
 
-test('telling a person of one kind of failure is not telling them of failures: a query cache', ({ app }) => {
+test('a condition on the failure that nobody can settle is a doubt wherever it stands: in what is kept, in what is drawn, around what is put back', ({ app, scan }) => {
+  const why = () => scan().unsure.map((u) => u.why).join(); const page = (bad, more = '') => SAVE(`async function save(e) { e.preventDefault(); ${more} try { const r = ${PUT}; if (!r.ok) throw new Error('no'); setSaved(true); } catch (x) { ${bad} } }`);
+  none(app(page("setError(odd(x) ? 'Sign in again' : '');"))); assert.match(why(), /only on a condition/);
+  none(app(page("setError(odd(x) ? 'Sign in again' : 'Could not save');"))); assert.equal(scan().headline.kind, 'clean');
+  none(app(page("if (x instanceof Refused) setError('Refused'); else setError('Could not save');"))); assert.equal(scan().headline.kind, 'clean');
+  const drawn = (bad) => `${QUERY}export function Remove({ id }) { const remove = useMutation({ mutationFn: () => send('/api/x/' + id, { method: 'DELETE' }) }); return <div><button disabled={remove.isPending} onClick={() => remove.mutate()}>Remove</button>${bad}</div>; }`;
+  none(app(drawn('{odd(remove.error) && <p>Sign in again</p>}'))); assert.match(why(), /only on a condition/);
+  none(app(drawn('{remove.error && (odd(remove.error) ? <p>Sign in again</p> : <p>Could not remove it</p>)}'))); assert.doesNotMatch(why(), HINGED);
+  const list = (bad) => LIST(`${bad} return data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>;`);
+  none(app(list('if (odd(error)) return <p>Sign in again</p>;'))); assert.deepEqual(scan().unsure.filter((u) => HINGED.test(u.why)).map((u) => u.where), [['src/App.tsx:4']]);
+  const busy = `${HOOKS}export function Go() { const [busy, setBusy] = useState(false); const [bad, setBad] = useState(''); return <div><button disabled={busy} onClick={async () => { setBusy(true); try { const r = await fetch('/api/x', { method: 'PUT' }); if (!r.ok) throw new Error('no'); setBusy(false); } catch (e) { if (odd(e)) setBusy(false); } }}>Apply</button>{bad && <p>{bad}</p>}</div>; }`;
+  app(busy); assert.match(why(), /only on a condition/);
+});
+
+test('an error of the app\'s own making is known for what it is', ({ app, scan }) => {
+  const kind = "class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }\nclass Late extends Error {}\n";
+  const page = (bad) => kind + SAVE(`async function save(e) { e.preventDefault(); try { const r = ${PUT}; if (!r.ok) throw new ApiError(r.status, 'no'); setSaved(true); } catch (x) { ${bad} } }`);
+  for (const bad of ["if (x instanceof ApiError && x.status === 409) setError('Taken');", "if (x instanceof Late) setError('Too late');", "if (x.code === 'TAKEN') setError('Taken');"]) only(app(page(bad)).filter((f) => !/Only a lost/.test(f.says)), 'quiet');
+  for (const bad of ["if (x instanceof ApiError) setError(x.message); else setError('You are offline');", "if (x instanceof Late) return; setError('Could not save');", "if (x instanceof Error) setError(x.message);"]) { none(app(page(bad))); assert.equal(scan().headline.kind, 'clean', bad); }
+});
+
+test('telling a person of one kind of failure is not telling them of failures: a query cache', ({ app, scan }) => {
   const page = LIST("return data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>;");
   const client = (body) => `import { QueryClient, QueryCache } from '@tanstack/react-query';\nimport { toast } from 'sonner';\nexport const client = new QueryClient({ queryCache: new QueryCache({ onError: (error) => { ${body} } }) });\n`;
   only(app({ 'src/page.tsx': page, 'src/client.ts': client("if (error.status === 401) window.location.href = '/login';") }), 'none');
-  none(app({ 'src/page.tsx': page, 'src/client.ts': client("if (error.status === 401) window.location.href = '/login'; else toast.error('That did not work');") }));
+  none(app({ 'src/page.tsx': page, 'src/client.ts': client("if (error.status === 401) window.location.href = '/login'; else toast.error('That did not work');") })); assert.doesNotMatch(JSON.stringify(scan().unsure), HINGED);
+  none(app({ 'src/page.tsx': page, 'src/client.ts': client("if (isAuthError(error)) window.location.href = '/login';") })); assert.deepEqual(scan().unsure.filter((u) => HINGED.test(u.why)).map((u) => u.where), [['src/page.tsx:4']]);
 });
 
 test('a folder is left out by its name only where that name means it, and then it is named', ({ app, dir, put, run, scan }) => {
@@ -466,6 +513,15 @@ test('a folder is left out by its name only where that name means it, and then i
   const left = Object.fromEntries(scan().read.left.map((l) => [l.why, [l.count, l.where]]));
   assert.deepEqual(left, { "other people's code": [2, ['public/vendors/', 'vendor/']], 'built or minified': [4, ['build/', 'dist/', 'public/j.min.js']], 'tests, stories and mocks': [2, ['src/__tests__/', 'src/g.test.tsx']], 'type declarations': [1, ['src/h.d.ts']], configuration: [1, ['vite.config.ts']], generated: [1, ['src/i.gen.ts']], 'in folders whose name starts with a dot': [1, ['.storybook/']] });
   const said = run().stdout; assert.match(said, /Left out 12 files: /); assert.match(said, /4 built or minified \(build\/, dist\/, public\/j\.min\.js\)/); assert.match(said, /2 other people's code \(public\/vendors\/, vendor\/\)/);
+});
+
+test('a folder that cannot be opened is named, one among the tests too; a project inside the project has its own built files', ({ app, dir, put, run, scan }) => {
+  app(TELLS, { react: '19' }); put('web/package.json', {}); put('web/build/a.js', 'x'); put('web/dist/index.html', 'x'); put('web/src/dist/b.js', 'export const b = 1;');
+  assert.deepEqual(scan().read.left, [{ why: 'built or minified', count: 2, where: ['web/build/', 'web/dist/'] }]); assert.equal(scan().read.files, 2); assert.equal(scan().headline.kind, 'clean');
+  if (process.getuid?.() === 0) return;
+  put('tests/a.js', 'x'); put('tests/shut/b.js', 'x'); fs.chmodSync(path.join(dir, 'tests/shut'), 0); const one = run(); assert.equal(one.status, 0); assert.match(one.stdout, /Could not read: tests\/shut \(could not be opened\)/);
+  put('src/shut/b.js', 'x'); fs.chmodSync(path.join(dir, 'src/shut'), 0); const two = run(); assert.equal(two.status, 4); assert.match(two.stdout, /src\/shut \(could not be opened\)/); assert.match(two.stdout, /did not read 1 file\./);
+  for (const x of ['tests/shut', 'src/shut']) fs.chmodSync(path.join(dir, x), 0o755);
 });
 
 test('a file too large, one with very long lines and a link elsewhere are each named for what they are', ({ dir, put, run, app }) => {
@@ -485,7 +541,7 @@ test('a request in a folder named as a server names it is counted when no screen
   const r = run(); assert.equal(r.status, 1); assert.match(r.stdout, /No request to a server was found.* 2 places that ask one are in folders named as a server/);
 });
 
-test('a small part missing beside “Delete my account” is ranked; beside nothing final it is listed apart', ({ app, scan }) => {
+test('a small part missing beside “Delete my account” is ranked; beside nothing final it is listed apart', ({ app, scan, dir }) => {
   const page = (label) => `${QUERY}export function Danger() {
   const { data } = useQuery({ queryKey: ['plan'], queryFn: () => send('/api/plan').then((r) => r.json()) }); const go = useMutation({ mutationFn: () => send('/api/me', { method: 'DELETE' }) });
   return <div><h2>Account</h2>{data && <p>You also lose your {data.plan} plan</p>}<button disabled={go.isPending} onClick={() => go.mutate()}>${label}</button>{go.isError && <p>Could not do it</p>}</div>;
@@ -493,12 +549,24 @@ test('a small part missing beside “Delete my account” is ranked; beside noth
   const f = only(app(page('Delete my account')), 'beside'); assert.equal(f.score, 9); assert.equal(f.harm, 3); assert.equal(scan().aside.length, 0);
   assert.match(f.says, /“Delete my account” can still be pressed without it/);
   none(app(page('Leave'))); assert.equal(scan().aside.length, 1);
+  fs.rmSync(path.join(dir, 'src/query-client.ts')); none(app(`${page('Delete my account')} // QueryClient comes from a package`)); assert.match(JSON.stringify(scan().unsure), /query client was not found/);
 });
 
-test('what one function asks beyond the number the scan tries is counted', ({ app, scan }) => {
-  const asks = (n) => Array.from({ length: n }, (_, i) => `fetch('/api/${i}').then((r) => { if (!r.ok) alert('no'); }, () => alert('no'));`).join('\n'); const over = () => scan().unsure.filter((u) => /one request too many/.test(u.why)).map((u) => u.where);
-  none(app(`export const App = () => <button onClick={() => {\n${asks(15)}\n}}>All</button>;`, { react: '19' })); assert.deepEqual(over(), [['src/App.tsx:16']]);
-  none(app(`${HOOKS}export function App() { useEffect(() => {\n${asks(9)}\n}, []); return <p>Hi</p>; }`, { react: '19' })); assert.deepEqual(over(), [['src/App.tsx:11']]);
+test('every request of one function is tried, however many come before it', ({ app }) => {
+  const asks = (n) => Array.from({ length: n }, (_, i) => `fetch('/api/${i}').then((r) => { if (!r.ok) alert('no'); }, () => alert('no'));`).join('\n');
+  assert.equal(only(app(`export const App = () => <button onClick={() => {\n${asks(20)}\nfetch('/api/x', { method: 'DELETE' });\n}}>Delete all</button>;`, { react: '19' }), 'quiet').line, 22);
+  assert.equal(only(app(`${HOOKS}export function App() { const [rows, setRows] = useState([]); useEffect(() => {\n${asks(12)}\nfetch('/api/rows').then((r) => r.json()).then(setRows).catch(() => {});\n}, []); return rows.length ? rows.map((r) => <p key={r}>{r}</p>) : <p>No rows yet</p>; }`, { react: '19' }).filter((f) => f.rule !== 5), 'none').line, 15);
+});
+
+test('three silent deletes through one helper are three places, each where it is pressed', ({ app, scan }) => {
+  const api = "export async function api(url, o) {\n  const r = await fetch(url, o); if (!r.ok) throw new Error('no'); return r.json();\n}\n"; const one = (x) => `<button onClick={() => { act(async () => { await api('/api/${x}', { method: 'DELETE' }); }); }}>Delete ${x}</button>`;
+  none(app({ 'src/api.ts': api, 'src/App.tsx': `import { api } from './api';\nexport const App = ({ act }) => <div>\n${one('me')}\n${one('plan')}\n${one('key')}</div>;` }, { react: '19' }));
+  const r = scan(); assert.deepEqual(r.unsure.map((u) => [u.count, u.changes, u.where]), [[3, 3, ['src/App.tsx:3', 'src/App.tsx:4', 'src/App.tsx:5']]]); assert.match(r.headline.text, /could not judge 3 places \(3 where something is changed or removed\)/);
+});
+
+test('a request that only runs later, or only beside another, is met but not reached again, and is named', ({ app, scan }) => {
+  none(app(`${HOOKS}export function App() { const [token, setToken] = useState(null); useEffect(() => { if (token) fetch('/api/in', { method: 'POST', body: token }); }, [token]); return <button onClick={() => setToken(String(Math.random()))}>Go</button>; }`, { react: '19' }));
+  const lost = () => scan().unsure.filter((u) => /could not reach again/.test(u.why)).map((u) => u.where); assert.deepEqual(lost(), [['src/App.tsx:2']]);
 });
 
 test('an answer from an effect that is read before it can be there is a doubt', ({ app, scan }) => {
@@ -559,9 +627,43 @@ test('tsconfig: comments, trailing commas, and neither inside a string', () => {
 
 // ---------- what a person is told of how much was read ----------
 
+test('“No fault found” is said only when nothing was left unread, untried or in doubt: in the report, the page and the JSON', ({ app, put, run, dir }) => {
+  const how = () => { const said = run('--html', 'out.html'); const j = JSON.parse(run('--json').stdout); const html = fs.readFileSync(path.join(dir, 'out.html'), 'utf8'); assert.ok(said.stdout.includes(j.headline.text)); assert.ok(html.includes(`<h2>${j.headline.text}</h2>`)); assert.equal(/No fault found/.test(said.stdout + html), j.headline.kind === 'clean'); return [said.status, j.headline.kind, j.headline.text]; };
+  const clean = () => { app(TELLS, { react: '19' }); assert.deepEqual(how().slice(0, 2), [0, 'clean']); }; const open = (re) => { const h = how(); assert.deepEqual(h.slice(0, 2), [4, 'unsure'], h[2]); assert.match(h[2], re); };
+  const start = () => { for (const x of fs.readdirSync(dir)) fs.rmSync(path.join(dir, x), { recursive: true }); clean(); };
+  const drop = `export const Drop = () => ${DROP('/api/me')};\n`;
+  clean(); put('src/Drop.tsx', `${drop}const = 4;`); open(/could not judge 1 place, and did not read 1 file\./);
+  start(); put('src/Drop.tsx', `${drop}${'// filler\n'.repeat(160_000)}`); open(/could not judge 1 place\./);
+  start(); put('src/Drop.tsx', `// @generated\n${drop}`); open(/could not judge 1 place\./); put('src/Drop.tsx', '// @generated\nexport const a = 1;'); assert.equal(how()[1], 'clean');
+  start(); put('src/drop.gen.ts', drop); open(/1 place\./); start(); put('src/A.vue', 'x'); open(/did not read 1 file\./);
+  start(); put('src/P.mdx', '# Hi'); assert.equal(how()[1], 'clean'); put('src/P.mdx', `# Hi\n\n${drop}`); open(/1 place\./); assert.match(run().stdout, /Not read: 1 MDX\./); assert.match(run().stdout, /could not parse \(1\): src\/P\.mdx:3/);
+  start(); fs.symlinkSync('/no/such/place.ts', path.join(dir, 'src/gone.ts')); open(/did not read 1 file\./);
+  start(); put('src/Drop.tsx', "import { drop } from './drop';\nexport const Drop = () => <button onClick={() => { drop(); }}>Drop</button>;"); open(/1 place\./);
+  start(); put('src/Drop.tsx', Array.from({ length: 4 }, (_, i) => drop.replace('Drop', `Drop${i}`)).join('')); open(/4 places \(4 where something is changed or removed\)/);
+  start(); put('src/Drop.tsx', Array.from({ length: 3 }, (_, i) => drop.replace('Drop', `Drop${i}`)).join('')); assert.equal(run().status, 0); assert.match(run().stdout, /\n3 faults, worst first\.\n/); put('src/b.ts', 'const = 4;'); assert.match(run().stdout, /\n3 faults, worst first\. That is not everything: it did not read 1 file\.\n/);
+});
+
+test('a request the scan has no way to make fail is counted as not followed, whatever sends it', ({ app, scan }) => {
+  const page = (body) => ({ 'src/tells.tsx': TELLS, 'src/App.tsx': `import { api } from 'some-kit';\nexport const App = () => <button onClick={() => { ${body} }}>Delete account</button>;` });
+  const u = (body) => { none(app(page(body), { react: '19' })); const r = scan(); assert.equal(r.headline.kind, 'unsure', body); assert.deepEqual(r.unsure.map((x) => [x.changes, x.where]), [[1, ['src/App.tsx:2']]], body); return [r.read.followed, r.read.asks]; };
+  assert.deepEqual(u("const x = new XMLHttpRequest(); x.open('DELETE', '/api/me'); x.send();"), [1, 2]); u("navigator.sendBeacon('/api/me/delete');");
+  assert.deepEqual(u("api.delete('/me/' + id);"), [1, 2]); assert.deepEqual(u('api.delete(`${base}/me`);'), [1, 2]);
+  none(app({ 'src/App.tsx': TELLS, 'src/lost.ts': "import { api } from './api';\nexport const a = () => api('/api/me', { method: 'DELETE' });\nexport const b = () => cache.get('me');", 'src/api.ts': 'export const api = (url, o) => fetch(url, o);' }, { react: '19' }));
+  assert.ok(scan().unsure.some((x) => x.changes === 1 && x.where[0] === 'src/lost.ts:2'), JSON.stringify(scan().unsure));
+});
+
+test('the places most likely to lose what a person did come first', ({ app, run, scan }) => {
+  app({ 'src/App.tsx': TELLS, 'src/a.ts': "export const a = () => fetch('/a');\nexport const b = () => fetch('/b', { method: 'PUT' });", 'src/P.mdx': "fetch('/x') fetch('/y')\nfetch('/z')" }, { react: '19' });
+  assert.deepEqual(scan().unsure.map((u) => [u.changes, u.where]), [[1, ['src/a.ts:2', 'src/a.ts:1']], [0, ['src/P.mdx:1', 'src/P.mdx:1', 'src/P.mdx:2']]]); assert.match(run().stdout, /led the scan to \(2, 1 of them to change or remove something\): src\/a\.ts:2, src\/a\.ts:1\./);
+});
+
+test('parts of a screen quietly missing are said to be listed apart', ({ app, run }) => {
+  app(LIST('return <div><h1>Shop</h1>{data && <p>You have {data.count} orders</p>}</div>;')); assert.match(run().stdout, /\nApart: 1 part of a screen quietly missing/);
+});
+
 test('files that do not parse are named, the first five of them, and more of those than were read is not a scan', ({ put, run }) => {
   put('package.json', { dependencies: { react: '19' } }); put('src/App.tsx', TELLS);
-  put('src/a.ts', 'const = 4;'); const one = run(); assert.equal(one.status, 0); assert.match(one.stdout, /Could not read: src\/a\.ts \(does not parse: [^)]+/); assert.match(one.stdout, /No fault found/);
+  put('src/a.ts', 'const = 4;'); const one = run(); assert.equal(one.status, 4); assert.match(one.stdout, /Could not read: src\/a\.ts \(does not parse: [^)]+/);
   for (const n of 'bcdefg') put(`src/${n}.ts`, 'const = 4;');
   const r = run(); assert.equal(r.status, 1); assert.match(r.stdout, /src\/e\.ts \(.*; and 2 more\./); assert.doesNotMatch(r.stdout, /src\/f\.ts|No fault/); assert.match(r.stdout, /Not scanned\. More files failed to parse than were read/);
 });
@@ -571,12 +673,12 @@ test('following less than half of the places that ask is said, from eight places
   const lost = (n) => put('src/lost.ts', Array.from({ length: n }, (_, i) => `export function l${i}() { return fetch('/api/${i}'); }`).join('\n'));
   lost(6); assert.match(run().stdout, /Followed 1 of the 7 places that ask a server\.\n/);
   lost(7); const said = run().stdout; assert.match(said, /Followed 1 of the 8 places that ask a server\. That is less than half: a short list here says little/);
-  assert.match(said, /Could not tell: a request no screen or handler led the scan to \(7\): src\/lost\.ts:1, src\/lost\.ts:2, src\/lost\.ts:3 and 4 more\./); assert.match(said, /What it could not tell is below/);
+  assert.match(said, /Could not tell: a request no screen or handler led the scan to \(7\): src\/lost\.ts:1, src\/lost\.ts:2, src\/lost\.ts:3 and 4 more\./);
 });
 
 test('an app that is mostly Vue is not scanned; one with a few Vue files is, and they are counted', ({ app, put, run }) => {
   app(TELLS, { react: '19' });
-  put('src/A.vue', 'x'); const few = run(); assert.equal(few.status, 0); assert.match(few.stdout, /Not read: 1 Vue\./);
+  put('src/A.vue', 'x'); const few = run(); assert.equal(few.status, 4); assert.match(few.stdout, /Not read: 1 Vue\./);
   put('src/B.vue', 'x'); const most = run(); assert.equal(most.status, 1); assert.match(most.stdout, /Not scanned\. Most of its screens are Vue \(2 files\)/); assert.doesNotMatch(most.stdout, /No fault/);
 });
 

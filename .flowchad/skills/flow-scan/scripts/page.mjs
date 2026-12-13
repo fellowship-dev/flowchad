@@ -35,9 +35,9 @@ ${f.screens.length ? `<p class="soft">Screens: ${f.screens.slice(0, 12).map(esc)
 
 export function page(r) {
   const n = r.findings.length;
-  const faults = r.trouble ? `<p class="trouble">Not scanned. ${esc(r.trouble)}</p>` : `<h2>${n ? `${n} ${n === 1 ? 'fault' : 'faults'}, worst first` : 'No fault found by these eight rules'}</h2>${n ? `<ol>${r.findings.map(fault).join('\n')}</ol>` : '<p class="soft">That is not a promise that there is none.</p>'}`;
+  const faults = r.trouble ? `<p class="trouble">${esc(r.headline.text)}</p>` : `<h2>${esc(r.headline.text)}</h2>${n ? `<ol>${r.findings.map(fault).join('\n')}</ol>` : ''}`;
   const aside = !r.trouble && r.aside.length ? `<h2>Apart</h2><details><summary>${r.aside.length} ${r.aside.length === 1 ? 'part' : 'parts'} of a screen quietly missing when a request fails</summary><p class="soft">Often meant: a banner or a hint that is better left out. Worth one look.</p><ul>${r.aside.map((f) => `<li class="row">${esc(f.says)}<p class="where">${esc(f.file)}:${f.line}</p></li>`).join('')}</ul></details>` : '';
-  const unsure = r.unsure.length ? `<h2>Could not tell</h2><ul>${r.unsure.map((u) => `<li class="row"><details><summary>${esc(u.why)} (${u.count})</summary><p class="where">${u.where.slice(0, 60).map(esc).join('<br>')}</p></details></li>`).join('')}</ul>` : '';
+  const unsure = r.unsure.length ? `<h2>Could not tell</h2><ul>${r.unsure.map((u) => `<li class="row"><details><summary>${esc(u.why)} (${u.count}${u.changes ? `, ${u.changes} of them to change or remove something` : ''})</summary><p class="where">${u.where.slice(0, 60).map(esc).join('<br>')}</p></details></li>`).join('')}</ul>` : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">

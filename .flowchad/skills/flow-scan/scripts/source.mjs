@@ -8,22 +8,25 @@ const { parse } = createRequire(import.meta.url)('./vendor/babel-parser.cjs');
 
 const CODE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const PAGE = /\.html?$/;
-const OTHER = { '.vue': 'Vue', '.svelte': 'Svelte', '.astro': 'Astro', '.erb': 'Rails views', '.blade.php': 'Blade', '.hbs': 'Handlebars', '.ejs': 'EJS', '.swift': 'Swift', '.kt': 'Kotlin', '.dart': 'Dart' };
+const OTHER = { '.vue': 'Vue', '.mdx': 'MDX', '.svelte': 'Svelte', '.astro': 'Astro', '.erb': 'Rails views', '.blade.php': 'Blade', '.hbs': 'Handlebars', '.ejs': 'EJS', '.swift': 'Swift', '.kt': 'Kotlin', '.dart': 'Dart' };
 const BIG = 1_500_000;
 const PAGE_SCRIPTS = 200;
+export const DEPTH = 1000; // how deep code may be nested; no file a person wrote comes near it
+// What asks a server, by a plain reading of a file that is not worked through.
+const ASKS = /\b(?:fetch|axios(?:\.\w+)?|sendBeacon|use\w{0,20}Query|useMutation|useSWR)(?:<[^()]{0,200}>)?\(|\bnew (?:XMLHttpRequest|EventSource)\b|\.(?:get|post|put|patch|delete)\(\s{0,20}["'`](?:\/|https?:)/g;
 
 // What is left out, and the words the report uses for it. Nothing is left out without being counted there,
 // except node_modules and .git.
-const TESTS = 'tests, stories and mocks'; const BUILT = 'built or minified'; const BORROWED = "other people's code"; const HIDDEN = 'in folders whose name starts with a dot';
+const TESTS = 'tests, stories and mocks'; const BUILT = 'built or minified'; const BORROWED = "other people's code"; const GENERATED = 'generated'; const HIDDEN = 'in folders whose name starts with a dot';
 const LEFT_FILES = [
   [/\.d\.[cm]?ts$/, 'type declarations'], [/\.min\.[cm]?js$/, BUILT], [/\.(?:\w*tests?|\w*spec|stories|story|fixture|mock|bench)\.[cm]?[jt]sx?$/, TESTS],
-  [/\.(?:gen|generated)\.[jt]sx?$/, 'generated'], [/\.config\.[cm]?[jt]s$/, 'configuration'],
+  [/\.(?:gen|generated)\.[jt]sx?$/, GENERATED], [/\.config\.[cm]?[jt]s$/, 'configuration'],
 ];
 const TEST_DIR = new Set(['__tests__', '__mocks__', '__fixtures__', 'test', 'tests', 'e2e', 'cypress', 'playwright', 'fixtures', 'mocks']);
 // These are also ordinary names for a part of an app (src/vendors, app/build), so they are left out only
 // where such a folder belongs: at the top of a project, or among the files a site serves as they are.
-const TOP_DIR = { build: BUILT, out: BUILT, target: BUILT, coverage: BUILT, vendor: BORROWED, vendors: BORROWED };
-const ANY_DIR = { dist: BUILT, 'storybook-static': BUILT, third_party: BORROWED };
+const TOP_DIR = { dist: BUILT, build: BUILT, out: BUILT, target: BUILT, coverage: BUILT, vendor: BORROWED, vendors: BORROWED };
+const ANY_DIR = { 'storybook-static': BUILT, third_party: BORROWED };
 const PROJECT = /^(?:package\.json|composer\.json|Gemfile|go\.mod|Cargo\.toml|pom\.xml|build\.gradle(?:\.kts)?|pyproject\.toml)$/;
 const SERVED = /^(?:public|static|assets|www|wwwroot)$/;
 function leftFolder(name, dir, top) {
@@ -33,17 +36,18 @@ function leftFolder(name, dir, top) {
   return Object.hasOwn(TOP_DIR, name) && (top || SERVED.test(path.basename(dir))) ? TOP_DIR[name] : null;
 }
 // How many files of code a folder holds that is not opened.
-function holds(dir) {
-  let n = 0; let seen = 0; const todo = [dir];
-  while (todo.length && seen < 50_000) {
-    const d = todo.pop(); let entries; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
-    for (const e of entries) { seen++; if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== '.git') todo.push(path.join(d, e.name)); } else if (e.isFile() && (CODE.test(e.name) || PAGE.test(e.name))) n++; }
+function holds(dir, shut, late) {
+  let n = 0; const todo = [dir];
+  while (todo.length && !late()) {
+    const d = todo.pop(); let entries; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { shut(d); continue; }
+    for (const e of entries) { if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== '.git') todo.push(path.join(d, e.name)); } else if (e.isFile() && (CODE.test(e.name) || PAGE.test(e.name))) n++; }
   }
   return n;
 }
 
 function walk(dir, out, root) {
   const rel = (p) => path.relative(root, p).split(path.sep).join('/');
+  if (out.late()) { out.unreached++; return; }
   let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { out.unread.push({ file: rel(dir), why: 'could not be opened' }); return; }
   const top = dir === root || entries.some((e) => PROJECT.test(e.name));
@@ -52,17 +56,17 @@ function walk(dir, out, root) {
     if (e.name === 'node_modules' || e.name === '.git') continue;
     if (e.isDirectory()) {
       const why = leftFolder(e.name, dir, top);
-      if (!why) walk(p, out, root); else { const n = holds(p); if (n) out.leave(why, `${rel(p)}/`, n); }
+      if (!why) walk(p, out, root); else { const n = holds(p, (d) => out.unread.push({ file: rel(d), why: 'could not be opened', apart: true }), out.late); if (n) out.leave(why, `${rel(p)}/`, n); }
     } else if (e.isSymbolicLink()) {
       let folder = false; try { folder = fs.statSync(p).isDirectory(); } catch { /* it leads nowhere */ }
       if (folder || CODE.test(e.name) || PAGE.test(e.name)) out.unfollowed.push(rel(p));
     } else if (e.isFile()) {
       const other = Object.keys(OTHER).find((x) => e.name.endsWith(x));
-      if (other) out.other[OTHER[other]] = (out.other[OTHER[other]] || 0) + 1;
+      if (other) { out.other[OTHER[other]] = (out.other[OTHER[other]] || 0) + 1; out.foreign.push(p); }
       else if (e.name === 'package.json') out.packages.push(p);
       else if (/^(?:ts|js)config(?:\.[\w-]+)?\.json$/.test(e.name)) out.configs.push(p);
       else if (PAGE.test(e.name)) out.html.push(p);
-      else if (CODE.test(e.name)) { const why = LEFT_FILES.find(([re]) => re.test(e.name))?.[1]; if (why) out.leave(why, rel(p)); else out.code.push(p); }
+      else if (CODE.test(e.name)) { const why = LEFT_FILES.find(([re]) => re.test(e.name))?.[1]; if (why) out.leave(why, rel(p)); else out.code.push(p); if (why === GENERATED) out.foreign.push(p); }
     }
   }
 }
@@ -84,7 +88,8 @@ export function looseJson(text) {
 // the screen or turn the writing around shown as a mark.
 export const plain = (s) => String(s ?? '').replace(/\t/g, '  ').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, '\ufffd');
 
-const generated = (text) => (/@generated|DO NOT EDIT|eslint-disable \*\/\s*\/\/ @ts-nocheck/i.test(text.slice(0, 600)) ? 'generated' : text.length > 5000 && text.length / (text.split('\n').length) > 400 ? BUILT : null);
+const reason = (e) => `does not parse: ${e instanceof RangeError ? 'nested too deep' : String(e.message).slice(0, 120)}`;
+const generated = (text) => (/@generated|DO NOT EDIT|eslint-disable \*\/\s*\/\/ @ts-nocheck/i.test(text.slice(0, 600)) ? GENERATED : text.length > 5000 && text.length / (text.split('\n').length) > 400 ? BUILT : null);
 
 function parseCode(text, ext, from = {}) {
   const ts = /ts/.test(ext);
@@ -97,13 +102,13 @@ export class Repo {
   constructor(root, until = Infinity) {
     this.root = fs.realpathSync(root);
     this.left = new Map(); // why -> [{ file, count }]
-    const found = { code: [], html: [], packages: [], configs: [], other: {}, unread: [], unfollowed: [], leave: (...a) => this.leave(...a) };
+    this.asking = []; // what a plain reading finds in files that are not worked through, as places: { mod, loc, start }
+    const late = () => Date.now() > until; const found = { code: [], html: [], packages: [], configs: [], foreign: [], other: {}, unread: [], unfollowed: [], unreached: 0, late, leave: (...a) => this.leave(...a) };
     walk(this.root, found, this.root);
     this.other = found.other; this.unread = found.unread; this.unfollowed = found.unfollowed;
     this.modules = new Map(); // path -> { file, text, ast, exports }
-    this.until = until; this.unreached = 0;
-    for (const p of found.code) { if (Date.now() > until) this.unreached++; else this.read(p); }
-    for (const p of found.html) { if (Date.now() > until) this.unreached++; else this.readPage(p); }
+    this.unreached = found.unreached; this.late = late;
+    for (const [list, read] of [[found.code, (p) => this.read(p)], [found.html, (p) => this.readPage(p)], [found.foreign, (p) => this.skim(p)]]) for (const p of list) { if (late()) this.unreached++; else read(p); }
     this.deps = new Set(); this.packages = new Map(); // workspace package name -> { dir, json }
     for (const p of found.packages) {
       const json = this.json(p);
@@ -111,7 +116,7 @@ export class Repo {
       for (const k of ['dependencies', 'devDependencies', 'peerDependencies']) if (json[k] && typeof json[k] === 'object') for (const d of Object.keys(json[k])) this.deps.add(d);
       if (json.name && typeof json.name === 'string') this.packages.set(json.name, { dir: path.dirname(p), json });
     }
-    this.aliases = found.configs.flatMap((p) => this.readAliases(p));
+    this.aliases = found.configs.flatMap((p) => this.readAliases(p)).sort((a, b) => b.scope.length - a.scope.length || b.from.length - a.from.length);
     this.cache = new Map();
   }
 
@@ -119,7 +124,7 @@ export class Repo {
   // What a file says, or null with the reason noted.
   text(p) {
     try {
-      if (fs.statSync(p).size > BIG) { this.leave('over 1.5 MB', this.rel(p)); return null; }
+      if (fs.statSync(p).size > BIG) { this.leave('over 1.5 MB', this.rel(p)); if (!/\.json$/.test(p)) this.skim(p); return null; }
       return fs.readFileSync(p, 'utf8');
     } catch (e) { this.unread.push({ file: this.rel(p), why: e.code || 'could not be read' }); return null; }
   }
@@ -133,8 +138,15 @@ export class Repo {
 
   read(p) {
     const text = this.text(p); if (text === null) return;
-    const why = generated(text); if (why) { this.leave(why, this.rel(p)); return; }
-    try { this.add(p, text, parseCode(text, path.extname(p))); } catch (e) { this.unread.push({ file: this.rel(p), why: `does not parse: ${String(e.message).slice(0, 120)}` }); }
+    const why = generated(text); if (why) { this.leave(why, this.rel(p)); this.skim(p, text); return; }
+    try { this.add(p, text, parseCode(text, path.extname(p))); } catch (e) { this.unread.push({ file: this.rel(p), why: reason(e) }); this.skim(p, text); }
+  }
+
+  // A file that is not worked through, read as plain text: where does it ask a server?
+  skim(p, text = null) {
+    try { text ??= fs.readFileSync(p, 'utf8'); } catch (e) { this.unread.push({ file: this.rel(p), why: e.code || 'could not be read' }); return; }
+    const mod = { file: this.rel(p) }; let line = 1; let from = 0;
+    for (const m of text.matchAll(ASKS)) { for (let i = text.indexOf('\n', from); i >= 0 && i < m.index; i = text.indexOf('\n', i + 1)) line++; from = m.index; this.asking.push({ mod, start: m.index, loc: { start: { line } } }); }
   }
 
   // The scripts written in a page are code too, at the page's own line numbers. Read from front to back once: a
@@ -147,20 +159,20 @@ export class Repo {
       const about = text.slice(m.index + 7, at - 1); close.lastIndex = at; const end = close.exec(text)?.index ?? text.length; open.lastIndex = end;
       if (/\bsrc\s*=/i.test(about)) continue;
       const type = about.match(/\btype\s*=\s*["']?([^"'\s>]+)/i);
-      if (type && !/^(?:module|text\/javascript|application\/javascript)$/i.test(type[1])) { if (/babel|jsx|typescript/i.test(type[1])) this.unread.push({ file: this.rel(p), why: `a script of type ${type[1].slice(0, 40)} in it is not read` }); continue; }
+      if (type && !/^(?:module|text\/javascript|application\/javascript)$/i.test(type[1])) { if (/babel|jsx|typescript/i.test(type[1])) { this.unread.push({ file: this.rel(p), why: `a script of type ${type[1].slice(0, 40)} in it is not read` }); this.skim(p, blank(text, at, end)); } continue; }
       const code = text.slice(at, end); if (!code.trim()) continue;
-      if (n === PAGE_SCRIPTS || Date.now() > this.until) { this.unread.push({ file: this.rel(p), why: `only its first ${n} scripts were read` }); return; }
+      if (n === PAGE_SCRIPTS || this.late()) { this.unread.push({ file: this.rel(p), why: `only its first ${n} scripts were read` }); this.skim(p, blank(text, at)); return; }
       for (let i = text.indexOf('\n', counted); i >= 0 && i < at; i = text.indexOf('\n', i + 1)) line++;
       counted = at;
       const key = n++ ? `${p}#${n}` : p;
-      try { this.add(key, text, parseCode(code, '.js', { startLine: line, startIndex: at, startColumn: at - text.lastIndexOf('\n', at - 1) - 1 }), p, lines); } catch (e) { this.unread.push({ file: this.rel(p), why: `a script in it does not parse: ${String(e.message).slice(0, 120)}` }); }
+      try { this.add(key, text, parseCode(code, '.js', { startLine: line, startIndex: at, startColumn: at - text.lastIndexOf('\n', at - 1) - 1 }), p, lines); } catch (e) { this.unread.push({ file: this.rel(p), why: `a script in it ${reason(e)}` }); this.skim(p, blank(text, at, end)); }
     }
   }
 
   add(key, text, ast, p = key, lines = text.split('\n')) {
     const mod = { key, path: p, file: this.rel(p), text, lines, ast, page: key !== p || /\.html?$/.test(p) };
-    const tag = (node) => { for (const c of children(node)) { c.mod = mod; tag(c); } };
-    tag(ast.program); ast.program.mod = mod;
+    let row = [ast.program]; ast.program.mod = mod;
+    for (let deep = 0; row.length; deep++) { if (deep > DEPTH) throw new Error(`nested more than ${DEPTH} deep`); const next = []; for (const node of row) for (const c of children(node)) { c.mod = mod; next.push(c); } row = next; }
     this.modules.set(key, mod);
   }
 
@@ -168,8 +180,8 @@ export class Repo {
     const o = this.json(p)?.compilerOptions;
     if (!o || typeof o !== 'object') return [];
     const dir = path.dirname(p); const from = typeof o.baseUrl === 'string' ? o.baseUrl : null; const base = path.resolve(dir, from || '.');
-    const out = Object.entries(o.paths || {}).filter(([, to]) => Array.isArray(to)).map(([name, to]) => ({ scope: dir, from: name, to: to.filter((t) => typeof t === 'string').map((t) => path.resolve(base, t)) }));
-    if (from) out.push({ scope: dir, from: '*', to: [path.join(base, '*')] });
+    const out = Object.entries(o.paths || {}).filter(([, to]) => Array.isArray(to)).map(([name, to]) => ({ scope: dir, from: name, parts: name.split('*'), to: to.filter((t) => typeof t === 'string').map((t) => path.resolve(base, t)) }));
+    if (from) out.push({ scope: dir, from: '*', parts: ['', ''], to: [path.join(base, '*')] });
     return out;
   }
 
@@ -190,10 +202,9 @@ export class Repo {
 
   find(from, spec, names) {
     if (spec.startsWith('.')) return this.file(path.resolve(path.dirname(from.path), spec));
-    const near = this.aliases.filter((a) => from.path.startsWith(a.scope + path.sep)).sort((a, b) => b.scope.length - a.scope.length || b.from.length - a.from.length);
-    for (const a of near) {
-      const [head, tail] = a.from.split('*');
-      if (tail === undefined ? spec !== a.from : !(spec.startsWith(head) && spec.endsWith(tail))) continue;
+    for (const a of this.aliases) {
+      const [head, tail] = a.parts;
+      if ((tail === undefined ? spec !== a.from : !(spec.startsWith(head) && spec.endsWith(tail))) || !from.path.startsWith(a.scope + path.sep)) continue;
       const star = spec.slice(head.length, tail ? spec.length - tail.length : undefined);
       for (const t of a.to) { const m = this.file(t.replace('*', star)); if (m) return m; }
     }
@@ -214,7 +225,7 @@ export class Repo {
   }
 
   inPackage({ dir, json }, sub) {
-    const pick = (x) => (typeof x === 'string' ? x : x && typeof x === 'object' ? pick(x.source ?? x.types ?? x.import ?? x.default ?? Object.values(x)[0]) : null);
+    const pick = (x) => { while (x && typeof x === 'object') x = x.source ?? x.types ?? x.import ?? x.default ?? Object.values(x)[0]; return typeof x === 'string' ? x : null; };
     const key = sub ? `./${sub}` : '.';
     const entries = json.exports && typeof json.exports === 'object' ? json.exports : json.exports ? { '.': json.exports } : {};
     let to = pick(entries[key] ?? (sub || '.' in entries ? null : entries));
@@ -227,6 +238,9 @@ export class Repo {
     return null;
   }
 }
+
+// The same text with everything outside one part of it made blank, so its lines keep their numbers.
+const blank = (text, from, to = text.length) => text.slice(0, from).replace(/[^\n]+/g, '') + text.slice(from, to);
 
 const DULL = new Set(['loc', 'start', 'end', 'mod', 'leadingComments', 'trailingComments', 'innerComments', 'extra', 'range', 'errors', 'comments', 'tokens', 'typeAnnotation', 'typeParameters', 'returnType']);
 export function* children(node) {

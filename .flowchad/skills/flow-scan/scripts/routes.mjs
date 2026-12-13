@@ -23,12 +23,12 @@ function fileRoute(mod, next) {
 // TanStack's file ids: _pathless parts and trailing underscores are not in the address.
 const idPath = (id) => tidy(id.split('/').filter((s) => s && !s.startsWith('_') && !/^\(.*\)$/.test(s)).map((s) => s.replace(/_$/, '')).join('/').replace(/\/index$/, ''));
 
-export function findRoutes(repo) {
+export function findRoutes(repo, late = () => false) {
   const routes = []; // { path, node, mod, refs: [AST nodes], layout, under }
   const next = repo.deps.has('next');
   const add = (r) => { routes.push(r); return r; };
   for (const mod of repo.modules.values()) {
-    const here0 = mod;
+    if (late()) break; const here0 = mod;
     if (mod.page) { add({ path: `/${mod.file.split('/').pop()}`, page: true, mod, node: mod.ast.program, refs: [mod.ast.program] }); continue; }
     const f = fileRoute(mod, next);
     if (f) add({ ...f, mod, node: mod.ast.program, refs: [mod.ast.program] });
@@ -108,12 +108,12 @@ function constant(mod, name) {
 // ---------- which screens reach a declaration ----------
 
 export class Reach {
-  constructor(repo, machine, found) {
-    this.repo = repo; this.m = machine; this.edges = new Map(); this.to = new Map();
+  constructor(repo, machine, found, late = () => false) {
+    this.late = late; this.repo = repo; this.m = machine; this.edges = new Map(); this.to = new Map();
     this.instead = new Map(); // a piece shown in place of the page, and by whom
     this.tables = new Set(found.routes.filter((r) => r.code || r.id !== undefined).flatMap((r) => this.named(r.node))); // a screen that names a route does not draw it
     for (const r of found.routes) {
-      const seen = new Set(); const next = r.refs.flatMap((n) => this.refs(n, r.mod));
+      if (late()) break; const seen = new Set(); const next = r.refs.flatMap((n) => this.refs(n, r.mod));
       if (r.id !== undefined || r.dir !== undefined) next.push(...[...r.mod.env?.vars.keys() || []].filter((k) => r.refs.length && /^[A-Z]/.test(k) && !r.mod.env.vars.get(k).from).filter(() => r.dir !== undefined).map((k) => `${r.mod.key}#${k}`));
       if (r.page) next.push(`${r.mod.key}#*run*`);
       this.follow(next, r.screens, seen);
@@ -124,6 +124,7 @@ export class Reach {
   }
   follow(next, screens, seen) {
     while (next.length) {
+      if (seen.size % 64 === 63 && this.late()) return;
       const id = next.pop(); if (seen.has(id) || this.tables.has(id)) continue; seen.add(id);
       if (!this.to.has(id)) this.to.set(id, new Set());
       for (const s of screens) this.to.get(id).add(s);
@@ -218,7 +219,7 @@ function fits(link, route) {
   }
   return a.length === b.length;
 }
-export function deadLinks(repo, found) {
+export function deadLinks(repo, found, late = () => false) {
   const out = []; let checked = 0; const unsure = []; // [why, node]
   const paths = found.routes.filter((r) => !r.page).map((r) => r.path);
   const shape = (n) => (n?.type === 'StringLiteral' ? n.value : n?.type === 'TemplateLiteral' ? n.quasis.map((q, i) => q.value.cooked + (i < n.expressions.length ? '\0' : '')).join('') : n?.type === 'JSXExpressionContainer' ? shape(n.expression) : null);
@@ -237,7 +238,7 @@ export function deadLinks(repo, found) {
   for (const mod of repo.modules.values()) visit(mod.ast.program, (n) => { if (linkNodes.has(n)) return true; const s = n.type === 'StringLiteral' ? n.value : n.type === 'TemplateElement' ? n.value.cooked : n.type === 'RegExpLiteral' ? n.pattern.replace(/\\\//g, '/').replace(/^\^/, '') : null; if (s && s.includes('/')) for (const x of s.split(/[\s|()]+/)) if (x.startsWith('/')) said.add(tidy(x.replace(/[?#$].*$/, ''))); return true; });
   const onDisk = (p) => [...repo.modules.values()].length && ['public', 'static', 'web/public', 'docs'].some((d) => [p, `${p}.html`, `${p}/index.html`, `${p}.md`, `${p}.mdx`].some((x) => fs.existsSync(path.join(repo.root, d, x))));
   for (const l of links) {
-    checked++;
+    if (late()) break; checked++;
     if (paths.some((r) => fits(l.p, r))) continue;
     const first = `/${split(l.p.replace(/\0.*$/, ''))[0] || ''}`;
     if (said.has(tidy(l.p.replace(/\0.*$/, ''))) || onDisk(l.p.replace(/\0.*$/, ''))) continue;
