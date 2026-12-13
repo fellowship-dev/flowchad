@@ -48,13 +48,13 @@ function parseCode(text, ext, startLine = 1) {
 }
 
 export class Repo {
-  constructor(root) {
+  constructor(root, until = Infinity) {
     this.root = fs.realpathSync(root);
     const found = { code: [], html: [], packages: [], configs: [], other: {}, unread: [], skipped: 0 };
     walk(this.root, found, this.root);
     this.other = found.other; this.unread = found.unread; this.skipped = found.skipped;
     this.modules = new Map(); // path -> { file, text, ast, exports }
-    for (const p of found.code) this.read(p);
+    this.unreached = 0; for (const p of found.code) { if (Date.now() > until) this.unreached++; else this.read(p); }
     for (const p of found.html) this.readPage(p);
     this.deps = new Set(); this.packages = new Map(); // workspace package name -> { dir, json }
     for (const p of found.packages) {

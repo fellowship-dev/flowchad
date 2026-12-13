@@ -52,6 +52,9 @@ export class Machine {
     this.clients = []; this.touched = null; this.frames = [];
     this.ran = new Set(); // every call that was worked through
     this.fuel = Infinity; this.mode = null; this.initial = false; this.depth = 0;
+    this.fresh = null; // a screen opened anew: each state starts from what its first value is now
+    this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
+    this.until = Infinity;
   }
 
   // ---------- slots, and taking a side ----------
@@ -224,9 +227,10 @@ export class Machine {
     if (slot.from) return this.exported(slot.from, slot.name, slot);
     if (slot.get) return slot.get();
     if (slot.state) return this.readState(slot);
+    if (slot.top) this.reads?.add(slot);
     return slot.v === undefined ? sym(name) : slot.v;
   }
-  readState(slot) { return slot.v !== null ? slot.v : this.initial ? slot.init : slot.sym ?? (slot.sym = sym(slot.key)); }
+  readState(slot) { this.reads?.add(slot); return slot.v !== null ? slot.v : this.initial ? slot.init : slot.sym ?? (slot.sym = sym(slot.key)); }
   setState(slot, v, node) { this.write(slot, v); this.note('state', { slot, val: v, node }); }
 
   load(mod) {
@@ -442,7 +446,7 @@ export class Machine {
   // ---------- expressions ----------
 
   eval(node, env) {
-    if (--this.fuel < 0) throw new TooMuch();
+    if (--this.fuel < 0 || (this.fuel % 4096 === 0 && Date.now() > this.until)) throw new TooMuch();
     switch (node.type) {
       case 'Identifier': return this.name(node, env);
       case 'StringLiteral': case 'NumericLiteral': case 'BooleanLiteral': case 'DirectiveLiteral': return lit(node.value);
@@ -632,7 +636,7 @@ export class Machine {
       default: return member(this, v, name, node) ?? sym(`${this.ser(v)}.${String(name)}`);
     }
   }
-  prop(id, name, of = {}) { const s = this.heap.get(`${id}.${String(name)}`); return s && s.v !== null ? s.v : sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
+  prop(id, name, of = {}) { const s = this.heap.get(`${id}.${String(name)}`); if (s) this.reads?.add(s); return s && s.v !== null ? s.v : sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
   crash(v, name, node) { throw new Thrown(ERROR, { node, name }); }
 
   assign(target, v, env) {
@@ -687,6 +691,7 @@ export class Machine {
 
   callValue(f, args, node, self) {
     if (node?.mod) this.ran.add(spot(node));
+    this.spy?.push({ node, args });
     f = this.settle(f);
     if (f.k === 'cond') { const side = (x) => () => { x = this.settle(x); return nullish(x) ? UNDEF : this.callValue(x, args, node, self); }; return this.choose(f.c, side(f.a), side(f.b)); }
     if (f.k === 'native') { this.stack.push(node); try { return f.call(args, node, self); } finally { this.stack.pop(); } }
@@ -700,7 +705,7 @@ export class Machine {
     if (f.bound) { self = f.bound; }
     const name = f.name || '';
     if (TOAST.test(name) || TOAST.test(called(node).split('.').pop())) { this.note('tell', { name, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
-    if (f.remote) { this.stack.push(node); try { return this.request({ node, what: name, write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true }); } finally { this.stack.pop(); } }
+    if (f.remote) { this.stack.push(node); try { return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true }); } finally { this.stack.pop(); } }
     if (f.cls) return this.instance(f, args, node);
     const n = f.node; const busy = this.active.get(n) || 0;
     if (busy > 1 || this.depth > 40 || n.generator) return n.async ? ok(sym(`${name}()@${spot(n)}`)) : sym(`${name}()@${spot(n)}`);
@@ -784,11 +789,13 @@ export class Machine {
   }
   anyway(p, run) { p = this.flat(p); if (p.s !== 'pending' && run) this.later(p.s === 'fail' || p.f, () => this.callValue(run, [], run.node || this.stack[this.stack.length - 1], null)); return p; }
 
+  // The name of an answer; the one the scan asks about can be told from every other that comes the same way.
+  answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
-  request({ node, what, url, write = false, value = null, http = null, none = null, err = null, aside = false }) {
+  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, aside = false }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
-    this.note('request', { key, node, what, url, write, aside: aside || !!this.warm, http: !!http, frames: this.frames.slice() });
-    const full = sym(`answer@${spot(node)}`, { t: true, full: true });
+    this.note('request', { key, node, what, url, path, data, write, aside: aside || !!this.warm, http: !!http, frames: this.frames.slice() });
+    const full = sym(this.answerId(node), { t: true, full: true });
     if (this.mode?.key !== key) return ok(value ?? full);
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);
     if (!this.hit.v) { this.write(this.hit, true); this.mode.seen?.(this); }

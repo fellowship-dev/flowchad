@@ -3,7 +3,7 @@
 // a request fails, is slow or comes back empty? A ranked list, from the code
 // alone: no model call, nothing to install, nothing of the repository is run.
 //
-//   node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>]
+//   node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>]
 //
 // The questions, the ranking and the limits are in ../SKILL.md.
 //
@@ -25,24 +25,31 @@ export const RULES = {
   5: 'A part of a screen nothing can show',
   6: 'A link to a page that is not there',
   7: 'A failure swallowed after a person acts',
+  8: 'An empty form saved over the real thing',
 };
 
-// Harm to the person, 1 to 5, times how many screens reach it: each doubling adds one more time the harm.
-export const rank = (f) => Math.round(f.harm * (1 + Math.log2(Math.max(1, f.screens.length))) * 10) / 10;
+// Harm to the person, 1 to 5, times three when what they are about to do cannot be taken back, times how many
+// screens reach it: each doubling adds a quarter, up to twice as much. So no number of screens lifts a missing
+// piece above the same piece missing beside “Delete”.
+export const FINAL_TIMES = 3;
+export const rank = (f) => Math.round(f.harm * (f.final ? FINAL_TIMES : 1) * Math.min(2, 1 + Math.log2(Math.max(1, f.screens.length)) / 4) * 10) / 10;
 const HARM = { 5: 'the person is stuck or told something false about what they did', 4: 'something the person did, or is told, is wrong', 3: 'something the person needs is missing or done twice', 2: 'a smaller thing fails without a word', 1: 'a detail is missing' };
 
-export function scan(root) {
+export const MINUTES = 10;
+export function scan(root, minutes = MINUTES) {
+  const start = Date.now(); const end = start + minutes * 60_000;
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new MapError(`not a folder: ${root}`);
-  const repo = new Repo(root); const s = new Scan(repo).run();
+  const repo = new Repo(root, start + (end - start) / 4); const s = new Scan(repo, { start, end }).run();
   const ui = [...repo.deps].filter((d) => /^(?:react|preact|@preact\/signals(?:-react)?|@tanstack\/react-query|swr|next|react-router(?:-dom)?|@tanstack\/react-router)$/.test(d)).sort();
   const read = {
     files: repo.modules.size, skipped: repo.skipped, unread: repo.unread, other: { ...repo.other }, libraries: ui,
     components: s.components, handlers: s.seen.handlers, screens: new Set(s.found.leaves.flatMap((r) => r.path)).size, asks: s.asks.all, followed: s.asks.led, links: s.linked,
+    stopped: s.went.over || repo.unreached ? { minutes, shown: s.went.looked, pressed: s.went.pressed, unreached: repo.unreached } : null,
   };
   const all = [...s.findings.values()].map((f) => ({
     rule: f.rule, title: RULES[f.rule], kind: f.kind, says: f.says, file: f.file, line: f.line, code: f.lines, component: f.component || null,
-    screens: f.screens.slice().sort(), sure: f.sure, harm: f.harm, score: rank(f), note: f.note || f.also || null, asks: f.asks ? at(f.asks) : null, by: f.by || null,
-    why: `${HARM[f.harm][0].toUpperCase()}${HARM[f.harm].slice(1)} (harm ${f.harm} of 5), ${f.screens.length === 1 ? 'on 1 screen' : f.screens.length ? `on ${f.screens.length} screens` : 'on no screen the scan could name, counted as 1'}.`,
+    screens: f.screens.slice().sort(), sure: f.sure, harm: f.harm, final: !!f.final, score: rank(f), note: f.note || f.also || (f.at.size > 1 ? `the same in this function at line${f.at.size > 2 ? 's' : ''} ${[...f.at].filter((n) => n !== f.line).sort((a, b) => a - b).join(', ')}` : null), asks: f.asks ? at(f.asks) : null, by: f.by || null,
+    why: `${HARM[f.harm][0].toUpperCase()}${HARM[f.harm].slice(1)} (harm ${f.harm} of 5)${f.final ? `, times ${FINAL_TIMES} because ${f.kind === 'over' ? 'what was there is lost' : `“${f.act}” cannot be taken back`}` : ''}, ${f.screens.length === 1 ? 'on 1 screen' : f.screens.length ? `on ${f.screens.length} screens` : 'on no screen the scan could name, counted as 1'}.`,
   })).sort((a, b) => b.score - a.score || b.harm - a.harm || (a.sure > b.sure) - (a.sure < b.sure) || (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
   const unsure = [...s.unsure].map(([why, where]) => ({ why, count: where.size, where: [...where].sort() }));
   if (s.asks.all > s.asks.led) unsure.push({ why: 'a request no screen or handler led the scan to', count: s.asks.all - s.asks.led, where: s.asks.lost });
@@ -66,6 +73,7 @@ export function readLines(r) {
   const { read: x } = r; const out = [];
   out.push(`Read ${many(x.files, 'file')}: ${many(x.components, 'component')}, ${many(x.handlers, 'handler')}, ${many(x.screens, 'screen')}${x.libraries.length ? ` (${x.libraries.join(', ')})` : ''}.`);
   out.push(`Followed ${x.followed} of the ${many(x.asks, 'place')} that ask a server.${x.asks > 7 && x.followed * 2 < x.asks ? ' That is less than half: a short list here says little about this app.' : ''}`);
+  if (x.stopped) out.push(`Stopped after ${many(x.stopped.minutes, 'minute')}, the time it was given (--minutes). ${x.stopped.unreached ? `${many(x.stopped.unreached, 'file')} not opened. ` : ''}Of ${many(x.components, 'component')}, the most used first, it saw what ${x.stopped.shown} show and what happens when a person uses ${x.stopped.pressed}. The rest is not judged.`);
   if (x.skipped) out.push(`Skipped ${many(x.skipped, 'file')}: tests, generated and minified code.`);
   const other = Object.entries(x.other); if (other.length) out.push(`Not read: ${other.map(([k, n]) => `${n} ${k}`).join(', ')}.`);
   if (x.unread.length) out.push(`Failed to parse: ${x.unread.slice(0, 5).map((u) => `${u.file} (${u.why})`).join('; ')}${x.unread.length > 5 ? `; and ${x.unread.length - 5} more` : ''}.`);
@@ -75,7 +83,7 @@ export function readLines(r) {
 function report(r, top) {
   const out = [r.repo, '', ...readLines(r), ''];
   if (r.trouble) return [...out, `Not scanned. ${r.trouble}`].join('\n');
-  out.push(r.findings.length ? `${many(r.findings.length, 'fault')}, worst first.` : 'No fault found by these seven rules. That is not a promise that there is none.', '');
+  out.push(r.findings.length ? `${many(r.findings.length, 'fault')}, worst first.` : 'No fault found by these eight rules. That is not a promise that there is none.', '');
   r.findings.slice(0, top).forEach((f, i) => {
     out.push(`${i + 1}. ${f.says}`, `   ${f.file}:${f.line}${f.component ? `  <${f.component}>` : ''}`);
     for (const l of f.code.slice(0, 3)) out.push(`   ${String(l.n).padStart(5)} | ${l.s.replace(/\t/g, '  ')}`);
@@ -88,13 +96,13 @@ function report(r, top) {
 }
 
 function main(argv) {
-  const o = { repo: null, json: false, html: null, top: 15 };
+  const o = { repo: null, json: false, html: null, top: 15, minutes: MINUTES };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]; const next = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw new MapError(`${a} needs a value`); return v; };
-    if (a === '--json') o.json = true; else if (a === '--html') o.html = next(); else if (a === '--top') { o.top = Number(next()); if (!Number.isInteger(o.top) || o.top < 1) throw new MapError('--top needs a whole number'); } else if (a.startsWith('--')) throw new MapError(`unknown option ${a}`); else if (o.repo === null) o.repo = a; else throw new MapError('one repository at a time');
+    if (a === '--json') o.json = true; else if (a === '--html') o.html = next(); else if (a === '--top') { o.top = Number(next()); if (!Number.isInteger(o.top) || o.top < 1) throw new MapError('--top needs a whole number'); } else if (a === '--minutes') { o.minutes = Number(next()); if (!(o.minutes > 0)) throw new MapError('--minutes needs a number above 0'); } else if (a.startsWith('--')) throw new MapError(`unknown option ${a}`); else if (o.repo === null) o.repo = a; else throw new MapError('one repository at a time');
   }
-  if (!o.repo) throw new MapError('usage: node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>]');
-  const r = scan(o.repo);
+  if (!o.repo) throw new MapError('usage: node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>]');
+  const r = scan(o.repo, o.minutes);
   if (o.html) fs.writeFileSync(o.html, page(r));
   process.stdout.write(`${o.json ? JSON.stringify(r, null, 2) : report(r, o.top)}\n`);
   if (r.trouble) process.exitCode = 1;

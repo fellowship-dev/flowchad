@@ -20,7 +20,9 @@ const test = (name, fn) => {
   // A React app around one or more files; gives back the faults found.
   const app = (files, deps = { react: '19', '@tanstack/react-query': '5' }) => {
     put('package.json', { dependencies: deps });
-    for (const [f, t] of Object.entries(typeof files === 'string' ? { 'src/App.tsx': files } : files)) put(f, t);
+    const all = typeof files === 'string' ? { 'src/App.tsx': files } : files;
+    if (deps['@tanstack/react-query'] && !/QueryClient/.test(JSON.stringify(all))) put('src/query-client.ts', "import { QueryClient } from '@tanstack/react-query';\nexport const client = new QueryClient();\n");
+    for (const [f, t] of Object.entries(all)) put(f, t);
     return scan().findings;
   };
   try { fn({ dir, put, run, scan, app }); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); }
@@ -253,6 +255,53 @@ export const App = () => <Routes><Route path="/" element={<Home />} /><Route pat
   assert.deepEqual(f.map((x) => x.says), ['This link goes to /setings, and the app has no such page.']);
 });
 
+// ---------- 8: an empty form saved over the real thing ----------
+
+test('8: a form filled from a failed read and saved to the same place fires; one that says so, waits, or saves elsewhere does not', ({ app }) => {
+  const page = ({ guard = '', off = '', to = '/api/rooms/' } = {}) => `${HOOKS}${QUERY}export function Note({ id }) {
+  const note = useQuery({ queryKey: ['note', id], queryFn: () => send('/api/rooms/' + id + '/note').then((r) => r.json()) });
+  const [text, setText] = useState(''); useEffect(() => { if (note.data) setText(note.data.body); }, [note.data]);
+  const save = useMutation({ mutationFn: () => send('${to}' + id + '/note', { method: 'PUT', body: JSON.stringify({ body: text }) }) });
+  if (note.isPending) return <p>Loading…</p>; ${guard}
+  return <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }}><label htmlFor="n">Room note</label><textarea id="n" value={text} onChange={(e) => setText(e.target.value)} />{save.isError && <p>Could not save</p>}<button disabled={save.isPending${off}}>Save</button></form>;
+}`;
+  const f = only(app(page()), 'over'); assert.equal(f.rule, 8); assert.equal(f.harm, 5); assert.equal(f.score, 15);
+  assert.match(f.says, /“Room note” empty/); assert.match(f.says, /“Save” then writes that over the real thing/);
+  none(app(page({ guard: 'if (note.isError) return <p>Could not load the note</p>;' })).filter((x) => x.kind === 'over'));
+  none(app(page({ guard: 'if (!note.data) return null;' })).filter((x) => x.kind === 'over'));
+  none(app(page({ to: '/api/drafts/' })).filter((x) => x.kind === 'over'));
+});
+
+test('8: the same with a form package, and with a fetch in an effect', ({ app }) => {
+  const form = (from) => `import { useForm } from 'react-hook-form';\n${QUERY}export function Settings() {
+  const { data, isPending, isError } = useQuery({ queryKey: ['settings'], queryFn: () => send('/api/settings').then((r) => r.json()) });
+  const form = useForm({ ${from} }); const save = useMutation({ mutationFn: (v) => send('/api/settings', { method: 'PUT', body: JSON.stringify(v) }) });
+  if (isPending) return <p>Loading…</p>;
+  return <form onSubmit={form.handleSubmit((v) => save.mutate(v))}><input {...form.register('title')} />{save.isError && <p>Could not save</p>}<button disabled={save.isPending}>Save</button></form>;
+}`;
+  const deps = { react: '19', '@tanstack/react-query': '5', 'react-hook-form': '7' };
+  only(app(form("values: { title: data?.title ?? '' }"), deps), 'over');
+  none(app(form("defaultValues: { title: '' }"), deps).filter((x) => x.kind === 'over'));
+  const plain = (bad) => `${HOOKS}export function Me() { const [name, setName] = useState(''); const [bad, setBad] = useState(false);
+  useEffect(() => { fetch('/api/me').then((r) => r.json()).then((d) => setName(d.name)).catch(() => { ${bad} }); }, []);
+  if (bad) return <p>Could not load you</p>;
+  return <div><input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} /><button onClick={() => fetch('/api/me', { method: 'PUT', body: JSON.stringify({ name }) }).then((r) => { if (!r.ok) alert('Not saved'); }, () => alert('Not saved'))}>Save</button></div>; }`;
+  assert.match(only(app(plain('')).filter((f) => f.rule !== 5), 'over').says, /“Name” empty/); none(app(plain('setBad(true);')));
+});
+
+test('8: a page written by hand, its form put together by a helper', ({ app }) => {
+  const page = (bad, label) => `<!doctype html><button id="edit">Note</button><div id="sheet"></div><script>
+const el = (id) => document.getElementById(id); let kept = null;
+async function api(how, path, body) { const r = await fetch(path, { method: how, body }); if (!r.ok) throw new Error('no'); return r.json(); }
+async function loadNote(room) { let got = null; try { got = await api('GET', '/api/rooms/' + room + '/note'); } catch (e) { ${bad} } kept = got; }
+function sheet(title, fields, action, run) { const go = document.createElement('button'); go.textContent = action; go.onclick = async () => { try { await run({ note: el('in').value }); } catch (e) { alert(e.message); } }; el('sheet').append(go); for (const f of fields) el('sheet').append(f.label); }
+el('edit').onclick = () => sheet('Room note', [{ name: 'note', label: 'The note', value: kept ? kept.note : '' }], 'Save', async ({ note }) => { await api('POST', '/api/rooms/7/${label}', note); });
+el('sheet').onclick = () => loadNote('7');
+</script>`;
+  const f = only(app({ 'index.html': page('', 'note') }, {}), 'over'); assert.match(f.says, /“Room note” opens with “The note” empty/); assert.equal(f.line, 4);
+  none(app({ 'index.html': page("alert('The note could not be loaded');", 'note') }, {})); only(app({ 'index.html': page('', 'lines') }, {}), 'quiet-read');
+});
+
 // ---------- reach and rank ----------
 
 test('6: routes made one by one are put together, and a screen that names one does not draw it', ({ app, scan }) => {
@@ -283,7 +332,62 @@ test('a fault is ranked by harm and by the screens that reach it', ({ app }) => 
   const f = app({ 'src/App.tsx': `import { Routes, Route } from 'react-router-dom';\nimport { Everywhere } from './every'; import { Once } from './once';
 const A = () => <Everywhere />; const B = () => <Everywhere />; const C = () => <div><Everywhere /><Once /></div>; const D = () => <Everywhere />;
 export const App = () => <Routes><Route path="/" element={<A />} /><Route path="/b" element={<B />} /><Route path="/c" element={<C />} /><Route path="/d" element={<D />} /></Routes>;`, 'src/every.tsx': bad('Everywhere', '/api/a'), 'src/once.tsx': bad('Once', '/api/b') }, { react: '19', 'react-router-dom': '7' });
-  assert.deepEqual(f.map((x) => [x.component, x.screens.length, x.score]), [['Everywhere', 4, 12], ['Once', 1, 4]]);
+  assert.deepEqual(f.map((x) => [x.component, x.screens.length, x.score]), [['Everywhere', 4, 6], ['Once', 1, 4]]);
+});
+
+test('a small thing missing beside “Delete” comes before the same thing on many screens', ({ app }) => {
+  const list = (name, act) => `export function ${name}() {
+  const [open, setOpen] = useState(false); const { data } = useQuery({ queryKey: ['${name}'], queryFn: () => send('/api/${name}').then((r) => r.json()) }); const go = useMutation({ mutationFn: () => send('/api/me', { method: 'DELETE' }) });
+  return <div>{data?.length ? <section><h2>What goes with it</h2><ul>{data.map((o) => <li key={o.id}>{o.name}</li>)}</ul></section> : null}${act}{go.isError && <p>Could not do it</p>}</div>;
+}\n`;
+  const head = `${HOOKS}${QUERY}`; const routes = Array.from({ length: 20 }, (_, i) => `<Route path="/p${i}" element={<Bar />} />`).join('');
+  const f = app({ 'src/parts.tsx': head + list('Bar', '') + list('Danger', '<button disabled={go.isPending} onClick={() => go.mutate()}>Delete my account</button>'),
+    'src/App.tsx': `import { Routes, Route } from 'react-router-dom';\nimport { Bar, Danger } from './parts';\nexport const App = () => <Routes>${routes}<Route path="/settings" element={<Danger />} /></Routes>;` }, { react: '19', '@tanstack/react-query': '5', 'react-router-dom': '7' });
+  assert.deepEqual(f.map((x) => [x.component, x.screens.length, x.score]), [['Danger', 1, 9], ['Bar', 20, 6]]);
+  assert.match(f[0].says, /“Delete my account” can still be pressed without it/); assert.match(f[0].why, /times 3 because “Delete my account” cannot be taken back/);
+});
+
+test('several requests lost in one function are one fault, in words a person would use', ({ app }) => {
+  const f = only(app(`${HOOKS}async function openWork(set) { const ask = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error('no'); return r.json(); }; let a = null; let b = null; try { a = await ask('/api/tags'); } catch {}
+  try { b = await ask('/api/pints'); } catch {} set(a && b ? [a, b] : null); }
+export function Work() { const [x, set] = useState(null); return <div>{x && <p>{x[0]}{x[1]}</p>}<button onClick={() => openWork(set)}>Open</button></div>; }`), 'quiet-read');
+  assert.match(f.says, /“open work” goes on without “tags” and “pints”/); assert.match(f.note, /the same in this function at line 3/);
+});
+
+test('2: what the page says after a press that could not load is quoted', ({ app }) => {
+  const f = only(app(`${HOOKS}export function Find() { const [found, setFound] = useState(null);
+  const loadRooms = async () => { let r = []; try { const got = await fetch('/api/rooms'); if (!got.ok) throw new Error('no'); r = await got.json(); } catch {} setFound(r); };
+  return <div><button onClick={() => loadRooms()}>Look</button>{found && (found.length ? found.map((x) => <p key={x.id}>{x.name}</p>) : <p>There are no rooms here</p>)}</div>; }`), 'quiet-read');
+  assert.match(f.says, /If “rooms” cannot be loaded, the page says “There are no rooms here”/); assert.equal(f.harm, 4);
+});
+
+// ---------- weak evidence is a doubt ----------
+
+test('a failure handed to something the scan cannot read is a doubt, and so is a query client it never found', ({ app, scan, dir }) => {
+  const page = (bad) => `import { bus } from 'some-bus';\nexport const Remove = () => <button onClick={async () => { try { const r = await fetch('/x', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${bad} } }}>Remove</button>;`;
+  none(app(page("bus.emit('failed', e);"), { react: '19' })); assert.match(JSON.stringify(scan().unsure), /cannot read/);
+  only(app(page("bus.emit('closed');"), { react: '19' }), 'quiet');
+  fs.rmSync(path.join(dir, 'src'), { recursive: true });
+  const list = LIST('return <div>{data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>}</div>;');
+  none(app({ 'src/App.tsx': `${list} // QueryClient comes from a package` })); assert.match(JSON.stringify(scan().unsure), /query client was not found/);
+});
+
+test('4: a button from a package may switch itself off, so a second press is a doubt', ({ app, scan }) => {
+  const page = (from, B) => `${QUERY}${from}export function New() { const create = useMutation({ mutationFn: () => send('/api/rooms', { method: 'POST' }) }); return <div>{create.isError && <p>Could not create it</p>}<${B} onClick={() => create.mutate()}>Create room</${B}></div>; }`;
+  none(app(page("import { Button } from 'some-kit';\n", 'Button'))); assert.match(JSON.stringify(scan().unsure), /package/);
+  only(app(page('', 'button')), 'twice');
+});
+
+test('a write no part of the app ever tells of, four times over, is one doubt and not four faults', ({ app, scan }) => {
+  const page = (told) => `${QUERY}${['a', 'b', 'c', 'd'].map((x) => `export function P${x}() { const go = useMutation({ mutationFn: () => send('/api/${x}', { method: 'DELETE' }) }); return <button disabled={go.isPending} onClick={() => go.mutate()}>Remove ${x}</button>; }\n`).join('')}${told}`;
+  none(app(page(''))); assert.match(JSON.stringify(scan().unsure), /shows nowhere/);
+  assert.equal(app(page("export function Pe() { const go = useMutation({ mutationFn: () => send('/api/e', { method: 'DELETE' }) }); return <div>{go.isError && <p>Could not</p>}<button disabled={go.isPending} onClick={() => go.mutate()}>Remove e</button></div>; }")).length, 4);
+});
+
+test('a scan that runs out of time says how far it got', ({ app, run }) => {
+  app("export const A = () => <button onClick={() => fetch('/api/x', { method: 'POST' })}>Go</button>;");
+  const r = run('--minutes', '0.000001'); assert.match(r.stdout, /Stopped after 0.000001 minutes, the time it was given/); assert.doesNotMatch(r.stdout, /No fault found/);
+  assert.equal(JSON.parse(run('--json').stdout).read.stopped, null); assert.equal(run('--minutes', '0').status, 2);
 });
 
 // ---------- what was read, and honesty ----------
