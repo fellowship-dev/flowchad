@@ -1,6 +1,6 @@
 ---
 name: flow-scan
-description: Reads a web app's source and prints a ranked list of faults in how its screens handle state — failed requests nobody is told about, empty states shown as the truth, screens left busy, double sends, dead links. No flows, no browser, no model call, nothing to install. Usage /flow-scan [repo] [--html <out.html>]
+description: Reads a web app's source and prints a ranked list of faults in how its screens handle state — failed requests nobody is told about, empty states shown as the truth, screens left busy, double sends, dead links, empty forms saved over the real thing. No flows, no browser, no model call, nothing to install. Usage /flow-scan [repo] [--html <out.html>]
 user_invocable: true
 ---
 
@@ -16,10 +16,10 @@ One command on a repository with no setup: what would leave a person stuck, misl
 ```
 
 ```bash
-node .flowchad/skills/flow-scan/scripts/scan.mjs <repo> [--json] [--html <out.html>] [--top <n>]
+node .flowchad/skills/flow-scan/scripts/scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>]
 ```
 
-Node 18 or later. Nothing is installed, nothing of the repository is run, nothing leaves the machine. Exit: 0 scanned, 1 not an app it understands (it says why), 2 bad input.
+Node 18 or later. It stops after 10 minutes unless `--minutes` says otherwise, and then says how many components it got to; the most used come first. Nothing is installed, nothing of the repository is run, nothing leaves the machine. Exit: 0 scanned, 1 not an app it understands (it says why), 2 bad input.
 
 ## How it knows
 
@@ -34,17 +34,22 @@ It does not search for patterns. It parses the code and works through every comp
 | 5 | A part of a screen that waits for a value nothing sets |
 | 6 | A link to a page the app does not have |
 | 7 | A failure caught and dropped after a person acted, or "Saved" shown although it failed |
+| 8 | A form that opens empty because its content could not be loaded, and whose "Save" writes that emptiness over the real thing |
 
 ## How it ranks
 
-`score = harm × (1 + log2(screens that reach it))`. Each doubling of the screens adds the harm once more. A piece shown in place of the page (a sign-in wall) counts as one screen; code no named screen reaches counts as one.
+`score = harm × 3 if it cannot be undone × min(2, 1 + log2(screens that reach it) / 4)`, then harm, then how sure.
+
+- **What the person is about to do counts most.** The three applies when the fault is in an action that cannot be taken back (delete, pay, buy, send, publish, transfer), when such an action can still be pressed beside what is missing, and when something saved is written over. A missing piece beside "Delete my account" on one screen scores 9; the same piece missing on every screen scores 6 at most.
+- **Screens** add a quarter of the harm for each doubling, up to twice the harm at 16. A piece shown in place of the page (a sign-in wall) counts as one screen; code no named screen reaches counts as one.
+- A write that mostly follows another one (registering for notifications after signing in) is harm 2, not 4: it is not what the person asked for.
 
 | Harm | When |
 |------|------|
-| 5 | Stuck until a reload, or told something false about what they did |
+| 5 | Stuck until a reload, told something false about what they did, or their earlier work is written over |
 | 4 | Something they did was lost, or the screen states something untrue |
 | 3 | Something they need is missing, or done twice |
-| 2 | A smaller thing (a read, a copy) fails without a word |
+| 2 | A smaller thing (a read after a press) fails without a word |
 
 ## Process
 
@@ -55,15 +60,16 @@ It does not search for patterns. It parses the code and works through every comp
 
 ## What it says when it is not sure
 
-- **Could not tell**: counted with the reason (a component too large, a failure handed to a package, a form from a package that may stop a second press itself, an answer the screen takes for granted, a request no screen led to). Never reported as a fault, never as a pass.
-- **Apart**: small parts quietly missing when a request fails, and failures the code says are meant. Often right; listed in `--json` and `--html`, not ranked.
+- **Could not tell**: counted with the reason (a component too large, a failure handed to a package, a form from a package that may stop a second press itself, an answer the screen takes for granted, a request no screen led to, a central place for failures the scan did not find). Weak evidence belongs here, not in the ranked list. Never reported as a fault, never as a pass.
+- **Apart**: small parts quietly missing when a request fails, a copy button that stays quiet, and failures the code says are meant. Often right; listed in `--json` and `--html`, not ranked.
 
 ## What it does not see
 
 - React and Preact only (TanStack Query, SWR, Apollo, axios, Zustand, Jotai, signals, plain `fetch`), and scripts in HTML pages. Vue, Svelte, Angular, and screens drawn by a server are counted, not read.
 - Requests through a generated client it does not know (gRPC, GraphQL codegen) are missed unless they go through a query or mutation hook.
 - A request handed as a value to a home-made hook (`useApi(fn)`) is followed only as far as that hook can be read.
-- A very large app takes minutes: the scan works through every screen several times, on purpose.
+- A very large app takes minutes: the scan works through every screen several times, on purpose. Stopped by the clock, two runs may reach different screens; a finished run always gives the same list.
+- Rule 8 needs to see that the read and the write share an address, or names when there is no address; a form that also sends what it could not read to another place is left out.
 - What only shows at run time: wrong answers from the server, races between two requests, layout, focus, offline caches. A walk finds those.
 - Whether a silence is meant. Only a person can say so.
 

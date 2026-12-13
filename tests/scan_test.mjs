@@ -121,6 +121,12 @@ test('7: "saved" shown although the request failed', ({ app }) => {
   none(app(page("try { await navigator.clipboard.writeText(text); toast.success('Copied'); } catch { toast.error('Could not copy'); }")));
 });
 
+test('7: “Copied” drawn without waiting for the copy fires; a copy that only stays quiet is listed apart', ({ app, scan }) => {
+  const page = (body) => `${HOOKS}export function Copy({ text }) { const [done, setDone] = useState(false); return <button onClick={() => { ${body} }}>{done ? 'Copied!' : 'Copy'}</button>; }`;
+  assert.match(only(app(page('navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 2000);')), 'done').says, /still says it worked: “Copied!”/);
+  none(app(page('navigator.clipboard.writeText(text).then(() => setDone(true));'))); assert.equal(scan().aside.length, 1);
+});
+
 test('1: a failed mutation nobody shows, against one the page shows and one the whole app toasts', ({ app }) => {
   const page = (shown) => `${QUERY}export function Remove({ id }) {
   const remove = useMutation({ mutationFn: () => send('/api/x/' + id, { method: 'DELETE' }) });

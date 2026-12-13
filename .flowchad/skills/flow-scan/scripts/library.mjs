@@ -309,13 +309,13 @@ const response = (good, full, node) => obj({
   ok: bool(good), status: lit(good ? 200 : 500), statusText: lit(''), redirected: FALSE, headers: sym('headers', { t: true }), body: sym('body', { t: true }), type: lit('basic'), url: sym('url', { t: true }),
   ...Object.fromEntries(['json', 'text', 'blob', 'arrayBuffer', 'formData'].map((n) => [n, native(n, () => ok(full))])), clone: native('clone', () => response(good, full, node)),
 }, { id: 'response' });
-export const pathOf = (v) => (!v ? null : v.k === 'lit' ? (typeof v.v === 'string' ? v.v : null) : v.k === 'cond' ? pathOf(v.a) || pathOf(v.b) : v.parts ? v.parts.map((p) => (p.k === 'lit' ? p.v : p.k === 'cond' && pathOf(p) ? pathOf(p) : '…')).join('') : null);
+const pathOf = (m, v) => { v = v && m.settle(v); return !v ? null : v.k === 'lit' ? (typeof v.v === 'string' ? v.v : null) : v.k === 'cond' ? pathOf(m, v.a) || pathOf(m, v.b) : v.parts ? v.parts.map((p) => { p = m.settle(p); return p.k === 'lit' ? p.v : p.k === 'cond' || p.parts ? pathOf(m, p) ?? '…' : '…'; }).join('') : null; };
 function fetchCall(m, a, node) {
   const o = a[1]; const how = o?.k === 'obj' ? m.settle(opt(m, o, 'method')) : UNDEF;
   const verb = how.k === 'lit' ? String(how.v || 'GET').toUpperCase() : how.k === 'cond' ? '?' : 'GET';
   const url = a[0]?.k === 'sym' && a[0].parts ? a[0].parts.map((p) => (p.k === 'lit' ? p.v : '…')).join('') : a[0]?.k === 'lit' ? a[0].v : null;
   const none = sym(`body@${spot(node)}`, { t: true });
-  return m.request({ node, what: 'fetch', url, path: pathOf(a[0]), data: o?.k === 'obj' ? opt(m, o, 'body') : null, aside: isLit(opt(m, o?.k === 'obj' ? o : obj(), 'keepalive') ?? FALSE, true), write: verb !== 'GET' && verb !== 'HEAD' && verb !== '?', value: response(true, sym(m.answerId(node), { t: true, full: true }), node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: none.id }, node) });
+  return m.request({ node, what: 'fetch', url, path: pathOf(m, a[0]), data: o?.k === 'obj' ? opt(m, o, 'body') : null, aside: o?.k === 'obj' && m.truth(opt(m, o, 'keepalive')) !== false, write: verb !== 'GET' && verb !== 'HEAD' && verb !== '?', value: response(true, sym(m.answerId(node), { t: true, full: true }), node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: none.id }, node) });
 }
 function clientCall(m, c, a, node) {
   const name = c.path.split('.').pop();
@@ -325,7 +325,7 @@ function clientCall(m, c, a, node) {
   const full = sym(m.answerId(node), { t: true, full: true });
   const o = a.find((x) => x?.k === 'obj' && x.props.has('method')); const verb = o ? m.settle(opt(m, o, 'method')) : UNDEF;
   const write = /^\$?(?:post|put|patch|delete|mutate)$/i.test(name) || (verb.k === 'lit' && !/^(?:get|undefined)$/i.test(String(verb.v)));
-  const sent = { path: c.kind === 'hono' ? c.path.replace(/\./g, '/') : pathOf(a[0]) || (o && pathOf(opt(m, o, 'url'))), data: arr(a) };
+  const sent = { path: c.kind === 'hono' ? c.path.replace(/\./g, '/') : pathOf(m, a[0]) || (o && pathOf(m, opt(m, o, 'url'))), data: arr(a) };
   if (c.kind === 'axios') return hooked(m, c, m.request({ node, what: c.path, write, ...sent, value: obj({ data: full, status: lit(200), headers: sym('headers', { t: true }) }), none: obj({ data: { k: 'empty', id: full.id }, status: lit(200) }) }));
   if (c.kind === 'hono') return m.request({ node, what: c.path, write, ...sent, value: response(true, full, node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: full.id }, node) });
   return m.request({ node, what: c.path, write, ...sent });
@@ -533,7 +533,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (/\b(?:observer|connect|with[A-Z]\w*)\(/.test(id) && isFn(args[0])) return args[0];
   const path = args.slice(0, 2).find((x) => x && ((x.k === 'lit' && typeof x.v === 'string') || x.parts));
   const start = path && (path.k === 'lit' ? path.v : path.parts[0].k === 'lit' ? path.parts[0].v : '');
-  if (start && /^(?:\/api\/|https?:\/\/)/.test(start) && !m.initial && !/^(?:startsWith|endsWith|includes|open\w*|\w*URL|\w*[lL]ink|match|navigate|push|replace|split|test|cn|replaceAll)$/.test(name)) return m.request({ node, what: id, url: start, path: pathOf(path), data: arr(args), write: !READS.test(name) && args.some((x) => x?.k === 'lit' && /^(?:POST|PUT|PATCH|DELETE)$/.test(x.v)) || /^(?:post|put|patch|delete)/i.test(name) });
+  if (start && /^(?:\/api\/|https?:\/\/)/.test(start) && !m.initial && !/^(?:startsWith|endsWith|includes|open\w*|\w*URL|\w*[lL]ink|match|navigate|push|replace|split|test|cn|replaceAll)$/.test(name)) return m.request({ node, what: id, url: start, path: pathOf(m, path), data: arr(args), write: !READS.test(name) && args.some((x) => x?.k === 'lit' && /^(?:POST|PUT|PATCH|DELETE)$/.test(x.v)) || /^(?:post|put|patch|delete)/i.test(name) });
   const ran = args.filter(isFn).map((a) => tryOnce(m, a, node));
   const bad = ran.find((p) => p?.s === 'fail' && p.f); const wait = ran.find((p) => p?.s === 'pending');
   if (QUIET.test(id)) return /^(?:localStorage|sessionStorage)/.test(id) && name === 'getItem' ? sym(`${id}(${args.map((x) => m.ser(x))})`) : out();
