@@ -59,9 +59,10 @@ export const askedWith = (routes) => ({ call, onPage, complain }) => async (inpu
     complain(`The page asked for ${method} ${asked}, which nothing answers`);
     throw new TypeError('Failed to fetch');
   }
-  const signal = init.signal ?? input.signal; signal?.throwIfAborted();
+  const signal = init.signal ?? input.signal;
   let body; try { body = await sent(input, init); } catch (e) { complain(`The page sent ${method} ${asked} with ${e.message}, which this mockup does not read`); throw new TypeError('Failed to fetch'); }
   const data = some(Object.fromEntries(Object.entries({ params: some(hit.params), query: some(fields(url.searchParams)), body }).filter(([, v]) => v !== undefined)));
+  signal?.throwIfAborted();
   // a request the app gave up on is over for the app; the server still has it
   const givenUp = signal && new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
   try {

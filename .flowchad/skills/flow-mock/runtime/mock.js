@@ -35,7 +35,8 @@ const TOO_LONG = 30_001; // and past here nobody waits for them
 
 export function installMock(config) {
   let asked = null;
-  for (const text of [window.name, decodeURIComponent(location.search.slice(1))]) try { asked = JSON.parse(text); break; } catch { /* not there */ }
+  // (the browser's own address, by a name that no build puts another in place of: address.js)
+  for (const text of [window.name, decodeURIComponent(self.location.search.slice(1))]) try { asked = JSON.parse(text); break; } catch { /* not there */ }
   const sent = !!asked?.steps; // to a state, even when that is the first one
   asked = { scenario: Object.keys(config.scenarios)[0], steps: [], auto: true, still: false, ...asked };
 

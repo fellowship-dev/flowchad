@@ -68,6 +68,7 @@ await test('what the app sent arrives however it was sent, and what cannot be re
   for (const [b, as] of [['{"b":2}', { b: 2 }], [form, read], [new URLSearchParams('a=1'), { a: '1' }]]) { await get(new Request(to, { method: 'POST', body: b })); assert.deepEqual(got.pop(), ['save', { body: as }]); }
   await get('/find?tag=x&tag=y&q=z'); assert.deepEqual(got.pop(), ['find', { query: { tag: ['x', 'y'], q: 'z' } }]);
   await get('https://api.example/save'); assert.equal(got.pop()[0], 'far');
+  const had = globalThis.flowWindow; globalThis.flowWindow = { location: { href: 'https://me.example/#/a' } }; await get('https://me.example/find'); assert.equal(got.pop()[0], 'find'); globalThis.flowWindow = had;
   await assert.rejects(get('https://api.example/find'), TypeError); await assert.rejects(body(new Blob(['x'])), TypeError); assert.equal(got.length, 0);
   assert.deepEqual(gaps, ['The page asked for GET https://api.example/find, which nothing answers', 'The page sent POST /save with a body of the kind Blob, which this mockup does not read']);
 });
@@ -75,6 +76,7 @@ await test('a request that the app gives up on ends for the app', async () => {
   let asked = 0; let answer; const get = askedWith({ 'GET /find': 'find' })({ call: () => { asked++; return new Promise((done) => { answer = done; }); }, onPage: () => true, complain: assert.fail });
   const named = (e) => e.name === 'AbortError'; await assert.rejects(get('/find', { signal: AbortSignal.abort() }), named); assert.equal(asked, 0);
   const stop = new AbortController(); const going = get('/find', { signal: stop.signal }); setTimeout(() => stop.abort(), 5); await assert.rejects(going, named); assert.equal(asked, 1); answer(1);
+  for (const input of ['/find', new Request('https://app.invalid/find')]) { const now = new AbortController(); const soon = input.url ? get(new Request(input, { signal: now.signal })) : get(input, { signal: now.signal }); now.abort(); await assert.rejects(soon, named); } assert.equal(asked, 1);
   const late = new AbortController(); const done = get('/find', { signal: late.signal }); setTimeout(() => answer(1), 5); assert.equal((await done).status, 200); late.abort();
 });
 await test('a style sheet is followed into the packages that its packages pull in', () => {
@@ -381,10 +383,14 @@ await test('an address in memory changes after the #, tells of it, goes back, an
   history.pushState(null, '', '#/d'); history.forward(); await soon(); assert.equal(location.hash, '#/d');
   for (const leave of [() => location.assign('https://else.example/'), () => { location.href = '/other'; }, () => { location.search = '?x'; }]) assert.throws(leave, /the app left for/);
   location.reload(); assert.deepEqual(told.splice(0), ['flow-mock:reload']); history.go(0); await soon(); assert.deepEqual(told.splice(0), ['flow-mock:reload']);
+  // the browser's own address changed past this one; an event of ours is not that
+  const hears = {}; const add = win.addEventListener; win.addEventListener = (type, fn) => { hears[type] = fn; }; memoryWindow('https://app.example/'); win.addEventListener = add;
+  assert.throws(() => hears.hashchange({ isTrusted: true }), /the browser's own address/); hears.hashchange({ isTrusted: false });
   // set as a whole, and followed from a plain link
   const held = memoryWindow('https://app.example/#/a'); held.location = '#/b'; assert.equal(held.location.hash, '#/b'); assert.throws(() => { held.location = '/checkout'; }, /the app left for/); assert.equal(held.location.hash, '#/b');
   let heard; win.addEventListener('hashchange', (e) => { heard = [e.oldURL, e.newURL]; }, { once: true }); await soon(); assert.deepEqual(heard, ['https://app.example/#/a', 'https://app.example/#/b']);
-  const link = (target, keys) => { win.closest = (q) => (q === 'a[href^="#"]' ? { target, getAttribute: () => '#/c' } : null); const e = Object.assign(new Event('click', { cancelable: true }), { button: 0, ...keys }); win.dispatchEvent(e); return e.defaultPrevented; };
+  const link = (target, keys) => { win.closest = (q) => (q === 'a[href^="#"]' ? { target, getAttribute: () => '#/c' } : null); const e = Object.assign(new Event('click', { cancelable: true }), { button: 0, ...keys }); if (keys?.handled) e.preventDefault(); win.dispatchEvent(e); return e.defaultPrevented; };
+  link('', { handled: true }); assert.notEqual(location.hash, '#/c');
   assert.equal(link('', { metaKey: true }), false); assert.equal(link('_blank'), false); assert.notEqual(location.hash, '#/c'); assert.equal(link(''), true); assert.equal(location.hash, '#/c'); await soon();
   if (had === undefined) delete globalThis.window; else globalThis.window = had;
 });
