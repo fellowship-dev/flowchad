@@ -134,6 +134,7 @@ function againIn(looks) {
 // Pixels that are off by the least a screen can show, in pages that are equal in all else.
 const faintIn = (looks) => { const by = Object.entries(looks).filter(([, l]) => l.faint); return by.length ? ` ${by.map(([size, l]) => `On a ${size}, ${l.faint} ${l.faint === 1 ? 'pixel differs' : 'pixels differ'} by one shade, which nobody can see.`).join(' ')}` : ''; };
 
+const BOTH = 'look at both, and press on each: a message that goes after some seconds waits for that.';
 // What could still change the page when it was read: of the state itself, and by control of
 // what a press in it came to.
 function stillIn(looks) {
@@ -163,10 +164,10 @@ export function verdictOf(looks) {
   if (sure) {
     // what only a press shows, nobody would look for
     const still = !found.size ? ' The two look the same until then.' : '';
-    return { verdict: 'differs', says: `${what}${still}${keys.size ? ` ${sentence(when)}the page was still changing when read (${changing}): look at both.${loose && ` ${loose}`}` : ''}${not}${again}` };
+    return { verdict: 'differs', says: `${what}${still}${keys.size ? ` ${sentence(when)}the page was still changing when read (${changing}): ${BOTH}${loose && ` ${loose}`}` : ''}${not}${again}` };
   }
-  if (what || loose) return { verdict: 'moving', apart: true, says: `Different when read${when && `, ${when.trim()}`}, while still changing (${changing}): look at both. ${[what, loose].filter(Boolean).join(' ')}${not}${again}` };
-  const look = `${when}this page was still changing (${changing}): look at both.`;
+  if (what || loose) return { verdict: 'moving', apart: true, says: `Different when read${when && `, ${when.trim()}`}, while still changing (${changing}): ${BOTH} ${[what, loose].filter(Boolean).join(' ')}${not}${again}` };
+  const look = `${when}this page was still changing (${changing}): ${BOTH}`;
   if (not) return { verdict: 'unknown', says: `Nothing differs in what could be compared${changing ? `, but ${look}` : '.'}${not}${again}` };
   if (changing) return { verdict: 'moving', says: `Same when read, but ${look}${again}` };
   const tried = new Set(sizes.flatMap(([, l]) => Object.keys(l.before.presses))).size;
@@ -238,11 +239,12 @@ async function look(use, url, state) {
     use(async (page) => {
       await visit(page, url, state); const got = await read(page);
       const { shots, gaps } = await pictures(page); const upset = await page.evaluate(() => globalThis.flowMock.loud[0]); if (upset) gaps.push(`the page as it scrolls, where it says: ${upset}`);
-      return { ...got, shots, gaps };
+      // what only starts once it is scrolled to is due on this visit alone
+      return { ...got, shots, gaps, still: shots.length > 1 ? await goesOn(page) : null };
     }),
     use(async (page) => { await visit(page, url, state); return { ...await read(page), still: await goesOn(page) }; }),
   ]);
-  const { nodes, controls, keyboard, typing, gaps: unread, drawn, moves, c, still } = again; const { shots, gaps } = first;
+  const { nodes, controls, keyboard, typing, gaps: unread, drawn, moves, c } = again; const { shots, gaps } = first; const still = again.still || first.still;
   const why = c.trouble || c.loud[0] || (Object.values(c.states).flat().includes(state.id) ? null : `it is in ${Object.values(c.states).flat().join(', ') || 'no state that is known'}`);
   const unsure = first.nodes.length !== nodes.length;
   const varies = unsure ? [] : nodes.flatMap((n, i) => (JSON.stringify(n) === JSON.stringify(first.nodes[i]) ? [] : [i]));

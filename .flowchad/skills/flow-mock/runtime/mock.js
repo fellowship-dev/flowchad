@@ -113,7 +113,7 @@ export function installMock(config) {
   // that time passed whenever `holdTime` is on.
   const native = { set: window.setTimeout.bind(window), clear: window.clearTimeout.bind(window) };
   let holdTime = asked.still || sent;
-  const short = new Set(); const slow = new Map(); let made = 0;
+  const short = new Set(); const slow = new Map(); const went = new Map(); let made = 0; // went: the timers that were held -> what they run as
   // The clock stands still while time is held: an app that takes the time of day
   // into account, as a message does that was pointed at, would differ by the second.
   // (sides.mjs brings a clock of its own, scripts/clock.mjs, which stands still by itself)
@@ -127,10 +127,10 @@ export function installMock(config) {
     if (ms < SLOW) short.add(id);
     return id;
   };
-  window.clearTimeout = (id) => { if (slow.delete(id)) return; short.delete(id); native.clear(id); };
+  window.clearTimeout = (id) => { if (slow.delete(id)) return; const to = went.get(id) ?? id; short.delete(to); native.clear(to); };
   const passTime = () => { const due = [...slow.values()].sort((a, b) => a.ms - b.ms); slow.clear(); if (due.length) { if (clock !== null) clock += due.at(-1).ms; else behind -= due.at(-1).ms; } for (const t of due) t.run(); };
   // The person took over: what was held runs its usual time from now.
-  const letTimeRun = () => { holdTime = false; if (clock !== null) { behind = RealDate.now() - clock; clock = null; } for (const [id, t] of slow) { slow.delete(id); window.setTimeout(t.run, t.ms); } };
+  const letTimeRun = () => { holdTime = false; if (clock !== null) { behind = RealDate.now() - clock; clock = null; } for (const [id, t] of slow) { slow.delete(id); went.set(id, window.setTimeout(t.run, t.ms)); } };
 
   // ---------- the made-up server ----------
 
@@ -360,7 +360,7 @@ export function installMock(config) {
 
   const mock = {
     call, config, loud, hurry: () => asked.still || busy || failing.size > 0,
-    configuration, controls, control, settled, perform, states, lastWrite: () => lastWrite,
+    letTimeRun, configuration, controls, control, settled, perform, states, lastWrite: () => lastWrite,
     // for runtime/react-query.js: how many calls were made, and letting go of some
     made: () => calls,
     forget: (ids) => { for (const id of ids) { const i = pending.findIndex((c) => c.id === id); if (i >= 0) { pending.splice(i, 1); changed(); } } },

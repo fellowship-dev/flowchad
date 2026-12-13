@@ -72,8 +72,8 @@ under a Today / Proposed switch, and both keep their state.
    time to come to something, and then the page is read. If something is still due that
    changes the page (a timer, an animation, a worker, work that never pauses), the state is
    neither "Same" nor "Differs" but "Still changing", and says what was due: "Same when
-   read, but this page was still changing: look at both", or "Different when read, while
-   still changing". Do look at both. What a timer or a loop does is seen by letting it come
+   read, but this page was still changing: look at both, and press on each", or "Different when read, while
+   still changing". Do: there a message that goes after some seconds waits for a press. What a timer or a loop does is seen by letting it come
    once the page was read: one that changes nothing, such as a poll without an answer, does
    not count.
    A state that one side cannot be brought to, or where something could not be looked at, is
@@ -102,6 +102,9 @@ pressed: one that is dead on one side does not show. Not seen either, as the pag
   for one stands still, and is not "still changing"; others are seen at one moment
 - what came and went before the page was read
 - a timer or loop that changes nothing in the ten seconds after the reading, and then does
+- what comes while the page is scrolled and is over before its end, but in the pictures
+- how often a page tried what fails in real time, such as a WebSocket: one that counts its
+  tries can read "Differs" against itself
 - work of the browser's own that takes longer than a quarter of a second and is not waited
   for, such as a large picture made from a canvas
 - movement in an animated WebP or PNG, a GIF in the background, or a drawing that starts

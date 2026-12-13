@@ -149,7 +149,7 @@ export function eyes() {
     const free = ([x, y]) => { for (let n = document.elementFromPoint(x, y); n; n = above(n)) if (n instanceof Element && pressable(n)) return false; return true; };
     return [[0, 0], [w, 0], [0, h], [w, h]].find(free) || [0, 0];
   }
-  // How it is now, at rest. `all` adds the colours and sizes from top to bottom.
+  // How it is once it had its time. `all` adds the colours and sizes from top to bottom.
   async function now(all) {
     await globalThis.flowTime.rest(); const { nodes, full, keyboard, gaps } = read();
     return { nodes, full, keyboard, gaps, arrived, left, asked: asked.slice(before), drawn: all ? drawn() : null, c: keep(() => globalThis.flowMock.configuration()) };
@@ -159,10 +159,7 @@ export function eyes() {
     const el = pressables().find((p) => p.key === key)?.el; if (el) spot(el); const was = await now(all); const point = el && spot(el); pressed = el; if (el) listen.call(el, 'click', arrive, true); before = asked.length; arrived = false; left = null; came = false; return { was, point };
   }
   // What was still due when it was read, and changes the page. The timers of some seconds
-  // are with mock.js, which lets them come when it is told that time passed.
-  async function goesOn() {
-    const what = await globalThis.flowTime.goesOn(); if (what || !globalThis.flowMock.configuration().time) return what;
-    const was = read().full; await globalThis.flowMock.perform({ do: 'time' }); return read().full === was ? null : 'a timer of some seconds';
-  }
+  // that mock.js holds go to the page's clock first, so that one there lets all of them come.
+  const goesOn = () => { globalThis.flowMock.letTimeRun(); return globalThis.flowTime.goesOn(); };
   globalThis.flowEyes = { read, drawn, every, now, goesOn, ready, off, tapped, focus: () => pressed.focus({ preventScroll: true }) };
 }

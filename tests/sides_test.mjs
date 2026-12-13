@@ -101,15 +101,15 @@ test('a difference at one size is a difference, and says where', () => {
 });
 test('a page that was still changing is neither the same nor different, and says what was due', () => {
   const at = (more, page) => ({ before: look(more), after: look({ ...more, ...(page ? { page } : {}) }), share: 0 }); const due = { still: 'a timer every 3 s' };
-  assert.deepEqual(verdictOf({ phone: at(due), desktop: at({}) }), { verdict: 'moving', says: 'Same when read, but this page was still changing (a timer every 3 s): look at both.' });
-  const apart = verdictOf({ phone: at(due, words('B')) }); assert.equal(apart.verdict, 'moving'); assert.equal(apart.apart, true); assert.equal(apart.says, 'Different when read, while still changing (a timer every 3 s): look at both. When read the proposal showed “B”. When read today’s page showed “A”.');
+  assert.deepEqual(verdictOf({ phone: at(due), desktop: at({}) }), { verdict: 'moving', says: 'Same when read, but this page was still changing (a timer every 3 s): look at both, and press on each: a message that goes after some seconds waits for that.' });
+  const apart = verdictOf({ phone: at(due, words('B')) }); assert.equal(apart.verdict, 'moving'); assert.equal(apart.apart, true); assert.equal(apart.says, 'Different when read, while still changing (a timer every 3 s): look at both, and press on each: a message that goes after some seconds waits for that. When read the proposal showed “B”. When read today’s page showed “A”.');
   assert.doesNotMatch(verdictOf({ phone: at(due, [...words('A'), el('section')]) }).says, /only the proposal/i);
   const gap = verdictOf({ phone: at({ ...due, gaps: ['x'] }) }); assert.equal(gap.verdict, 'unknown'); assert.match(gap.says, /still changing \(a timer every 3 s\).*Not compared: x/);
 });
 test('a press after which the page still changes takes nothing from what was found at rest', () => {
   const one = (to, more) => { const l = pressed(WORKS, { ...WORKS, ...to }, more); for (const s of [l.before, l.after]) s.stills = { 'button:Go': 'a worker' }; return verdictOf({ phone: l }); };
-  assert.equal(one({}).says, 'Same when read, but after a press on “Go” this page was still changing (a worker): look at both.');
-  const loose = one({ Go: 'nothing' }); assert.equal(loose.verdict, 'moving'); assert.match(loose.says, /^Different when read, after a press on “Go”, while still changing \(a worker\): look at both\. Press “Go”/);
+  assert.equal(one({}).says, 'Same when read, but after a press on “Go” this page was still changing (a worker): look at both, and press on each: a message that goes after some seconds waits for that.');
+  const loose = one({ Go: 'nothing' }); assert.equal(loose.verdict, 'moving'); assert.match(loose.says, /^Different when read, after a press on “Go”, while still changing \(a worker\): look at both, .* waits for that\. Press “Go”/);
   const sure = one({ Cancel: 'nothing' }); assert.equal(sure.verdict, 'differs'); assert.match(sure.says, /^Press “Cancel”.*it does nothing\. .*After a press on “Go” the page was still changing when read \(a worker\)/);
 });
 test('the sum counts what differs, what was still changing and what is the same apart', () => {

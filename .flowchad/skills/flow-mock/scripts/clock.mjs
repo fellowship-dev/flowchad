@@ -140,7 +140,8 @@ export function clock(at) {
     }
     await turn(); hold(); if (was !== stirs || busy()) await quiet(1);
   }
-  async function on(ms) { await quiet(1); hold(); const to = now + ms; while (due() <= to) await run(due()); now = to; move(); await quiet(1); }
+  // What watches for a thing to come into view is told a frame later: two, and it was.
+  async function on(ms) { await quiet(2); hold(); const to = now + ms; while (due() <= to) await run(due()); now = to; move(); await quiet(1); }
   function looks() {
     return [...roots].filter((root) => root.isConnected).flatMap((root) => [root === document ? document.documentElement.outerHTML : root.innerHTML,
       ...[...root.querySelectorAll('input, textarea, select')].map((el) => `${el.value} ${el.checked}`), ...[...root.querySelectorAll('*')].flatMap((el, i) => (el.scrollLeft || el.scrollTop ? `${i}: ${el.scrollLeft} ${el.scrollTop}` : [])), ...[...root.querySelectorAll('canvas')].map((c) => { try { return c.toDataURL(); } catch { return made; } })]).join('\n');

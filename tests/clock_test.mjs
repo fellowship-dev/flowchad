@@ -89,6 +89,7 @@ await comes('and each time it is told something', () => { const w = worker('onme
 await comes('one that never answers is said', () => { worker('1'); }, 'Wait', W);
 await comes('unless it was ended', () => { worker('1').terminate(); }, 'Wait');
 await comes('what the clock does not know of has a quarter of a second', () => { setTimeout(() => fetch('late.txt?after=100').then(() => say('come'))); }, 'come');
+await comes('an animation it starts has its time too', () => { setTimeout(() => fetch('late.txt?after=150').then(() => { d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600 }).onfinish = () => say('over'); })); }, 'over');
 await test('also when it only draws', async ({ at, rest }) => {
   await at(() => { const c = document.body.appendChild(document.createElement('canvas')); window.g = c.getContext('2d'); fetch('late.txt?after=150').then(() => { window.g.fillRect(0, 0, 9, 9); fetch('late.txt?after=150').then(() => window.g.fillRect(20, 0, 9, 9)); }); }); await rest();
   assert.equal(await at(() => window.g.getImageData(22, 2, 1, 1).data[3]), 255);
