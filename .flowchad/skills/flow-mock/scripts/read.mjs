@@ -25,6 +25,8 @@ export function eyes() {
   const within = (el) => closed.get(el) || el.shadowRoot;
   const above = (n) => n.parentNode || n.host || null;
   const holds = (el, n) => { for (; n; n = above(n)) if (n === el) return true; return false; };
+  // what is at `top` is this, is in it or is in its label
+  const under = (el, top) => holds(el, top) || [...(el.labels || [])].some((l) => holds(l, top));
   const every = (root = document.documentElement) => { const out = []; const walk = (el) => { out.push(el); for (const c of within(el)?.children || []) walk(c); for (const c of el.children) walk(c); }; walk(root); return out; };
   const focused = () => { let el = document.activeElement; while (el && within(el)?.activeElement) el = within(el).activeElement; return el === document.body || el === document.documentElement ? null : el; };
 
@@ -94,7 +96,7 @@ export function eyes() {
     const r = [...el.getClientRects()].find((x) => x.width >= 2 && x.height >= 2); if (!r) return null;
     const point = [r.left + r.width / 2, r.top + r.height / 2]; let top = document.elementFromPoint(...point);
     for (let root; top && (root = within(top)) && (root = root.elementFromPoint(...point)) && root !== top;) top = root;
-    return top && (holds(el, top) || [...(el.labels || [])].some((l) => holds(l, top))) ? point : null;
+    return top && under(el, top) ? point : null;
   }
   function keep(fn) { // whatever it scrolls is put back
     const were = every().filter((el) => el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth).map((el) => [el, el.scrollLeft, el.scrollTop]);
@@ -139,22 +141,29 @@ export function eyes() {
   // A finger's press comes from the browser a moment after it was sent, unless the page
   // takes the touch for itself: then nothing more comes, and that is known too.
   for (const type of ['mouseup', 'click', 'pointercancel', 'touchstart', 'touchend']) window.addEventListener(type, (e) => { if (!e.isTrusted) return; if (/^touch/.test(type)) globalThis.flowTime.turn().then(() => { came ||= e.defaultPrevented; }); else came = true; }, true);
-  const tapped = () => globalThis.flowTime.until(() => came, 5000);
+  // For 150 ms after a finger's press, by a clock of its own, the browser shows the thing as
+  // held down, and then puts the pointer back on it: a mouse that went away before that
+  // would still be there. So the press is over when nothing is held down any more.
+  const tapped = () => globalThis.flowTime.until(() => came && !document.querySelector(':active'), 5000);
+  // Where the mouse is off everything that can be pressed: the first such corner. The browser
+  // says that it moved before the page shows it, so that is waited for.
+  let away = null;
+  function off() {
+    const [w, h] = [innerWidth - 1, innerHeight - 1];
+    const free = ([x, y]) => { for (let n = document.elementFromPoint(x, y); n; n = above(n)) if (n instanceof Element && pressable(n)) return false; return true; };
+    return away = [[0, 0], [w, 0], [0, h], [w, h]].find(free) || [0, 0];
+  }
+  const gone = () => { const top = document.elementFromPoint(...away); return every().every((el) => !el.matches(':hover') || under(el, top)); };
   // How it is now, at rest. `all` adds the colours and sizes from top to bottom.
   async function now(all) {
-    const rests = await globalThis.flowTime.rest(); const { nodes, full, keyboard, gaps } = read();
+    let rests = await globalThis.flowTime.rest(); while (away && rests && !gone()) rests = await globalThis.flowTime.until(gone, 5000) && await globalThis.flowTime.rest();
+    const { nodes, full, keyboard, gaps } = read();
     return { rests, nodes, full, keyboard, gaps, arrived, left, asked: asked.slice(before), drawn: all ? drawn() : null, c: keep(() => globalThis.flowMock.configuration()) };
   }
   // Everything up to the press: scrolled to, and how the page is then.
   async function ready(key, all) {
     const el = pressables().find((p) => p.key === key)?.el; if (el) spot(el); await globalThis.flowTime.rest();
     const point = el && spot(el); const was = await now(all); pressed = el; if (el) listen.call(el, 'click', arrive, true); before = asked.length; arrived = false; left = null; came = false; return { was, point };
-  }
-  // Where the mouse is off everything that can be pressed: the first such corner.
-  function off() {
-    const [w, h] = [innerWidth - 1, innerHeight - 1];
-    const free = ([x, y]) => { for (let n = document.elementFromPoint(x, y); n; n = above(n)) if (n instanceof Element && pressable(n)) return false; return true; };
-    return [[0, 0], [w, 0], [0, h], [w, h]].find(free) || [0, 0];
   }
   globalThis.flowEyes = { read, drawn, every, now, ready, off, tapped, focus: () => pressed.focus({ preventScroll: true }) };
 }

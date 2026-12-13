@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { firstOf, sharesOf, unlike, verdictOf } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
+import { firstOf, pagesOf, sharesOf, unlike, verdictOf } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
 import { buildId } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
@@ -140,6 +140,11 @@ test('the page of one build is written as before', () => {
   const r = run('--page', 'b', ...ALL); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /2 states, 1 to go to/); assert.match(fs.readFileSync(path.join(tmp, 'b/index.html'), 'utf8'), /id="flaw"/);
   assert.equal(run('--page', 'b', '--before', 'b', ...ALL).status, 2);
 });
+{
+  let open = 0; let most = 0; const made = []; const browser = { newContext: async () => { most = Math.max(most, ++open); const c = { newPage: async () => ({ addInitScript: async () => {} }), close: async () => { open--; } }; made.push(c); return c; } };
+  const pages = pagesOf(browser, 3, 0); const done = await Promise.allSettled(Array.from({ length: 20 }, (_, i) => pages({}, false, async () => { await new Promise((go) => setTimeout(go, 2)); if (i % 5 === 0) throw new Error('x'); })));
+  test('no more pages are open at once than asked for, each in a context of its own, and all are closed', () => { assert.equal(most, 3); assert.equal(made.length, 20); assert.equal(open, 0); assert.equal(done.filter((d) => d.status === 'rejected').length, 4); });
+}
 
 console.log(failures ? `\n${failures} sides test(s) failed` : '\nall sides tests passed');
 process.exitCode = failures ? 1 : 0;

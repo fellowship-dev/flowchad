@@ -157,7 +157,7 @@ export function verdictOf(looks) {
 // Nothing is shared: each visit has a browser context of its own, with its own storage,
 // database and pointer, so what is done on one page, or at the same time, cannot change
 // what another shows. No more than `most` are open at a time.
-function pagesOf(browser, most, at) {
+export function pagesOf(browser, most, at) {
   const queue = []; let busy = 0;
   return async (viewport, hasTouch, fn) => {
     if (busy === most) await new Promise((go) => queue.push(go)); else busy++;

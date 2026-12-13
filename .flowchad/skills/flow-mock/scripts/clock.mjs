@@ -34,6 +34,11 @@ export function clock(at) {
   const Real = window.Date; const day = () => at + Math.floor(now);
   window.Date = new Proxy(Real, { construct: (d, args, as) => Reflect.construct(d, args.length ? args : [day()], as), apply: () => new Real(day()).toString(), get: (d, key) => (key === 'now' ? day : Reflect.get(d, key)) });
 
+  // to scroll smoothly is to move in real time
+  for (const on of [Element.prototype, window]) for (const name of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView']) {
+    const go = on[name]; if (go) on[name] = function (...args) { return go.apply(this, args.map((a) => (a?.behavior === 'smooth' ? { ...a, behavior: 'instant' } : a))); };
+  }
+
   // ---------- what goes on beside it ----------
 
   const wait = (what, ends) => { waits.add(what); let open = true; const done = () => { if (open) { open = false; waits.delete(what); stirs++; } }; ends(done); return what; };
