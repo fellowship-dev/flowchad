@@ -1,6 +1,6 @@
 # Flowchad — Developer Guide
 
-Flowchad is a **skills package** — AI-readable slash commands for automated UX QA. No build step. The few shipped scripts have tests in `tests/` (`bash tests/pulse_test.sh`; `bash tests/upload_gate_test.sh`; `bash tests/rules_lint_test.sh`; `bash tests/changed_test.sh`; `node tests/gate_test.mjs`; `node tests/flowmap_test.mjs`; `node tests/flowfile_test.mjs`; `node tests/coverage_test.mjs`; `node tests/linked_test.mjs`; `node tests/compare_test.mjs`; `PLAYWRIGHT_DIR=<dir with playwright> node tests/guard_test.mjs`, `tests/measure_test.mjs`, `tests/state_test.mjs` and `tests/compare_page_test.mjs`), run by `.github/workflows/tests.yml`: the script tests on macOS and Linux, the browser tests on Linux.
+Flowchad is a **skills package** — AI-readable slash commands for automated UX QA. No build step. The few shipped scripts have tests in `tests/` (`bash tests/pulse_test.sh`; `bash tests/upload_gate_test.sh`; `bash tests/rules_lint_test.sh`; `bash tests/changed_test.sh`; `node tests/gate_test.mjs`; `node tests/flowmap_test.mjs`; `node tests/flowfile_test.mjs`; `node tests/coverage_test.mjs`; `node tests/linked_test.mjs`; `node tests/compare_test.mjs`; `node tests/mock_test.mjs`; `PLAYWRIGHT_DIR=<dir with playwright> node tests/guard_test.mjs`, `tests/measure_test.mjs`, `tests/state_test.mjs` and `tests/compare_page_test.mjs`), run by `.github/workflows/tests.yml`: the script tests on macOS and Linux, the browser tests on Linux. `examples/openseo/` is a mockup of a real app, built and checked by `.github/workflows/mockup.yml`.
 
 ## Install / Distribute
 
@@ -20,12 +20,13 @@ Installs all skills into the agent directory (`.claude/skills/`, `.cursor/skills
 .flowchad/templates/          # Example flow YAMLs users copy and customize
 scripts/                      # Portable bash utilities called by skill specs
 agents/flowchad.md            # Claude Code subagent definition (source of truth; users copy it)
+examples/                     # A whole mockup of a real app (flow-mock), built in CI only
 docs/                         # Agent reference documentation
 specs/                        # Accepted feature specs
 QUALITY_SCORE.md              # Per-skill quality grades and open issues
 ```
 
-## The Thirteen Skills
+## The Fourteen Skills
 
 | Command | What it does |
 |---------|-------------|
@@ -41,6 +42,7 @@ QUALITY_SCORE.md              # Per-skill quality grades and open issues
 | `/flow-pulse [init\|run]` | Content-matched HTTP check of each flow's key step after a deploy |
 | `/flow-gate <name\|all>` | PASS/FAIL/INCOMPLETE before human testing; `--changed` lists flows a diff touches |
 | `/flow-atlas [--after <change>]` | Visual map by user flow: connected screenshots, entries, branches and outcomes; optional findings |
+| `/flow-mock <name>` | A mockup made of the app's own components around a made-up server, every state one tap away, its state chart checked by clicking |
 | `/evidence-upload` | Uploads reviewed screenshots/GIFs to the public evidence S3 bucket (opt-in) |
 
 ## Key Rules

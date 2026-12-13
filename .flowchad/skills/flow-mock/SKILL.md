@@ -1,0 +1,84 @@
+---
+name: flow-mock
+description: Make a mockup of a page out of the app's own components, with every state of its flow one tap away, and check by clicking that the flow's state chart is true. Usage /flow-mock <flow-name>
+user_invocable: true
+---
+
+# Flow Mock
+
+A page of the real app around a made-up server: the app's own components,
+styles and client code, with only the calls to the server replaced. A list
+beside it names every state of the flow and goes to any of them. The paths are
+not written by hand: a checker clicks through the page until nothing new turns
+up, and whatever the flow file and the page disagree about is reported.
+
+Use it to see and discuss a flow before or after it is built, to look at states
+that are hard to reach (a failure, a slow answer), and to find out whether the
+state chart is right. It is not a test of the server.
+
+## What you need
+
+- A flow file for each part of the page that changes on its own
+  ([flow-files.md](../flow-walk/references/flow-files.md)). A list, a section
+  below it and a dialog are three: a state chart has one state at a time.
+- A place that may install the app's packages. Never a person's own computer
+  without asking; CI is the default.
+- [references/setup.md](references/setup.md), the files to write for an app.
+  `examples/openseo/` in flowchad's repository is a whole one.
+
+## Process
+
+1. **Draw first.** Read the page's code and write the flow files, with what
+   each state shows and who causes each arrow. Run
+   `node flow-walk/scripts/flowfile.mjs <flows> --check`.
+2. **Find the server boundary:** the few files through which the page reaches the
+   server. `scripts/boundary.mjs` replaces them by name. An export it cannot
+   classify stops the build; do not guess around it.
+3. **Make up the server.** Follow the real server's rules and say where you did
+   not. An answer the real one never gives is a "what if" and is marked so.
+4. **Build, and look** at the pictures at 390 and 1200 pixels before going on. A
+   page that looks broken is a broken mockup, whatever the check says.
+5. **Check** with `scripts/explore.mjs`. Read every disagreement: fix the
+   drawing when the page is right, fix `states.js` when it reads the page wrong,
+   and report it when the app is wrong. Never loosen a rule to get to green.
+6. **Make the page** with `scripts/page.mjs`, then run `scripts/photograph.mjs`:
+   it picks every state at both sizes, as a reader would, then does the last
+   step to each one by hand inside a frame that may only run scripts, and fails
+   when the app does not land in it.
+7. **Prove the check** once for each app: plant a fault of each kind in a build
+   of its own and see that it is caught (`examples/openseo/planted.mjs`).
+
+## What the check reports
+
+| It says | Means |
+|---|---|
+| never reached, arrow never taken | Drawn, and the search never found it |
+| not drawn, arrow not drawn | Found on the page, and the flow file does not have it |
+| two states at once | Two rules of `states.js` claim the same moment |
+| wrong cause | The table names the wrong one of person and server |
+| cause never seen | The arrow was taken only by going to another tab and back, and the drawing names something else, such as a button |
+| silent failure | A call failed and no word that such a failure ever brings is on screen |
+| lost press | A press goes down on a control, the page moves it away, and no click comes of it. One finding for each state, with every control it happens to |
+| dead end | Nothing the page offers, the server or time changes anything |
+| closed loop | Several moments that lead only to each other |
+| no way on | One part of the page stays as it is until the person leaves, reloads or comes back from another tab, and the chart does not say it may (`a --> [*]`) |
+
+The first five fail the command. So does a check that did not finish: one cut short
+by time, a step that went wrong, a step that led to two places, or a sample that
+behaved otherwise. The report then opens with NOT FINISHED or lists it, and proves
+nothing. The others are faults of the app: they are
+reported with the clicks that lead there, and shown beside the state.
+
+## Say what was not tried
+
+The report says whether the search was exhausted and within what bounds. Repeat
+both whenever you quote it. "Exhausted" means that every step the plan allows was
+tried from every configuration found, not that the page has no other fault.
+A configuration is what is on screen plus what is known to lie behind it. When two
+moments share one and go on differently, something is missing from `hidden`
+([setup.md](references/setup.md)): find it, and never call the difference noise.
+
+The output holds the app's own code and its packages'. `scripts/notices.mjs` puts
+every licence into `NOTICES.txt`, which the page links to, and stops the build when
+one is missing. Check the app's own licence before sharing, say in `source` whose
+parts these are, and use made-up data only.

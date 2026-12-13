@@ -17,6 +17,7 @@
     "flow-pulse",
     "flow-gate",
     "flow-atlas",
+    "flow-mock",
     "evidence-upload"
   ],
   "install": {
