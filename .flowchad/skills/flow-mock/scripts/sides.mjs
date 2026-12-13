@@ -24,7 +24,7 @@ import { readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
 import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { buildId, pageData } from './page.mjs';
 import { eyes } from './read.mjs';
-import { SIZES } from './photograph.mjs';
+import { PRESSED_AT, SIZES } from './photograph.mjs';
 
 const quoted = (list) => { const cut = list.slice(0, 3).map((t) => `“${t.length > 60 ? `${t.slice(0, 60).replace(/\W+\w*$/, '')}…` : t}”`); if (list.length > 3) cut.push(`${list.length - 3} more`); return cut.length < 2 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut.at(-1)}`; };
 const without = (a, b) => a.filter((x) => !b.includes(x));
@@ -66,11 +66,9 @@ export function unlike(a, b, share, below = false) {
 
 // What a press comes to where the two differ. It is tried in two windows, with a finger
 // and with a mouse. Whether it is lost hangs on where the button lies, so on the window's
-// size and how far one scrolled, and the sentence names the window it was tried in. On a
-// phone the page of two builds keeps some of the height: it is tried in what is left.
+// size and how far one scrolled, and the sentence names the window it was tried in.
 // `presses` holds, by control, one of these words or the states it leads to; `shows`
 // what is there then, so that two presses into one state are still held together.
-export const PRESSED_AT = { phone: { ...SIZES.phone, height: 620 }, desktop: SIZES.desktop };
 const withIn = (size) => `${size === 'phone' ? 'a finger' : 'a mouse'} at ${PRESSED_AT[size].width} × ${PRESSED_AT[size].height}`; const any = (sizes) => sizes.map(withIn).join(' or ');
 const COMES = { lost: 'the first press is lost', nothing: 'it does nothing', broken: 'it ends in a script error', stays: 'it changes something but leads to no other state', leaves: 'it leaves the page', away: 'it leads to none of the states listed here', works: 'it works' }; const THEN = { ...COMES, lost: 'it is lost' };
 const kind = (to) => (to in COMES ? to : 'works');

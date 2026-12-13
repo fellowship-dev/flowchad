@@ -14,8 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { isCommand } from '../../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
-import { PRESSED_AT } from '../../.flowchad/skills/flow-mock/scripts/sides.mjs';
-import { SIZES, serve } from '../../.flowchad/skills/flow-mock/scripts/photograph.mjs';
+import { PRESSED_AT, SIZES, serve } from '../../.flowchad/skills/flow-mock/scripts/photograph.mjs';
 import { app, openClosed, pick, side } from '../../.flowchad/skills/flow-mock/scripts/photograph-sides.mjs';
 
 export * from './plan.mjs';

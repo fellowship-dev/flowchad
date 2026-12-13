@@ -68,7 +68,7 @@ const CASES = {
   unfocused: ["form(); $('i').onblur = () => $('t').remove(); $('send').onclick = done; if (!AFTER) $('i').focus();", 'differs', /the keyboard is in the textbox “Name” today and nowhere in the proposal.*Press “Send” with [^:]+: today the first press is lost, in the proposal it works/],
   throws: ["form(); $('i').focus(); $('send').onclick = () => { if (AFTER) setTimeout(() => { throw new Error('boom'); }); };", 'differs', /Press “Send” with [^:]+: today it does nothing, in the proposal it ends in a script error/],
   // lost in a low window only, whatever it is pressed with
-  low: ["form('<style>@media (min-height: 700px) { #t { height: 0 !important; } }</style>'); $('i').focus(); $('i').onblur = () => { if (!AFTER) $('t').remove(); }; $('send').onclick = done;", 'differs', /^Press “Send” with a finger at 390 × 620: today the first press is lost, in the proposal it works\. Not so with a mouse at 1200 × 800\. At another window size, or scrolled further, that can be otherwise\./],
+  low: ["form('<style>@media (min-height: 700px) { #t { display: none; } }</style>'); $('i').focus(); $('i').onblur = () => { if (!AFTER) $('t').remove(); }; $('send').onclick = done;", 'differs', /^Press “Send” with a finger at 390 × 620: today the first press is lost, in the proposal it works\. Not so with a mouse at 1200 × 800\. At another window size, or scrolled further, that can be otherwise\./],
   named: ["form('<p><a id=\"l\" href=\"#\">Send</a></p>'); $('i').focus(); $('i').onblur = () => { if (AFTER) return; $('t').style.height = '0'; $('t').style.marginBottom = '120px'; $('send').style.position = 'relative'; $('send').style.top = '-120px'; }; $('send').onclick = done; $('l').onclick = (e) => { e.preventDefault(); done(); };", 'differs', /Press “Send \(button\)” with [^:]+: today the first press is lost, in the proposal it works/],
   short: ["form('<style>@media (max-height: 700px) { #send { display: none; } }</style>'); $('i').focus(); $('send').onclick = done;", 'unknown', /Not compared: a press on “Send”, which cannot be reached there/],
   covered: ["form('<style>#over { display: none; } @media (max-height: 700px) { #over { display: block; position: fixed; inset: 0; } }</style><div id=\"over\"></div>'); $('i').focus(); $('send').onclick = done;", 'unknown', /Not compared: a press on “Name”, which cannot be reached there \(on both sides\); a press on “Send”, which cannot be reached there/],
@@ -108,12 +108,11 @@ for (const [s, [, verdict, says]] of Object.entries(CASES)) await test(`held aga
 
 await test('at one window size a finger and a mouse lose the same press, and in another size neither does', async () => {
   const b = await chromium.launch();
-  for (const [height, hasTouch, ends] of [[620, true, 'c.low'], [620, false, 'c.low'], [800, true, 'c.done'], [800, false, 'c.done']]) {
+  try { for (const [height, hasTouch, ends] of [[620, true, 'c.low'], [620, false, 'c.low'], [800, true, 'c.done'], [800, false, 'c.done']]) {
     const page = await (await b.newContext({ viewport: { width: 390, height }, hasTouch })).newPage(); await page.goto(`file://${tmp}/cb/app.html?${encodeURIComponent(JSON.stringify({ scenario: 'low', steps: [], still: true }))}`); await page.waitForFunction(() => globalThis.flowMock?.ready);
     const r = await page.locator('#send').boundingBox(); const at = [r.x + r.width / 2, r.y + r.height / 2]; if (hasTouch) await page.touchscreen.tap(...at); else await page.mouse.click(...at, { delay: 50 });
     assert.equal(await page.evaluate(() => globalThis.flowMock.settled().then(() => Object.values(globalThis.flowMock.states()).flat().join(' '))), ends, `${height}, ${hasTouch ? 'finger' : 'mouse'}`);
-  }
-  await b.close();
+  } } finally { await b.close(); }
 });
 
 const browser = await chromium.launch(); const { url, close } = await serve(path.join(tmp, 'out'));
