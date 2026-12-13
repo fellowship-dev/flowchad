@@ -58,6 +58,8 @@ const CASES = {
   below: ["root.innerHTML = m() + '<div style=\"height:2000px\"></div><div style=\"height:200px;background:' + (AFTER ? 'red' : 'green') + '\"></div>';", 'differs', /where one has to scroll/],
   above: ["root.innerHTML = m() + '<div style=\"height:100px;background:' + (AFTER ? 'red' : 'green') + '\"></div><div style=\"height:2000px\"></div><button>End</button>';", 'differs', /drawn differently/],
   inside: ["root.innerHTML = m() + '<div style=\"height:1500px\"></div><div style=\"height:200px;overflow:auto\"><div style=\"height:700px\"></div><div style=\"height:50px;background:' + (AFTER ? 'red' : 'green') + '\"></div></div>';", 'differs', /where one has to scroll/],
+  // a few pixels, always there: taking the pictures again must not talk it away
+  speck: ["root.innerHTML = m() + '<div style=\"width:3px;height:3px;background:' + (AFTER ? '#fff' : '#eee') + '\"></div>';", 'differs', /drawn differently: under 0\.1% of the picture\..*taken again, 4 times and 4 times: they never became alike/],
   endless: ["root.innerHTML = m() + '<div style=\"height:40000px\"></div>';", 'unknown', /Not compared: what comes after 20 screens of scrolling \(on both sides\)/],
   restless: ["root.innerHTML = m() + '<i></i>'; const i = root.querySelector('i'); const on = () => { i.dataset.n = i.dataset.n === '1' ? '2' : '1'; requestAnimationFrame(on); }; on();", 'unknown', /Not compared: .*never comes to/],
   link: ["root.innerHTML = m() + '<a href=\"#' + (AFTER ? 'b' : 'a') + '\">More</a>';", 'differs', /a link has another address/],

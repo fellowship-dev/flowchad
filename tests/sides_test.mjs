@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { unlike, verdictOf } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
+import { sharesOf, unlike, verdictOf } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
 import { buildId } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
@@ -26,6 +26,18 @@ test('two looks that agree in everything are the same, and any one thing is a di
   assert.match(unlike(look(), look(), null)[0], /picture of another size/);
 });
 const keyed = (presses) => Object.fromEntries(Object.entries(presses).map(([name, to]) => [name.includes(':') ? name : `button:${name}`, to]));
+test('pictures that agree in one take of each are the same, and the rest of the screens still count', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map((x) => Buffer.from(x));
+  assert.deepEqual(sharesOf([[a, a], [b, a]], [[b, a]]), { share: 0, below: true });
+  assert.deepEqual(sharesOf([[a, a]], [[a]]), { share: null, below: false });
+  assert.throws(() => sharesOf([[a, a], [b, a]], [[b, c]])); // not the same: their pictures are read
+});
+test('that pictures were taken again is said, with how it ended', () => {
+  const at = (share, again) => ({ before: look(), after: look(), share, below: false, again });
+  const alike = verdictOf({ phone: at(0, 1), desktop: at(0, 0) }); assert.equal(alike.verdict, 'same'); assert.match(alike.says, /On a phone the pictures were a speck apart and were taken again, once: then one of each side were exactly alike\.$/);
+  const apart = verdictOf({ phone: at(0, 0), desktop: at(0.0001, 4) }); assert.equal(apart.verdict, 'differs'); assert.match(apart.says, /under 0\.1%.*On a desktop .* 4 times: they never became alike\.$/);
+  assert.doesNotMatch(verdictOf({ phone: at(0, 0) }).says, /again/);
+});
 const pressed = (before, after, more = {}) => ({ before: look({ presses: keyed(before), ...more }), after: look({ presses: keyed(after), ...more }), share: 0 });
 const WORKS = { Cancel: 'f.closed', Go: 'f.saving' };
 test('a press that is lost on one side only is a difference, though the two look the same', () => {

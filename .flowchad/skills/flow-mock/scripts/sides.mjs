@@ -96,7 +96,15 @@ function gapsIn(looks) {
   return list.length > 3 ? [...list.slice(0, 3), `and ${list.length - 3} more`] : list;
 }
 
-// A state over every size. `looks` is { size: { before, after, share, below } }. A state
+// That pictures were taken again is said: whoever reads "same" should know what it took.
+function againIn(looks) {
+  return ['alike', 'apart'].map((end) => {
+    const sizes = Object.entries(looks).filter(([, l]) => l.again && (l.share ? 'apart' : 'alike') === end); if (!sizes.length) return '';
+    return ` On a ${sizes.map(([size]) => size).join(' and a ')} the pictures were a speck apart and were taken again, ${sizes.map(([, l]) => (l.again === 1 ? 'once' : `${l.again} times`)).join(' and ')}: ${end === 'alike' ? 'then one of each side were exactly alike' : 'they never became alike'}.`;
+  }).join('');
+}
+
+// A state over every size. `looks` is { size: { before, after, share, below, again } }. A state
 // one side never came to is unknown, and so is one where nothing was found to differ but
 // something could not be looked at: never the same.
 export function verdictOf(looks) {
@@ -107,15 +115,15 @@ export function verdictOf(looks) {
     return { verdict: 'unknown', missed: true, says: `${who} could be brought to this state, so nothing is known of what differs: ${missing.find(Boolean).why}.`.replace(/^(Today’s page|The proposal) could be/, '$1 could not be') };
   }
   const found = new Map(); for (const [size, l] of sizes) for (const text of unlike(l.before, l.after, l.share, l.below)) found.set(text, [...(found.get(text) || []), size]);
-  const presses = pressesIn(looks); const gaps = gapsIn(looks); const not = gaps.length ? ` Not compared: ${gaps.join('; ')}.` : '';
+  const presses = pressesIn(looks); const again = againIn(looks); const gaps = gapsIn(looks); const not = gaps.length ? ` Not compared: ${gaps.join('; ')}.` : '';
   if (!found.size && !presses.length) {
-    if (not) return { verdict: 'unknown', says: `Nothing differs in what could be compared.${not}` };
+    if (not) return { verdict: 'unknown', says: `Nothing differs in what could be compared.${not}${again}` };
     const tried = new Set(sizes.flatMap(([, l]) => Object.keys(l.before.presses))).size;
-    return { verdict: 'same', says: `The same words, controls and pictures, from top to bottom${tried ? `, and the same comes of a press on ${tried === 1 ? 'its one button' : `each of its ${tried} buttons`}` : '. No button was pressed'}.` };
+    return { verdict: 'same', says: `The same words, controls and pictures, from top to bottom${tried ? `, and the same comes of a press on ${tried === 1 ? 'its one button' : `each of its ${tried} buttons`}` : '. No button was pressed'}.${again}` };
   }
   // what only a press shows, nobody would look for
   const still = !found.size ? ' The two look the same until then.' : '';
-  return { verdict: 'differs', says: `${[...[...found].map(([text, on]) => `${sentence(text)}${on.length < sizes.length ? ` (on a ${on.join(', ')} only)` : ''}.`), ...presses].join(' ')}${still}${not}` };
+  return { verdict: 'differs', says: `${[...[...found].map(([text, on]) => `${sentence(text)}${on.length < sizes.length ? ` (on a ${on.join(', ')} only)` : ''}.`), ...presses].join(' ')}${still}${not}${again}` };
 }
 
 // ---------- in the browser ----------
@@ -213,9 +221,15 @@ async function pressEach(page, url, state, size, l) {
 }
 
 // How much differs in the picture where most does, and whether that is out of sight.
-function sharesOf(a, b) {
-  if (a.length !== b.length) return { share: null, below: false };
-  const all = a.map((shot, i) => (shot.equals(b[i]) ? 0 : comparePictures(readPng(shot), readPng(b[i]))?.share ?? null));
+// Each side is a list of takes of the same screens. The browser does not draw a round
+// edge the same way each time, so one take of each that agree are enough.
+const SPECK = 0.0005;
+export function sharesOf(as, bs) {
+  if ([...as, ...bs].some((take) => take.length !== as[0].length)) return { share: null, below: false };
+  const all = as[0].map((_, i) => {
+    if (as.some((a) => bs.some((b) => a[i].equals(b[i])))) return 0;
+    const b = readPng(bs[0][i]); return comparePictures(readPng(as[0][i]), b)?.share ?? null;
+  });
   return { share: all.includes(null) ? null : Math.max(...all), below: all[0] === 0 };
 }
 
@@ -232,12 +246,16 @@ export async function lookAtBoth({ browser, before, after, states, workers = 6, 
         if (pair[side].shots) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), pair[side].shots[0]);
       }
       const both = Object.values(pair); const reached = both.every((l) => l.reached);
+      let found = { share: null, below: false }; let again = 0;
+      if (reached) {
+        const takes = Object.fromEntries(Object.entries(pair).map(([side, l]) => [side, [l.shots]])); const compare = () => sharesOf(takes.before, takes.after); found = compare();
+        for (; again < 4 && found.share && found.share < SPECK; again++) { for (const side of Object.keys(urls)) { await visit(pages[side], urls[side], s); takes[side].push((await pictures(pages[side])).shots); } found = compare(); }
+      }
       // a field with the keyboard on one side is enough: that the other has none may be the repair
       if (reached && both.some((l) => l.typing)) for (const [side, url] of Object.entries(urls)) await pressEach(pages[side], url, s, size, pair[side]);
       for (const page of Object.values(pages)) await page.context().close();
-      const { share, below } = reached ? sharesOf(...both.map((l) => l.shots)) : { share: null, below: false };
       for (const l of both) for (const key of ['shots', 'lit', 'pressable']) delete l[key];
-      looks.get(s.id)[size] = { ...pair, share, below };
+      looks.get(s.id)[size] = { ...pair, ...found, again };
     }
   }));
   return Object.fromEntries(states.map((s) => [s.id, { ...verdictOf(looks.get(s.id)), path: s.path, looks: looks.get(s.id) }]));
@@ -257,6 +275,8 @@ async function main(argv) {
   for (const [id, { verdict, says }] of Object.entries(found)) process.stdout.write(`${verdict.padEnd(8)} ${id}${verdict === 'same' ? '' : `: ${says}`}\n`);
   const count = (v) => Object.values(found).filter((x) => x.verdict === v).length;
   process.stdout.write(`\n${states.length} states at ${Object.keys(SIZES).length} sizes: ${count('differs')} differ, ${count('same')} are the same, ${count('unknown')} could not be compared\n`);
+  const again = Object.entries(found).flatMap(([id, { looks }]) => Object.entries(looks).filter(([, l]) => l.again).map(([size, l]) => `${id} (${size}, ${l.again}, ${l.share ? 'never alike' : 'then alike'})`));
+  process.stdout.write(`pictures a speck apart and taken again: ${again.join(', ') || 'none'}\n`);
   if (count('unknown')) process.exitCode = 1;
 }
 
