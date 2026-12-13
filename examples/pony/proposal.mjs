@@ -24,7 +24,8 @@ if (!given('sides') || !given('page')) { process.stderr.write('usage: proposal.m
 let wrong = 0; const say = (ok, text) => { if (!ok) wrong++; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'} ${text}\n`); };
 const { states } = JSON.parse(fs.readFileSync(given('sides'), 'utf8')); const of = (v) => Object.keys(states).filter((id) => states[id].verdict === v).sort();
 say(!of('unknown').length, `both pages were brought to every state: ${of('unknown').join(', ') || `all ${Object.keys(states).length}`}`);
-say(JSON.stringify(of('differs')) === JSON.stringify(DIFFER), `what differs is what was meant to: ${of('differs').join(', ') || 'nothing'}`);
+const differ = Object.keys(states).filter((id) => states[id].verdict === 'differs' || states[id].apart).sort();
+say(JSON.stringify(differ) === JSON.stringify(DIFFER), `what differs is what was meant to: ${differ.join(', ') || 'nothing'}`);
 
 const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
 const browser = await chromium.launch(); const { url, close } = await serve(path.resolve(given('page')));

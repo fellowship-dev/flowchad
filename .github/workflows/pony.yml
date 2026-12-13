@@ -1,7 +1,7 @@
 name: pony
 
 # The Prancing Pony's chat page as it is today beside a proposed change, both built
-# from its own files around a made-up inn, and checked state by state. A few minutes.
+# from its own files around a made-up inn, and checked state by state. Half an hour or so: its message box has the keyboard, so every button is pressed in every state.
 # Nothing is sent to the Pony: it is cloned and left as it is.
 on:
   push:
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   sides:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     env:
       PONY: aa27332c59aa3736a425babae7aeb8b7abd988e8
       MOCK: .flowchad/skills/flow-mock/scripts
