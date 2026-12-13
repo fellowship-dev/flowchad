@@ -42,6 +42,7 @@ await comes('and goes on from there', () => { const a = d.animate([{ opacity: 0 
 await comes('what the app ended is over', () => { const a = d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000 }); a.onfinish = () => say(ms()); setTimeout(() => a.finish(), 100); }, '100');
 await comes('what the app called off does not end', () => { const a = d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1000 }); a.onfinish = () => say('over'); setTimeout(() => a.cancel(), 100); a.oncancel = () => say(a.playState); }, 'idle');
 await comes('one that a style sheet starts ends too', () => { document.head.insertAdjacentHTML('beforeend', '<style>@keyframes k { from { opacity: 0; } } .on { animation: k 1900ms; }</style>'); d.className = 'on'; d.onanimationend = () => say(Math.round(ms())); }, '1900');
+await test('from when the page’s clock knows of it, however long that took', async ({ p, at, rest }) => { await at(() => { document.head.insertAdjacentHTML('beforeend', '<style>@keyframes k { from { opacity: 0; } } .on { animation: k 1900ms; }</style>'); d.className = 'on'; d.onanimationend = () => say(Math.round(ms())); }); await p.waitForTimeout(300); assert.equal((await rest()).text, '1900'); });
 await comes('and a transition', () => { d.style.transition = 'opacity 1800ms'; d.getBoundingClientRect(); d.style.opacity = 0.5; d.ontransitionend = () => say(getComputedStyle(d).opacity); }, '0.5');
 await test('one without an end is always shown at the same moment', async ({ at, rest }) => {
   await at(() => { d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900, iterations: Infinity }); }); assert.equal((await rest()).rests, true);
@@ -57,10 +58,12 @@ await test('while time is passed on, it is as far as that', async ({ at }) => {
 
 // ---- timers ----
 await comes('timers run in the order of their time, then of their making', () => { const did = []; const on = (x) => () => { did.push(x); say(did.join()); }; setTimeout(on('c'), 30); setTimeout(on('a'), 10); setTimeout(on('b'), 10); requestAnimationFrame(on('f')); }, 'a,b,f,c');
+await comes('also those that a finger’s press left behind', () => { const did = []; const on = (x) => () => { did.push(x); say(did.join()); }; setTimeout(on('b'), 30); setTimeout(on('a'), 10); d.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' })); }, 'a,b');
 await comes('one that another calls off at the same moment does not run', () => { let b; setTimeout(() => clearTimeout(b), 10); b = setTimeout(() => say('ran'), 10); }, 'Wait');
 await comes('what is due within a second and a half has come', () => { setTimeout(() => say('come'), 1450); }, 'come');
 await comes('what is due after it has not', () => { setTimeout(() => say('come'), 1600); }, 'Wait');
 await comes('what goes on and ends within ten seconds has ended', () => { let n = 0; const id = setInterval(() => { say(++n); if (n === 9) clearInterval(id); }, 1000); }, '9');
+await comes('also beside something that goes on and changes nothing', () => { const on = () => requestAnimationFrame(on); on(); let n = 0; const id = setInterval(() => { say(++n); if (n === 9) clearInterval(id); }, 1000); }, '9');
 await comes('what goes on is never at rest', () => { let n = 0; setInterval(() => say(++n), 1000); }, null, 'never came to rest');
 await comes('nor in a shadow tree', () => { const s = d.attachShadow({ mode: 'closed' }); globalThis.flowTime.watch(s); let n = 0; setInterval(() => { s.innerHTML = `<b>${++n}</b>`; }, 200); }, null, 'never came to rest');
 await comes('nor in a field', () => { const i = document.body.appendChild(document.createElement('input')); let n = 0; setInterval(() => { i.value = ++n; }, 200); }, null, 'never came to rest');
