@@ -286,6 +286,18 @@ await test('from 360 to 600 pixels one side is in sight at a time, at its full s
     await app(host, 'after').getByRole('button', { name: 'Try again' }).tap(); await host.waitForFunction(() => document.querySelector('[data-side=after]').dataset.states === 'f.shown'); await page.context().close();
   }
 });
+await test('on a phone a long explanation leaves the app the screen, and all of it is one tap away', async () => {
+  const { page, host } = await openClosed(browser, url, { width: 390, height: 844 });
+  const long = 'Only the proposal shows “Try again”. '.repeat(12).trim(); await host.evaluate((text) => { states.get('f.failed').says = text; }, long);
+  const high = async () => (await side(host, 'after').locator('iframe').boundingBox()).height; const more = host.locator('#more');
+  const cut = () => host.evaluate(() => { const p = document.querySelector('#why'); return p.scrollHeight > p.clientHeight + 1; });
+  await pick(host, 'f.failed'); assert.ok(await high() >= 844 * 0.6, `the app has ${await high()} of 844 pixels`); assert.equal(await cut(), true); assert.equal(await more.innerText(), 'More');
+  assert.ok((await more.boundingBox()).height >= 44); await more.tap(); assert.equal(await cut(), false); assert.equal(await host.locator('#why').innerText(), long); assert.equal(await more.innerText(), 'Less'); assert.equal(await lit(host, 'after'), 'f.failed', 'reading it lost the state');
+  await more.tap(); assert.equal(await cut(), true);
+  await more.tap(); await pick(host, 'f.loading'); assert.equal(await more.isVisible(), false, 'nothing is cut there'); await page.context().close();
+  const wide = await openClosed(browser, url, { width: 1200, height: 800 }); await wide.host.evaluate((text) => { states.get('f.failed').says = text; }, long); await pick(wide.host, 'f.failed');
+  assert.equal(await wide.host.locator('#more').isVisible(), false); assert.equal(await wide.host.evaluate(() => { const p = document.querySelector('#why'); return p.scrollHeight <= p.clientHeight + 1; }), true); await wide.page.context().close();
+});
 await test('it opens from disk on the state its address names', async () => {
   const page = await browser.newPage(); await page.goto(`file://${tmp}/out/index.html#f-form`); await page.waitForFunction(() => document.body.dataset.busy === 'no');
   for (const key of ['before', 'after']) assert.equal(await page.locator(`[data-side=${key}]`).getAttribute('data-states'), 'f.form');

@@ -47,6 +47,7 @@ main { display: flex; flex-direction: column; min-height: 0; }
 #what div { display: flex; align-items: center; gap: 10px; }
 #what b { font-size: 19px; line-height: 1.2; }
 #what p { margin: 4px 0 0; max-width: 95ch; font-size: 15px; line-height: 1.35; }
+#more { display: none; }
 .tools { display: flex; gap: 8px; }
 .tools button { white-space: nowrap; }
 #sides { flex: 1; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; padding: 0 12px; }
@@ -68,6 +69,8 @@ iframe { position: absolute; top: 0; left: 0; display: block; border: 0; backgro
   #what { min-height: 60px; }
   #what b { font-size: 17px; }
   #what p { font-size: 14px; }
+  #what:not(.full) p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  #more { display: block; margin: -8px -8px -8px auto; padding: 0 8px; border: 0; background: none; font-size: 14px; text-decoration: underline; }
   .tools button { flex: 1 1 auto; padding: 0 6px; font-size: 15px; }
   [data-view] { display: none; }
   aside { width: 100%; border: 0; }
@@ -90,7 +93,7 @@ iframe { position: absolute; top: 0; left: 0; display: block; border: 0; backgro
 </aside>
 <main>
   <div id="top">
-    <div id="what" aria-live="polite"><div><b></b><span class="chip"></span></div><p></p></div>
+    <div id="what" aria-live="polite"><div><b></b><span class="chip"></span><button type="button" id="more" aria-controls="why" aria-expanded="false">More</button></div><p id="why"></p></div>
     <div class="tools"><button type="button" id="now" aria-haspopup="dialog">States</button><button type="button" id="next">Next difference</button><button type="button" id="again">Start over</button><button type="button" data-view="desktop">Desktop</button><button type="button" data-view="phone">Phone</button></div>
   </div>
   <div id="sides"></div>
@@ -138,7 +141,15 @@ function fit() {
     const scale = Math.min(1, w / width);
     Object.assign(s.app.style, { width: `${width}px`, height: `${Math.ceil(h / scale)}px`, transform: scale < 1 ? `scale(${scale})` : "none", left: `${Math.max(0, (w - width * scale) / 2)}px` });
   }
-  show(shown);
+  show(shown); more();
+}
+
+// On a phone a long explanation is cut after three lines, so that the app keeps the
+// screen. The rest is one tap away, and the button is there only when something is cut.
+function more(full = $("#what").classList.contains("full")) {
+  const p = $("#why"); $("#what").classList.toggle("full", full);
+  $("#more").hidden = !full && p.scrollHeight <= p.clientHeight + 1;
+  $("#more").textContent = full ? "Less" : "More"; $("#more").setAttribute("aria-expanded", String(full));
 }
 
 // New frames each time: both apps start afresh, told by their names where to go.
@@ -150,7 +161,7 @@ function go(id) {
     const app = el("iframe"); app.title = `${DATA.title}: ${side.name}`; app.name = JSON.stringify(s.path ? { scenario: s.path.scenario, steps: s.path.steps } : {}); app.src = `${side.key}/app.html`;
     side.app = app; side.part = null; side.busy = true; side.frame.replaceChildren(app); side.says.replaceChildren(); where(side, ""); side.box.dataset.states = "";
   }
-  document.body.dataset.busy = "yes"; fit();
+  document.body.dataset.busy = "yes"; more(false); fit();
 }
 const where = (side, text) => { side.at.textContent = text; side.small.textContent = text; };
 
@@ -202,6 +213,7 @@ addEventListener("pointerdown", (e) => { if (document.body.classList.contains("o
 $("#next").disabled = !odd.length;
 $("#next").onclick = () => { const at = ids.indexOf(picked); go(odd.find((id) => ids.indexOf(id) > at) || odd[0]); };
 $("#again").onclick = () => go(picked);
+$("#more").onclick = () => more(!$("#what").classList.contains("full"));
 for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => { view = b.dataset.view; fit(); };
 
 // #archived-failed opens on that state, also when it is written there later
