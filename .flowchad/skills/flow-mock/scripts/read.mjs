@@ -105,7 +105,7 @@ export function eyes() {
 
   // In order: { tag, what, depth, has } for an element, { text, depth } for words.
   function read({ reach = false } = {}) {
-    const nodes = []; const full = []; const gaps = new Set(); const at = new Map(); const hands = new Set(pressables().map((p) => p.el)); const holder = focused();
+    const nodes = []; const full = []; const gaps = new Set(); const at = new Map(); const hands = new Set(every().filter(pressable)); const holder = focused();
     const walk = (el, depth) => {
       const tag = tagOf(el); const s = getComputedStyle(el); if (NOT.test(tag) || s.display === 'none') return;
       if (/^(iframe|object|embed|frame)$/.test(tag) && shown(el)) gaps.add('what is inside a frame of another page');
@@ -146,14 +146,14 @@ export function eyes() {
     return { rests, nodes, full, keyboard, gaps, arrived, left, asked: asked.slice(before), drawn: all ? drawn() : null, c: keep(() => globalThis.flowMock.configuration()) };
   }
   // Everything up to the press: scrolled to, and how the page is then.
-  async function ready(key) {
+  async function ready(key, all) {
     const el = pressables().find((p) => p.key === key)?.el; if (el) spot(el); await globalThis.flowTime.rest();
-    const point = el && spot(el); const was = await now(true); pressed = el; if (el) listen.call(el, 'click', arrive, true); before = asked.length; arrived = false; left = null; came = false; return { was, point };
+    const point = el && spot(el); const was = await now(all); pressed = el; if (el) listen.call(el, 'click', arrive, true); before = asked.length; arrived = false; left = null; came = false; return { was, point };
   }
   // Where the mouse is off everything that can be pressed: the first such corner.
   function off() {
-    const [w, h] = [innerWidth - 1, innerHeight - 1]; const on = new Set(pressables().map((p) => p.el));
-    const free = ([x, y]) => { for (let n = document.elementFromPoint(x, y); n; n = above(n)) if (on.has(n)) return false; return true; };
+    const [w, h] = [innerWidth - 1, innerHeight - 1];
+    const free = ([x, y]) => { for (let n = document.elementFromPoint(x, y); n; n = above(n)) if (n instanceof Element && pressable(n)) return false; return true; };
     return [[0, 0], [w, 0], [0, h], [w, h]].find(free) || [0, 0];
   }
   globalThis.flowEyes = { read, drawn, every, now, ready, off, tapped, focus: () => pressed.focus({ preventScroll: true }) };

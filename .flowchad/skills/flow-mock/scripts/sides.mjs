@@ -244,13 +244,13 @@ const hashOf = (what) => createHash('sha1').update(JSON.stringify(what)).digest(
 async function press(pages, url, state, size, key, { lit, gaps }) {
   const finger = size === 'phone'; const now = (page, all) => page.evaluate((a) => globalThis.flowEyes.now(a), all);
   const come = (click) => pages(PRESSED_AT[size], finger, async (page) => {
-    await visit(page, url, state); const { was, point } = await page.evaluate((k) => globalThis.flowEyes.ready(k), key);
+    await visit(page, url, state); const { was, point } = await page.evaluate(([k, all]) => globalThis.flowEyes.ready(k, all), [key, click]);
     if (litIn(was.c) !== lit) return { not: 'before which the page was not in this state again' }; if (!point) return { not: 'which cannot be reached there' };
     const wait = () => page.evaluate(() => globalThis.flowTime.pass(50));
     if (!click) { await page.mouse.move(...point); await page.evaluate(() => globalThis.flowEyes.focus()); }
     else if (finger) { await page.touchscreen.tap(...point); if (!await page.evaluate(() => globalThis.flowEyes.tapped())) return { not: 'which the browser did not pass on' }; }
     else { await page.mouse.move(...point); await wait(); await page.mouse.down(); await wait(); await page.mouse.up(); }
-    const near = await now(page); await page.mouse.move(...await page.evaluate(() => globalThis.flowEyes.off())); const then = await now(page, true);
+    const near = await now(page); await page.mouse.move(...await page.evaluate(() => globalThis.flowEyes.off())); const then = await now(page, click);
     return { was, near, then, shot: click ? await page.screenshot() : null };
   });
   const [it, other] = await Promise.all([come(true), come(false)]); if (it.not || other.not) return { not: it.not || other.not };

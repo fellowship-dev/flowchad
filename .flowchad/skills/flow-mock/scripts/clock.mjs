@@ -4,7 +4,8 @@
 // machine is that day: timers, frames, the time of day and animations all follow it.
 //
 // There is one meaning of "at rest", used for every step, reading, picture and press:
-//   - no request is unanswered: a font, an image, the browser's own database
+//   - nothing is under way: the page itself, a style sheet, a font, an image, the browser's
+//     own database, a message a script sent to itself
 //   - nothing is due within a second and a half, or what is due again and again changes
 //     nothing that can be seen
 //   - every animation that has an end is at its end
@@ -15,7 +16,7 @@
 export function clock(at) {
   const SOON = 1500; const LONG = 4000; const FRAME = 16; const TOO_LONG = 10_000; // the last one in real time
   const [set, frame, real] = [window.setTimeout.bind(window), window.requestAnimationFrame.bind(window), performance.now.bind(performance)];
-  const Channel = MessageChannel; const send = MessagePort.prototype.postMessage;
+  const Channel = MessageChannel; const { postMessage: send, start, close } = MessagePort.prototype;
   let now = 100; let made = 0; const jobs = new Map(); // a timer or a frame -> when, and what to do
   let stirs = 0; let seen = 0; const waits = new Set(); const roots = new Set([document]);
 
@@ -32,10 +33,6 @@ export function clock(at) {
   const stamps = new WeakMap(); Object.defineProperty(Event.prototype, 'timeStamp', { get() { if (!stamps.has(this)) stamps.set(this, now); return stamps.get(this); }, configurable: true });
   const Real = window.Date; const day = () => at + Math.floor(now);
   window.Date = new Proxy(Real, { construct: (d, args, as) => Reflect.construct(d, args.length ? args : [day()], as), apply: () => new Real(day()).toString(), get: (d, key) => (key === 'now' ? day : Reflect.get(d, key)) });
-  // to scroll smoothly is to move in real time
-  for (const on of [Element.prototype, window]) for (const name of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView']) {
-    const go = on[name]; if (go) on[name] = function (...args) { return go.apply(this, args.map((a) => (a?.behavior === 'smooth' ? { ...a, behavior: 'instant' } : a))); };
-  }
 
   // ---------- what goes on beside it ----------
 
@@ -46,10 +43,24 @@ export function clock(at) {
   around(IDBFactory.prototype, events('success', 'error', 'blocked'), ['open', 'deleteDatabase']); around(IDBDatabase.prototype, events('complete', 'abort'), ['transaction']);
   for (const type of ['SubtleCrypto', 'CacheStorage', 'Cache', 'Response', 'Blob']) around(window[type]?.prototype, promise);
   around(HTMLImageElement.prototype, promise, ['decode']); around(window, promise, ['createImageBitmap']);
-  // a framework passes its own work on this way
-  MessagePort.prototype.postMessage = function (...args) { stirs++; return send.apply(this, args); };
-  const changes = new MutationObserver(() => { stirs++; seen++; }); const watch = (root) => { roots.add(root); changes.observe(root, { subtree: true, childList: true, attributes: true, characterData: true }); }; watch(document);
-  const busy = () => waits.size > 0 || document.fonts.status === 'loading' || [...document.images].some((i) => !i.complete && i.loading !== 'lazy');
+  // A framework passes its own work on in messages to itself. On a busy machine one can be
+  // long on its way, so it is known how many are: of those that somebody there listens to.
+  const other = new WeakMap(); const ports = new Map(); // a port -> the messages on their way to it
+  window.MessageChannel = new Proxy(Channel, { construct(target, args) {
+    const c = new target(...args); const [a, b] = [c.port1, c.port2]; other.set(a, b); other.set(b, a);
+    for (const port of [a, b]) port.addEventListener('message', () => { stirs++; const n = ports.get(port) - 1; if (n > 0) ports.set(port, n); else ports.delete(port); });
+    return c;
+  } });
+  const open = new WeakSet();
+  MessagePort.prototype.start = function () { open.add(this); return start.call(this); };
+  MessagePort.prototype.close = function () { ports.delete(this); ports.delete(other.get(this)); open.delete(this); return close.call(this); };
+  MessagePort.prototype.postMessage = function (...args) { const to = other.get(this); stirs++; if (to && (to.onmessage || open.has(to))) ports.set(to, (ports.get(to) || 0) + 1); return send.apply(this, args); };
+  // a style sheet or a script from a file of its own (the window is not told of these)
+  const files = new Set(); for (const type of ['load', 'error']) document.addEventListener(type, (e) => { if (files.delete(e.target)) stirs++; }, true);
+  const fetched = 'link[rel~=stylesheet]:not([disabled]), link[rel=preload], script[src]';
+  const note = (n) => { if (n instanceof Element) for (const el of [n, ...n.querySelectorAll(fetched)]) if (el.matches(fetched) && !el.sheet) files.add(el); };
+  const changes = new MutationObserver((list) => { stirs++; seen++; for (const { addedNodes } of list) addedNodes.forEach(note); }); const watch = (root) => { roots.add(root); changes.observe(root, { subtree: true, childList: true, attributes: true, characterData: true }); }; watch(document);
+  const busy = () => document.readyState !== 'complete' || waits.size > 0 || ports.size > 0 || [...files].some((el) => el.isConnected && !el.sheet) || document.fonts.status === 'loading' || [...document.images].some((i) => !i.complete && i.loading !== 'lazy');
 
   // ---------- animations ----------
 

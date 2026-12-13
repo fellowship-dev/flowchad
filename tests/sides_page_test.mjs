@@ -104,8 +104,14 @@ const CASES = {
   idle: ["root.innerHTML = m() + '<p id=\"t\"></p>'; const on = () => requestAnimationFrame(on); on(); setInterval(() => { $('t').textContent = 'Today'; }, 1000);", 'same', /^The same words/],
   gif: ["root.innerHTML = m() + '<img width=\"90\" src=\"data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==\">';", 'unknown', /Not compared: the picture, in which a GIF or a video may move by itself \(on both sides\)/],
   glide: ["root.innerHTML = m() + '<button id=\"o\">Down</button><div style=\"height:3000px\"></div><p id=\"t\">End</p>'; $('o').onclick = () => $('t').scrollIntoView({ behavior: 'smooth' });", 'same', /^The same words/, [{ do: 'click', control: 'button:Down' }]],
+  // an animation the app insists on, though the checker turns those of style sheets off
+  insists: ["root.innerHTML = m() + '<style>@keyframes k { from { opacity: 1; } to { opacity: 0; } } #d { animation: k 900ms infinite !important; }</style>' + box('#06c');", 'same', /^The same words/],
+  // the second step needs what comes only when the first one's animation is over
+  after_it: ["root.innerHTML = m() + '<button id=\"o\">Open</button>'; $('o').onclick = () => { root.innerHTML = m() + box('#06c'); $('d').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 800 }).onfinish = () => { root.innerHTML = m() + '<button>Close</button>'; }; };", 'same', /^The same words/, [{ do: 'click', control: 'button:Open' }, { do: 'click', control: 'button:Close' }]],
   // a finger's press has no time for what comes 25 ms later, and a mouse's always has
   late: ["form(); $('i').focus(); $('i').onblur = () => setTimeout(() => $('t').remove(), 25); $('send').onclick = done;", 'same', /the same comes of a press on each of the 2 things/],
+  quick: ["form(); $('i').focus(); const gone = () => $('t').remove(); $('i').onblur = () => { if (AFTER) setTimeout(gone, 25); else gone(); }; $('send').onclick = done;", 'differs', /^Press “Send” with a finger at 390 × 620: today the first press is lost, in the proposal it works\. Not so with a mouse/],
+  unending: ["form(); $('i').focus(); $('send').onclick = () => { let n = 0; setInterval(() => { $('t').textContent = ++n; }, 200); };", 'unknown', /Not compared: a press on “Send”, after which the page never came to rest \(on both sides\)/],
   fading: ["form(); $('i').focus(); $('send').onclick = () => { root.insertAdjacentHTML('beforeend', box('#06c')); $('d').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); };", 'same', /the same comes of a press on each of the 2 things/],
 
   // ---- nothing is shared: what one visit keeps, no other finds ----
@@ -129,6 +135,16 @@ const CASES = {
   opens: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) open('/site'); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
   follows: ["form('<a href=\"/site\" id=\"x\">Site</a>'); $('i').focus(); $('x').onclick = (e) => { if (AFTER) e.preventDefault(); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
   other_state: ["const l = innerHeight < 700; form(); if (l) $('m').textContent = 'done.'; $('i').focus();", 'unknown', /Not compared: .*before which the page was not in this state again/],
+
+  // ---- what is read ----
+  ticked: ["root.innerHTML = m() + '<input type=\"checkbox\" aria-label=\"Agree\">'; root.querySelector('input').checked = AFTER;", 'differs', /checkbox “Agree” has no checked today and checked in the proposal/],
+  partly: ["root.innerHTML = m() + '<input type=\"checkbox\" aria-label=\"All\">'; root.querySelector('input').indeterminate = AFTER;", 'differs', /checkbox “All” has no indeterminate today and indeterminate in the proposal/],
+  filled: ["root.innerHTML = m() + '<input aria-label=\"Code\">'; root.querySelector('input').value = AFTER ? 'b' : 'a';", 'differs', /textbox “Code” has value “a” today and value “b” in the proposal/],
+  refers: ["root.innerHTML = m() + '<p id=\"a\">One</p><p id=\"b\">Two</p><button aria-describedby=\"' + (AFTER ? 'b' : 'a') + '\">Go</button>';", 'differs', /button “Go” has aria-describedby /],
+  made_up: ["root.innerHTML = m() + '<button name=\"' + (AFTER ? ':r1:' : ':r2:') + '\">Go</button>';", 'same', /^The same words/],
+  shades: ["root.innerHTML = m() + '<canvas width=\"9\" height=\"9\"></canvas>'; const g = root.querySelector('canvas').getContext('2d'); g.fillStyle = AFTER ? 'rgb(200,200,200)' : 'rgb(205,200,200)'; g.fillRect(0, 0, 9, 9);", 'differs', /drawn differently/],
+  more: ["root.innerHTML = m() + '<div style=\"height:3000px\"></div>'; onscroll = () => { fetch('/more').catch(() => {}); };", 'unknown', /Not compared: the page as it scrolls, where it says: The page asked for \/more/],
+  twice: ["root.innerHTML = m() + '<b></b>'.repeat(Math.floor(performance.timeOrigin * 10) % 997);", 'unknown', /Not compared: .*the page, which is not the same on two visits/],
 
   // ---- what can be pressed ----
   nohand: ["form('<div id=\"x\">Pro plan</div>'); $('i').focus(); $('x').onclick = AFTER ? () => {} : done;", 'differs', /^Press “Pro plan” with [^:]+: today it works, in the proposal it does nothing/],
@@ -161,6 +177,20 @@ const tried = run('sides.mjs', '--before', 'cb', '--after', 'ca', '--flows', 'ca
 const told = fs.existsSync(path.join(tmp, 'cfound/sides.json')) ? JSON.parse(fs.readFileSync(path.join(tmp, 'cfound/sides.json'), 'utf8')).states : {};
 for (const [s, [, verdict, says]] of Object.entries(CASES)) await test(`held against each other: ${s}`, () => { const got = told[`c.${s}`]; assert.ok(got, tried.stdout); assert.equal(got.verdict, verdict, got.says); assert.match(got.says, says); });
 
+// React shows nothing new until its style sheet is there. Half a second is long for a file
+// and short for a busy machine, and nothing else goes on in the page meanwhile.
+await test('a page that waits for a file of its own, or for a message to itself, is not at rest', async () => {
+  const { clock } = await import('../.flowchad/skills/flow-mock/scripts/clock.mjs'); const b = await chromium.launch();
+  try {
+    const page = await b.newPage(); await page.addInitScript({ content: `(${clock})(${Date.now()});` }); const html = { contentType: 'text/html' };
+    await page.route('**/*', async (r) => { if (!r.request().url().endsWith('late.css')) return r.fulfill({ ...html, body: '<!doctype html><body>Wait</body>' }); await new Promise((go) => setTimeout(go, 500)); return r.fulfill({ contentType: 'text/css', body: 'b {}' }); });
+    await page.goto('http://app.test/'); await page.evaluate(() => globalThis.flowTime.rest());
+    const at = (fn) => page.evaluate(async (text) => { document.body.textContent = 'Wait'; (0, eval)(`(${text})()`); await globalThis.flowTime.rest(); return document.body.textContent; }, String(fn));
+    assert.equal(await at(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css'; l.onload = () => { document.body.textContent = 'Ready'; }; document.head.append(l); }), 'Ready');
+    assert.equal(await at(() => { const { port1, port2 } = new MessageChannel(); let n = 0; port1.onmessage = () => { if (++n < 30) port2.postMessage(0); else document.body.textContent = 'Ready'; }; port2.postMessage(0); }), 'Ready');
+    assert.equal(await at(() => { new Blob(['Ready']).text().then((text) => { document.body.textContent = text; }); }), 'Ready');
+  } finally { await b.close(); }
+});
 await test('at one window size a finger and a mouse lose the same press, and in another size neither does', async () => {
   const b = await chromium.launch();
   try { for (const [height, hasTouch, ends] of [[620, true, 'c.low'], [620, false, 'c.low'], [800, true, 'c.done'], [800, false, 'c.done']]) {
