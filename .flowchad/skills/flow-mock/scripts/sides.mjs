@@ -151,7 +151,9 @@ export function verdictOf(looks) {
 
 const visit = async (page, url, { path: way }) => {
   await page.goto('about:blank'); await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario: way.scenario, steps: way.steps, still: true }))}`, { waitUntil: 'commit' });
-  await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 20000, polling: 20 });
+  // Looked at once a frame. With `polling` in milliseconds the look itself may run on the
+  // page's own timers, which flow-mock counts as work going on: the page then never rests.
+  await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 20000 });
   await page.evaluate(() => document.fonts.ready); return page.evaluate(() => globalThis.flowMock.settled());
 };
 const litIn = (c) => Object.values(c.states).flat().join(' ');
