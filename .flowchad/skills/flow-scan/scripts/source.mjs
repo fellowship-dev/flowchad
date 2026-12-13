@@ -8,7 +8,7 @@ const { parse } = createRequire(import.meta.url)('./vendor/babel-parser.cjs');
 
 const SKIP_DIR = new Set(['node_modules', 'vendor', 'vendors', 'third_party', 'dist', 'build', 'out', 'coverage', 'target', 'storybook-static', '__tests__', '__mocks__', '__fixtures__', 'test', 'tests', 'e2e', 'cypress', 'playwright', 'fixtures', 'mocks']);
 const CODE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const NOT_OURS = /(?:\.d\.[cm]?ts|\.min\.[cm]?js|\.(?:test|spec|stories|story|fixture|bench)\.[cm]?[jt]sx?|\.(?:gen|generated)\.[jt]sx?|\.config\.[cm]?[jt]s)$/;
+const NOT_OURS = /(?:\.d\.[cm]?ts|\.min\.[cm]?js|\.(?:\w*tests?|\w*spec|stories|story|fixture|mock|bench)\.[cm]?[jt]sx?|\.(?:gen|generated)\.[jt]sx?|\.config\.[cm]?[jt]s)$/;
 const OTHER = { '.vue': 'Vue', '.svelte': 'Svelte', '.astro': 'Astro', '.erb': 'Rails views', '.blade.php': 'Blade', '.hbs': 'Handlebars', '.ejs': 'EJS', '.swift': 'Swift', '.kt': 'Kotlin', '.dart': 'Dart' };
 const BIG = 1_500_000;
 

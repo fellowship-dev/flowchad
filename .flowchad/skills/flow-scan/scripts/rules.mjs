@@ -275,7 +275,8 @@ export class Scan {
 
   // When an app never shows a failed write anywhere, it is likelier that the scan missed where it does.
   oneCause() {
-    const quiet = [...this.findings].filter(([, f]) => f.kind === 'quiet' && f.rule === 1 && f.harm >= 4); const central = this.repo.deps.has('@tanstack/react-query') && !this.m.clients.length;
+    const quiet = [...this.findings].filter(([, f]) => f.kind === 'quiet' && f.rule === 1 && f.harm >= 4); const has = (n) => this.m.clients.some((c) => c.props.get(n)?.v?.k === 'obj'); const made = (re) => [...this.repo.modules.values()].some((x) => re.test(x.text));
+    const central = this.repo.deps.has('@tanstack/react-query') && (!this.m.clients.length || (!has('queryCache') && made(/new QueryCache\(/)) || (!has('mutationCache') && made(/new MutationCache\(/)));
     if (quiet.length > 3 && !this.seen.toldWrites) for (const [k, f] of quiet) { this.findings.delete(k); this.doubt('a failed write this app shows nowhere: either it tells of none, or it does so in one place the scan did not find', f.node); }
     if (central) for (const [k, f] of this.findings) if (/^(?:none|other|gone|blank|quiet)$/.test(f.kind) && f.library) { this.findings.delete(k); this.doubt("the app's own query client was not found, and it may report every failure", f.node); }
   }
@@ -569,7 +570,7 @@ function judge(s, key) {
   if (none) return { kind: 'none', says: none.s, early: early(none), sure: true };
   const other = claim.find((w) => !has(f, w) && /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s));
   if (other) return { kind: 'other', says: other.s, early: early(other) };
-  const lost = f.find((w) => !has(e, w) && w.s.length > 3);
+  const lost = f.find((w) => !has(e, w) && w.s.length > 3 && !EMPTY.test(w.s) && !SORRY.test(w.s));
   const gone = treeText(E.tree).length < treeText(F.tree).length;
   if (!gone) return { kind: 'same' };
   const rows = (x) => nodes(x.tree, (n) => n.kids.some((k) => k.t === 'more') && treeText(n.kids).includes(`one of answer of ${key}`)).length;
@@ -578,7 +579,7 @@ function judge(s, key) {
   if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), sure: E.text === P.text };
   return { kind: 'blank', lost: lost?.s, sure: E.text === Z.text };
 }
-const EMPTY = /\b(?:no|none|nothing|not|never|empty|yet|0|zero|nobody|without|first|start|add|create|connect|ningún|sin|aún)\b|n.t\b/i;
+const EMPTY = /\b(?:no|none|nothing|not|never|empty|yet|0|zero|nobody|without|ningún|sin|aún)\b|n.t\b|\b(?:add|create|connect|start)\b.*\b(?:your|first)\b/i;
 
 // ---------- words for a finding ----------
 
