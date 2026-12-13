@@ -112,11 +112,11 @@ diff --git a/web/test/invite-copy.test.tsx b/web/test/invite-copy.test.tsx
 new file mode 100644
 --- /dev/null
 +++ b/web/test/invite-copy.test.tsx
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,36 @@
 +import { screen } from '@testing-library/react';
 +import userEvent from '@testing-library/user-event';
-+import { Toaster } from '@ready-set-mail/ui';
-+import { describe, expect, it, vi } from 'vitest';
++import { dismissToast, toast, Toaster } from '@ready-set-mail/ui';
++import { afterEach, describe, expect, it, vi } from 'vitest';
 +import { MembersPage } from '../src/pages/members/MembersPage';
 +import { renderApp } from './render';
 +
@@ -128,6 +128,11 @@ new file mode 100644
 +};
 +
 +describe('Copying an invite link', () => {
++	// messages outlive the page they were shown on
++	afterEach(() => {
++		for (let { id } = toast({}); id > 0; id--) dismissToast(id);
++	});
++
 +	it.each([
 +		['copied', 'Invite link copied', 'Could not copy'],
 +		['refused', 'Could not copy', 'Invite link copied'],
