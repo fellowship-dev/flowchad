@@ -58,12 +58,20 @@ under a Today / Proposed switch, and both keep their state.
 1. Build the app twice, as it is and with the change. A source patch is enough.
    `states.js` is shared: it has to read both.
 2. `scripts/sides.mjs --before <dir> --after <dir>` brings both to every state at 390
-   and 1200 pixels and says what differs: words, controls, links, where the keyboard is,
-   the picture from top to bottom, and, where a field has the keyboard on either side,
-   what a press on each button comes to (lost, nothing, a script error, or where), with
-   a finger on the phone and a mouse on the desktop. The list is measured, never
-   written. A state that one side cannot be brought to, or where something could not be
-   looked at, is "Not compared", never "Same": the page says what, and the command fails.
+   and 1200 pixels and says what differs: everything that is rendered, with its
+   attributes and values (`scripts/read.mjs` lists the few that are left out), where the
+   keyboard is, the picture from top to bottom, and, where a field has the keyboard on
+   either side, what comes of a press on each thing there is to press (lost, nothing, a
+   script error, or where), with a finger on the phone and a mouse on the desktop. The
+   list is measured, never written. What is not the same on two visits to one side varies
+   by itself, and is "Not compared"; the time of day is the same on every visit.
+   A state that one side cannot be brought to, or where something could not be looked at, is
+   "Not compared", never "Same": the page says what, and the command fails.
+   Pictures less than 0.05% apart are taken again, up to four times, since a browser does
+   not draw a round edge the same way each time. They count as alike only when one of each
+   side is the same to the byte, and the state says that it took more than one. In pages
+   that are equal in all else, colours and sizes too, pixels off by one step of 255 are no
+   difference: the state says how many there are.
 3. `scripts/page.mjs --before <dir> --after <dir> --sides <sides.json> --out <dir>`
    writes `index.html`, `before/` and `after/`. It refuses
    findings of other builds, of other flow files and of another report.
@@ -71,7 +79,7 @@ under a Today / Proposed switch, and both keep their state.
    frame under a strict policy. Look at the pictures.
 
 "Same" holds for the states as they look at rest and for those presses. What else a
-press leads to is not followed, and where no field has the keyboard no button is
+press leads to is not followed, and where no field has the keyboard nothing is
 pressed: one that is dead on one side does not show. The page says so too. The ways
 come from the check of today's page, so a state that only the proposal has is not
 in the list, and the proposal is not searched for faults of its own: run

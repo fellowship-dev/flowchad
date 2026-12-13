@@ -73,7 +73,7 @@ export function sidesData(flows, plan, report, found) {
 }
 
 // What "Same" stands for, and what it does not.
-const COMPARED = 'Compared in each state, on a phone and a desktop: words, controls, links, where the keyboard is, and the picture from top to bottom, without motion. Where a field has the keyboard, also what a press on each button comes to; of a list, only in its first row. In the other states no button was pressed: one that works on one side only does not show there.';
+const COMPARED = 'Compared in each state, on a phone and a desktop, at one time of day: the words, every element on the page with what it holds, where the keyboard is, and the picture from top to bottom. Where a field has the keyboard, also what comes of a press on each thing there is to press. In the other states nothing was pressed: a button that works on one side only does not show there. Left out: what is hidden, names only the code uses, a style that changes nothing in the picture, motion, and after a press a change of less than 0.05% of the picture.';
 
 const checked = (dir) => {
   if (!fs.existsSync(path.join(dir, 'app.html'))) throw new PageError(`${dir} has no app.html: build the mockup first`);
