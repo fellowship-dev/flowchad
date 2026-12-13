@@ -101,6 +101,15 @@ const CASES = {
   bars: ["chart(AFTER ? [2, 5, 9] : [9, 5, 3], 1000);", 'differs', /drawn differently/],
   bars_same: ["chart([9, 5, 3], 2600);", 'same', /^The same words/],
   bars_endless: ["chart([9, 5, 3], Infinity);", 'unknown', /which never came to rest/],
+  // bars of a style of their own that take longer than anything waits in the app
+  grow: ["root.innerHTML = m() + '<div style=\"display:flex;align-items:end;height:200px\">' + (AFTER ? [40, 90, 180] : [180, 90, 40]).map((h) => '<i style=\"width:40px;height:' + h + 'px;background:#06c;transform-origin:bottom\"></i>').join('') + '</div>'; for (const b of root.querySelectorAll('i')) b.animate([{ transform: 'scaleY(0)' }, { transform: 'scaleY(1)' }], { duration: 2000, fill: 'both' });", 'differs', /drawn differently/],
+  forever: ["root.innerHTML = m() + box('#06c'); $('d').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 20000 });", 'unknown', /Not compared: the page, which never came to rest \(on both sides\)/],
+  // a library that says itself when its animation began
+  began: ["root.innerHTML = m() + box('#06c'); const a = $('d').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, delay: 1200, fill: 'both' }); requestAnimationFrame(() => { a.startTime = performance.now(); });", 'same', /^The same words/],
+  counts: ["root.innerHTML = m() + '<p id=\"t\">Counting</p>'; new Worker(URL.createObjectURL(new Blob(['const t = Date.now(); while (Date.now() - t < 300); postMessage(1)']))).onmessage = () => { $('t').textContent = AFTER ? '13' : '12'; };", 'differs', /Only the proposal shows “13”/],
+  counted: ["root.innerHTML = m() + '<p id=\"t\">Counting</p>'; new Worker(URL.createObjectURL(new Blob(['const t = Date.now(); while (Date.now() - t < 60); postMessage(1)']))).onmessage = () => { $('t').textContent = '12'; };", 'same', /^The same words/],
+  silent: ["root.innerHTML = m(); new Worker(URL.createObjectURL(new Blob(['1'])));", 'unknown', /Not compared: the page, which waited in vain for a worker \(on both sides\)/],
+  nested: ["root.innerHTML = m() + '<x-a></x-a>'; const s = root.querySelector('x-a').attachShadow({ mode: 'open' }); let n = 0; setInterval(() => { s.innerHTML = '<b>' + ++n + '</b>'; }, 200);", 'unknown', /Not compared: the page, which never came to rest/],
   idle: ["root.innerHTML = m() + '<p id=\"t\"></p>'; const on = () => requestAnimationFrame(on); on(); setInterval(() => { $('t').textContent = 'Today'; }, 1000);", 'same', /^The same words/],
   gif: ["root.innerHTML = m() + '<img width=\"90\" src=\"data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==\">';", 'unknown', /Not compared: the picture, in which a GIF or a video may move by itself \(on both sides\)/],
   glide: ["root.innerHTML = m() + '<button id=\"o\">Down</button><div style=\"height:3000px\"></div><p id=\"t\">End</p>'; $('o').onclick = () => $('t').scrollIntoView({ behavior: 'smooth' });", 'same', /^The same words/, [{ do: 'click', control: 'button:Down' }]],
@@ -121,6 +130,14 @@ const CASES = {
   tip: ['TIP', 'same', /^The same words.*Nothing was pressed\.$/],
 
   // ---- after a press ----
+  // a button that takes no press in its first half second, against a double press
+  guard: ["root.innerHTML = m() + '<button id=\"o\">Open</button>'; $('o').onclick = () => { const opened = Date.now(); form(); $('i').focus(); $('send').onclick = () => { if (!AFTER || Date.now() - opened > 500) done(); }; };", 'same', /the same comes of a press on each of the 2 things/, [{ do: 'click', control: 'button:Open' }]],
+  guarded: ["const opened = Date.now(); root.innerHTML = m() + '<button id=\"o\">Open</button>'; $('o').onclick = () => { if (!AFTER || Date.now() - opened > 500) root.innerHTML = m() + '<button>Close</button>'; };", 'same', /^The same words/, [{ do: 'click', control: 'button:Open' }]],
+  // as Vue does: what hears of a press only after something else did, hears nothing in the same millisecond
+  after_parent: ["form('<div id=\"p\"><button id=\"x\">Add</button></div>'); $('i').focus(); let at = Date.now(); $('i').onblur = () => { at = Date.now(); }; $('p').onclick = () => { if (AFTER && Date.now() > at) $('t').textContent = 'One more'; };", 'differs', /^Press “Add” with a finger at 390 × 620 or a mouse at 1200 × 800: today it does nothing, in the proposal it changes something/],
+  preview: ["form('<canvas id=\"c\" width=\"900\" height=\"900\"></canvas><button id=\"x\">Preview</button><p id=\"s\"></p>'); $('i').focus(); $('x').onclick = () => $('c').toBlob((b) => { const f = new FileReader(); f.onload = () => { $('s').textContent = 'Ready ' + f.result.length; }; f.readAsDataURL(b); });", 'same', /the same comes of a press on each of the 3 things/],
+  speckled: ["form('<canvas id=\"c\" width=\"60\" height=\"60\"></canvas><button id=\"x\">Roll</button>'); $('i').focus(); $('x').onclick = () => { const g = $('c').getContext('2d'); g.fillStyle = 'hsl(' + Math.floor(performance.timeOrigin * 10) % 360 + ' 90% 50%)'; g.fillRect(0, 0, 60, 60); };", 'unknown', /Not compared: a press on “Roll”, which does not come to the same twice/],
+  early: ["root.innerHTML = m() + '<p>' + (AFTER && confirm('Go on?') ? 'Yes' : 'No') + '</p>';", 'differs', /^(?!.*“Yes”).*message of the browser “asks “Go on\?””/],
   pointed: ["form('<style>#send:hover { background: ' + (AFTER ? 'red' : 'green') + '; }</style>'); $('i').focus(); $('send').onclick = () => {};", 'same', /the same comes of a press on each of the 2 things/],
   confirms: ["form('<button id=\"x\">Delete</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER || confirm('Delete it for good?')) done(); };", 'differs', /^Press “Delete” with [^:]+: today the browser says nothing, in the proposal the browser asks “Delete it for good\?”\./],
   alerts: ["form('<button id=\"x\">Check</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) alert('All is well'); };", 'differs', /^Press “Check” with [^:]+: today the browser says “All is well”, in the proposal the browser says nothing\./],
@@ -153,6 +170,9 @@ const CASES = {
   nohand: ["form('<div id=\"x\">Pro plan</div>'); $('i').focus(); $('x').onclick = AFTER ? () => {} : done;", 'differs', /^Press “Pro plan” with [^:]+: today it works, in the proposal it does nothing/],
   listens: ["root.innerHTML = m() + '<div id=\"x\">Pro plan</div>'; if (!AFTER) $('x').addEventListener('click', done);", 'differs', /only today’s page has div “Pro plan”, which listens for a press, there/],
   hand: ["form('<div id=\"x\" style=\"cursor:pointer\">Pro plan</div>'); $('i').focus(); root.onclick = (e) => { if (e.target.id === 'x' && !AFTER) done(); };", 'differs', /^Press “Pro plan” with [^:]+: today it works, in the proposal it does nothing/],
+  holds: ["form('<div id=\"x\">All <button>Plans</button></div>'); $('i').focus(); $('x').addEventListener('click', () => {});", 'same', /the same comes of a press on each of the 3 things/],
+  // what listens for everything listens for others
+  ears: ["form('<div id=\"x\">Board</div>'); $('i').focus(); for (let n = 0; n < 25; n++) $('x').addEventListener(n ? 'own' + n : 'click', () => {});", 'same', /the same comes of a press on each of the 2 things/],
   inner: ["form('<x-a id=\"a\"></x-a>'); const s = $('a').attachShadow({ mode: 'closed' }); s.innerHTML = '<button>Inside</button>'; s.firstChild.onclick = AFTER ? () => {} : done; $('i').focus();", 'differs', /^Press “Inside” with [^:]+: today it works, in the proposal it does nothing/],
   off: ["root.innerHTML = m() + '<button style=\"color:#000;background:#ccc;border:0\"' + (AFTER ? ' disabled' : '') + '>Go</button>';", 'differs', /button “Go” has no disabled today and disabled in the proposal/],
   over: ["root.innerHTML = m() + '<button>Go</button><div style=\"position:fixed;inset:0' + (AFTER ? '' : ';pointer-events:none') + '\"></div>';", 'differs', /button “Go” has no out of reach today and out of reach in the proposal/],
@@ -176,27 +196,10 @@ const chart = (bars, ms) => { root.innerHTML = m() + '<canvas id="c" width="120"
 for (const [dir, after] of [['cb', false], ['ca', true]]) { put(`${dir}/app.html`, cases(after)); put(`${dir}/NOTICES.txt`, 'none'); }
 put('cases/c.md', `# C\n\n\`\`\`mermaid\nstateDiagram-v2\n${Object.keys(CASES).map((s) => `    state "c.${s}<br/>The ${s}" as ${s}`).join('\n')}\n    [*] --> control\n${Object.keys(CASES).slice(1).map((s) => `    control --> ${s} : go`).join('\n')}\n\`\`\`\n`);
 put('cases.json', JSON.stringify({ paths: Object.fromEntries(Object.keys(CASES).map((s) => [`c.${s}`, { scenario: s, steps: CASES[s][3] || [] }])) }));
-const tried = run('sides.mjs', '--before', 'cb', '--after', 'ca', '--flows', 'cases', '--plan', 'plan.mjs', '--report', 'cases.json', '--out', 'cfound');
+const tried = run('sides.mjs', '--before', 'cb', '--after', 'ca', '--flows', 'cases', '--plan', 'plan.mjs', '--report', 'cases.json', '--out', 'cfound', '--workers', '12');
 const told = fs.existsSync(path.join(tmp, 'cfound/sides.json')) ? JSON.parse(fs.readFileSync(path.join(tmp, 'cfound/sides.json'), 'utf8')).states : {};
 for (const [s, [, verdict, says]] of Object.entries(CASES)) await test(`held against each other: ${s}`, () => { const got = told[`c.${s}`]; assert.ok(got, tried.stdout); assert.equal(got.verdict, verdict, got.says); assert.match(got.says, says); });
 
-// React shows nothing new until its style sheet is there. Half a second is long for a file
-// and short for a busy machine, and nothing else goes on in the page meanwhile.
-await test('a page that waits for a file of its own, a message to itself or the end of an animation is not at rest', async () => {
-  const { clock } = await import('../.flowchad/skills/flow-mock/scripts/clock.mjs'); const b = await chromium.launch();
-  try {
-    const page = await b.newPage(); await page.addInitScript({ content: `(${clock})(${Date.now()});` }); const html = { contentType: 'text/html' };
-    await page.route('**/*', async (r) => { if (!r.request().url().endsWith('late.css')) return r.fulfill({ ...html, body: '<!doctype html><body>Wait</body>' }); await new Promise((go) => setTimeout(go, 500)); return r.fulfill({ contentType: 'text/css', body: 'b {}' }); });
-    await page.goto('http://app.test/'); await page.evaluate(() => globalThis.flowTime.rest());
-    const at = (fn) => page.evaluate(async (text) => { document.body.textContent = 'Wait'; (0, eval)(`(${text})()`); await globalThis.flowTime.rest(); return document.body.textContent; }, String(fn));
-    assert.equal(await at(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css'; l.onload = () => { document.body.textContent = 'Ready'; }; document.head.append(l); }), 'Ready');
-    assert.equal(await at(() => { const { port1, port2 } = new MessageChannel(); let n = 0; port1.onmessage = () => { if (++n < 30) port2.postMessage(0); else document.body.textContent = 'Ready'; }; port2.postMessage(0); }), 'Ready');
-    assert.equal(await at(() => { document.body.innerHTML = '<style>@keyframes k { from { opacity: 0; } } b { animation: k 900ms; }</style><b>Wait</b>'; document.body.onanimationend = () => { document.body.textContent = 'Ready'; }; }), 'Ready');
-    // one that never ends is always shown at the same moment, however long the page took
-    await at(() => { document.body.innerHTML = '<style>@keyframes k { from { opacity: 0; } } i { animation: k 900ms infinite; }</style><i>Wait</i>'; }); assert.deepEqual(await page.evaluate(() => document.getAnimations().map((a) => [a.playState, a.currentTime])), [['paused', 225]]);
-    assert.equal(await at(() => { new Blob(['Ready']).text().then((text) => { document.body.textContent = text; }); }), 'Ready');
-  } finally { await b.close(); }
-});
 await test('once a finger\'s press is over, the mouse goes away from what was pressed and stays away', async () => {
   const { clock } = await import('../.flowchad/skills/flow-mock/scripts/clock.mjs'); const { eyes } = await import('../.flowchad/skills/flow-mock/scripts/read.mjs'); const b = await chromium.launch();
   try {

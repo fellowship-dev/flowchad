@@ -63,4 +63,5 @@ jobs:
       - run: node tests/measure_test.mjs
       - run: node tests/state_test.mjs
       - run: node tests/compare_page_test.mjs
+      - run: node tests/clock_test.mjs
       - run: node tests/sides_page_test.mjs

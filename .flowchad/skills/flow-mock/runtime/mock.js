@@ -326,6 +326,7 @@ export function installMock(config) {
   // The steps that need no real mouse or keyboard, for the checker too.
   const server = { answer: (s) => answer(s.call), fail: (s) => fail(s.call), time: passTime, return: comeBack };
   async function perform(step) {
+    if (!server[step.do]) await globalThis.flowTime?.person(); // the checker's clock: people take a moment
     if (server[step.do]) server[step.do](step);
     else if (step.do === 'click') click(need(step.control));
     else if (step.do === 'fill') for (const [key, text] of Object.entries(step.values)) fill(need(key), text);

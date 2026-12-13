@@ -152,11 +152,11 @@ export function eyes() {
   // How it is now, at rest. `all` adds the colours and sizes from top to bottom.
   async function now(all) {
     const rests = await globalThis.flowTime.rest(); const { nodes, full, keyboard, gaps } = read();
-    return { rests, nodes, full, keyboard, gaps, arrived, left, asked: asked.slice(before), drawn: all ? drawn() : null, c: keep(() => globalThis.flowMock.configuration()) };
+    return { rests, why: globalThis.flowTime.why(), nodes, full, keyboard, gaps, arrived, left, asked: asked.slice(before), drawn: all ? drawn() : null, c: keep(() => globalThis.flowMock.configuration()) };
   }
   // Everything up to the press: scrolled to, and how the page is then.
   async function ready(key, all) {
-    const el = pressables().find((p) => p.key === key)?.el; if (el) spot(el); await globalThis.flowTime.rest();
+    const el = pressables().find((p) => p.key === key)?.el; if (el) spot(el); await globalThis.flowTime.person(); await globalThis.flowTime.rest();
     const point = el && spot(el); const was = await now(all); pressed = el; if (el) listen.call(el, 'click', arrive, true); before = asked.length; arrived = false; left = null; came = false; return { was, point };
   }
   globalThis.flowEyes = { read, drawn, every, now, ready, off, tapped, focus: () => pressed.focus({ preventScroll: true }) };

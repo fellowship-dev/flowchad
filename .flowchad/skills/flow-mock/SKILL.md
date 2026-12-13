@@ -69,7 +69,9 @@ under a Today / Proposed switch, and both keep their state.
    Every visit and every press has a fresh browser context, and time in the page stands
    still until the check lets it go on (`scripts/clock.mjs`, which says what "at rest"
    means), so the answer does not hang on how many pages are open at once. A page that
-   keeps changing by itself "never came to rest" and is not judged.
+   keeps changing by itself for ten seconds "never came to rest" and is not judged, nor
+   is one with a worker that never answers. A press comes a second after the page came to
+   rest, as a person's does.
    A state that one side cannot be brought to, or where something could not be looked at, is
    "Not compared", never "Same": the page says what, and the command fails.
    Pictures less than 0.05% apart are taken again, up to four times, since a browser does

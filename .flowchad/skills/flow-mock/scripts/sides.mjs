@@ -210,7 +210,7 @@ async function pictures(page) {
   return { shots, gaps: [...gaps] };
 }
 
-const read = (page) => page.evaluate(() => ({ ...globalThis.flowEyes.read({ reach: true }), drawn: globalThis.flowEyes.drawn(), c: { ...globalThis.flowMock.configuration(), trouble: globalThis.flowMock.trouble } }));
+const read = (page) => page.evaluate(() => ({ ...globalThis.flowEyes.read({ reach: true }), drawn: globalThis.flowEyes.drawn(), why: globalThis.flowTime.why(), c: { ...globalThis.flowMock.configuration(), trouble: globalThis.flowMock.trouble } }));
 // Bring one page to a state and say what is there. It is read on two visits: what is not
 // the same on both varies by itself, and is no difference between two builds.
 async function look(use, url, state) {
@@ -226,7 +226,7 @@ async function look(use, url, state) {
   const why = c.trouble || c.loud[0] || (Object.values(c.states).flat().includes(state.id) ? null : `it is in ${Object.values(c.states).flat().join(', ') || 'no state that is known'}`);
   const rests = first.rests && again.rests; const twice = first.nodes.length === nodes.length; const unsure = !rests || !twice;
   const varies = unsure ? [] : nodes.flatMap((n, i) => (JSON.stringify(n) === JSON.stringify(first.nodes[i]) ? [] : [i]));
-  gaps.push(...unread); if (!rests) gaps.push('the page, which never came to rest'); else if (!twice) gaps.push('the page, which is not the same on two visits');
+  gaps.push(...unread); if (!rests) gaps.push(`the page, which ${first.why || again.why}`); else if (!twice) gaps.push('the page, which is not the same on two visits');
   if (moves) gaps.push('the picture, in which a GIF or a video may move by itself');
   if (varies.length) gaps.push(`${quoted(varies.map((i) => nodes[i].text ?? nodes[i].what))}, which ${varies.length > 1 ? 'vary by themselves' : 'varies by itself'}`);
   return { reached: !why, why, page: nodes, keyboard, typing, controls, presses: {}, shows: {}, asks: {}, gaps, unsure, moves, varies, shots, drawn, lit: litIn(c) };
@@ -256,7 +256,7 @@ async function press(pages, url, state, size, key, { lit, gaps }) {
   const [it, other] = await Promise.all([come(true), come(false)]); if (it.not || other.not) return { not: it.not || other.not };
   const { was, near, then, shot } = it; const errors = then.c.loud.filter((text) => /^(Script error|Unhandled)/.test(text));
   if (errors.length < then.c.loud.length) return { not: `after which the mockup has a gap: ${then.c.loud.find((text) => !errors.includes(text))}` };
-  if (!near.rests || !then.rests) return { not: 'after which the page never came to rest' };
+  if (!then.rests) return { not: `after which the page ${then.why}` };
   const unread = then.gaps.find((text) => !gaps.includes(text)); if (unread) return { not: `after which there is something that is not read: ${unread}` };
   const did = ['near', 'then'].some((when) => it[when].full !== other[when].full || it[when].c.key !== other[when].c.key);
   return {
