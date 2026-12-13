@@ -110,17 +110,18 @@ export function packPage(dir) {
   if (!data?.groups || !data.compared || !Array.isArray(data.notices)) throw new PackError(`${index} is not a page of two builds: write one with page.mjs --before --after`);
   const warnings = []; const builds = {};
   for (const s of data.groups.flatMap((g) => g.states)) if (!VERDICTS.includes(s.verdict) || !s.says) throw new PackError(`${index} says “${s.verdict}” of ${s.id}, which is not known here: write it again with this page.mjs`);
+  if (!data.builds) throw new PackError(`${index} does not say which builds it speaks of, so its findings may be of others: write it again with this page.mjs`);
   for (const key of Object.keys(SIDES)) {
     builds[key] = packBuild(path.join(dir, key), key); warnings.push(...builds[key].warnings.map((text) => `${key}: ${text}`));
-    if (data.builds && data.builds[key] !== buildId(path.join(dir, key))) throw new PackError(`${key}/ is not the build that ${index} speaks of: run sides.mjs and page.mjs again`);
+    if (data.builds[key] !== buildId(path.join(dir, key))) throw new PackError(`${key}/ is not the build that ${index} speaks of: run sides.mjs and page.mjs again`);
   }
-  if (!data.builds) warnings.push('index.html does not say which builds it was made from: it is of an older page.mjs, and may speak of others');
-  const viewport = (html) => html.match(/<meta\b[^>]*name\s*=\s*["']?viewport\b[^>]*>/i)?.[0] ?? '<meta name="viewport" content="width=device-width, initial-scale=1">';
-  if (viewport(builds.before.html) !== viewport(builds.after.html)) warnings.push('the two builds have another viewport tag each, and the one of today’s page holds for both');
+  const both = []; const viewport = (html) => html.match(/<meta\b[^>]*name\s*=\s*["']?viewport\b[^>]*>/i)?.[0] ?? '<meta name="viewport" content="width=device-width, initial-scale=1">';
+  if (viewport(builds.before.html) !== viewport(builds.after.html)) both.push('the two builds have another viewport tag each, and the one of today’s page holds for both');
+  warnings.push(...both);
 
   const contents = []; const files = {};
   for (const [key, build] of Object.entries(builds)) files[key] = Object.fromEntries(Object.entries(build.files).map(([name, text]) => { if (!contents.includes(text)) contents.push(text); return [name, contents.indexOf(text)]; }));
-  const shared = [...new Set(builds.before.warnings.concat(builds.after.warnings))];
+  const shared = [...new Set(builds.before.warnings.concat(builds.after.warnings, both))];
   const shown = {
     ...data, groups: data.groups.map((g) => ({ ...g, states: g.states.map((s) => ({ ...s, says: asTheFix(s.says) })) })),
     notices: data.notices.map(([text, href]) => [asTheFix(text), fs.readFileSync(path.join(dir, href), 'utf8')]),

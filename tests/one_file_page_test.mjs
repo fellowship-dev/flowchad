@@ -26,6 +26,11 @@ await test('every state shows what its build shows in a frame of its own, whatev
   const all = (COUNT + 1) * 2 * 2; assert.match(said, new RegExp(`^${all} of ${all} times .* 0 things wrong`, 'm')); // both builds and ten switches, at two sizes
 });
 
+await test('a file that says something else of a state than its page is not let through', async () => {
+  const turned = html.replace('"verdict":"same"', '"verdict":"differs"'); assert.notEqual(turned, html);
+  const { status, said } = await photograph(put('turned.html', turned), page, 'turned', '--size', 'desktop'); assert.equal(status, 1, said); assert.match(said, /the file says “differs: .*”, the page “same: .*”/);
+});
+
 // Each thing that keeps the two apart, taken out: the check has to see it, in that state.
 const queue = Object.entries(GUARDS);
 await Promise.all([1, 2, 3, 4].map(async () => { for (let next; (next = queue.shift());) { const [what, { out, sees }] = next;

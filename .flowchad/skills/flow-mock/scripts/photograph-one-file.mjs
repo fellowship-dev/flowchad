@@ -4,7 +4,8 @@
 // served once, with no frames and nothing from outside. Every state is picked in both
 // builds, on a phone and on a desktop, and held against the build in a frame of its own of
 // the same size: the states it says it is in, what is on the page and where, where the
-// keyboard is, and the picture. Then ten switches, some before the last one was over.
+// keyboard is, and the picture. Then ten switches, some before the last one was over. What
+// the file says of each state has to be what the page says of it.
 //
 //   PLAYWRIGHT_DIR=<folder with playwright> node photograph-one-file.mjs --file <file.html>
 //       --page <folder> --out <folder> [--size phone|desktop] [--only <state,state>]
@@ -18,6 +19,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { dataIn, readPng } from '../../flow-diff/scripts/compare.mjs';
+import { asTheFix } from './one-file.mjs';
 import { SIZES, serve } from './photograph.mjs';
 import { POLICY, openClosed } from './photograph-sides.mjs';
 
@@ -43,6 +45,12 @@ export async function pickOne(host, id, key) {
   await rested(host);
 }
 export const turnTo = (host, key) => use(host, `[data-show=${key}]`);
+
+// What the file says of each state, by its id.
+function statesIn(file) {
+  const line = fs.readFileSync(file, 'utf8').match(/^const FLOW = (.*);$/m);
+  return new Map(line ? JSON.parse(line[1]).data.groups.flatMap((g) => g.states).map((s) => [s.id, s]) : []);
+}
 
 // Runs in the page: the words, each element that takes up room with its place and colours,
 // and the keyboard. What moves is stopped at one moment first, or no two pictures agree.
@@ -103,7 +111,7 @@ async function one(browser, size, { file, dir, out, states, no }) {
   } catch (e) { no(`${size}: ${state.id}: ${e.message.split('\n')[0]}`); }
   const state = states.find((s) => s.verdict === 'differs' && s.path?.steps.length) ?? states[0];
   try { await pickOne(host, state.id); for (let i = 0; i < 10; i++) { await turn(); if (i % 3 !== 1) await rested(host); } await rested(host); await check(state, await bar(host).getAttribute('data-side'), 'ten-'); const key = await turn(); await rested(host); await check(state, key, 'ten-'); } catch (e) { no(`${size}: ten switches at ${state.id}: ${e.message.split('\n')[0]}`); }
-  await use(host, '#name'); save(`list-${size}`, await page.screenshot());
+  try { await use(host, '#name'); save(`list-${size}`, await page.screenshot()); } catch (e) { no(`${size}: the list does not open: ${e.message.split('\n')[0]}`); }
   if (await host.evaluate(() => document.querySelectorAll('iframe, frame').length + window.length)) no(`${size}: there is a frame in it`);
   if (asked.filter((name) => name !== '/').join() !== '/index.html') no(`${size}: the host was asked for ${asked.join(', ')}`);
   for (const text of bad) no(`${size}: ${text}`);
@@ -120,6 +128,7 @@ async function main(argv) {
   // otherwise. And letters have grey edges: where the screen has one point to a pixel, a browser
   // colours them or not by what it is that scrolls, which is <body> in the one file.
   const browser = await chromium.launch({ args: ['--disable-partial-raster', '--disable-lcd-text'] }); fs.mkdirSync(out, { recursive: true }); let wrong = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); };
+  const told = statesIn(file); for (const s of states) { const t = told.get(s.id); if (t?.verdict !== s.verdict || t.says !== asTheFix(s.says)) no(`${s.id}: the file says “${t?.verdict}: ${t?.says}”, the page “${s.verdict}: ${s.says}”`); }
   const done = await Promise.all(sizes.map((size) => one(browser, size, { file, dir, out, states, no }))); await browser.close();
   const sum = (name) => done.reduce((n, d) => n + d[name], 0);
   process.stdout.write(`${sum('right')} of ${sum('all')} times the one file showed what the build shows in a frame of its own, at most ${Math.max(...done.map((d) => d.most))} pixels apart (${sizes.join(' and ')}, ten switches among them); ${wrong} things wrong\n`);

@@ -99,6 +99,11 @@ test('the page itself says what is not looked after', () => {
   const at = write(path.join(tmp, 'warned'), undefined, (put) => { for (const key of ['a', 'b']) fs.appendFileSync(path.join(tmp, 'warned', key, 'app.js'), '\nvoid "x.showModal()";'); put('x', ''); });
   const { html, warnings } = packPage(at); assert.equal(warnings.length, 2); assert.match(html, /Not looked after in this file: its script has showModal/);
 });
+test('the page says what only the fix has, and that the two have another viewport each', () => {
+  const at = write(path.join(tmp, 'uneven'), undefined, (put) => { const b = path.join(tmp, 'uneven', 'b'); fs.appendFileSync(path.join(b, 'app.js'), '\nvoid "x.showModal()";'); const app = path.join(b, 'app.html'); fs.writeFileSync(app, fs.readFileSync(app, 'utf8').replace(/<meta name="viewport"[^>]*>|(?=<\/head>)/, '<meta name="viewport" content="width=500">')); put('x', ''); });
+  const { html, warnings } = packPage(at); assert.equal(warnings.length, 2, warnings.join('\n')); assert.match(html, /Not looked after in this file: its script has showModal[^"]*another viewport tag each/);
+});
+test('the file closes itself to the network and to frames, wherever it is opened', () => assert.match(packed.html, /<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; frame-src 'none'; form-action 'none'">/));
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '../.flowchad/skills/flow-mock/scripts/one-file.mjs');
 const run = (page, out) => spawnSync(process.execPath, [script, '--page', page, '--out', out], { encoding: 'utf8' });
@@ -107,7 +112,7 @@ test('findings of other builds, unknown ones and pages of one build are refused,
   const other = run(copy('other', (to) => fs.appendFileSync(path.join(to, 'after/app.js'), '\n1;')), path.join(tmp, 'x.html')); assert.equal(other.status, 2); assert.match(other.stderr, /after\/ is not the build that .* speaks of/);
   assert.throws(() => packPage(copy('word', (to) => index(to, (t) => t.replace('"verdict":"moving"', '"verdict":"odd"')))), /says “odd” of c\.builtins/);
   assert.throws(() => packPage(copy('one', (to) => index(to, (t) => t.replace('"compared":', '"other":')))), /not a page of two builds/); assert.throws(() => packPage(tmp), /not a page of two builds/);
-  assert.match(packPage(copy('older', (to) => index(to, (t) => t.replace('"builds":', '"was":')))).warnings.join(), /does not say which builds/); assert.equal(fs.existsSync(path.join(tmp, 'x.html')), false);
+  assert.throws(() => packPage(copy('older', (to) => index(to, (t) => t.replace('"builds":', '"was":')))), /does not say which builds/); assert.equal(fs.existsSync(path.join(tmp, 'x.html')), false);
   const good = run(dir, path.join(tmp, 'deep/x.html')); assert.equal(good.status, 0, good.stderr); assert.match(good.stdout, /two builds and \d+ states in one file of 0\.\d MB, 0 warnings/); assert.equal(fs.readFileSync(path.join(tmp, 'deep/x.html'), 'utf8'), packed.html);
 });
 

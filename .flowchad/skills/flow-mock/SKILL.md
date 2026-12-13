@@ -126,7 +126,8 @@ PLAYWRIGHT_DIR=<dir> node scripts/photograph-one-file.mjs --file <file.html> --p
 
 It shows one build at a time, as the page itself, over a bar with the states and a switch
 Today / The fix. The first command refuses what it cannot pack (a module script, several
-scripts, an address from outside in the page or its style sheets) and warns by name of what
+scripts, an address from outside in the page or its style sheets) and a page that does not
+say which builds its findings are of. It warns by name of what
 the two builds would share, such as custom elements; the page lists those warnings too.
 Always run the second: it opens the file in a closed frame and holds every state of both
 builds against the build in a frame of its own. `apart.mjs` keeps the builds apart. Limits:
@@ -140,6 +141,10 @@ builds against the build in a frame of its own. `apart.mjs` keeps the builds apa
 - `parent`, `top` and `location` are turned where the script says them after `window`, `self`,
   `globalThis` or `document`, or bare. By another name (`const w = window; w.parent`) they are
   the host's. A build whose state never arrives says so in the bar.
+- An app that opens a dialog with `showModal` covers the bar: the switch cannot be pressed
+  until the dialog is closed, and the check fails from that state on.
+- An app that holds the page still with `position: fixed` on `<body>` can come back scrolled
+  to another place after a press.
 - Where `<body>` has a margin of its own, the first thing on the page can stand some pixels
   lower than in a frame. The check says so.
 - On a screen with one point to a pixel, letters on a page that scrolls can have grey edges
