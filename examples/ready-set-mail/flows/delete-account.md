@@ -11,7 +11,7 @@ stateDiagram-v2
     state "delete.closed<br/>The Settings page" as closed
     state "delete.checking<br/>Checking what goes" as checking
     state "delete.unchecked<br/>The check failed" as unchecked
-    state "delete.listed<br/>What goes is listed" as listed
+    state "delete.listed<br/>The list of what will be deleted" as listed
     state "delete.left_behind<br/>And what is left behind" as leftbehind
     state "delete.typed_checking<br/>Email typed, still checking" as typedchecking
     state "delete.typed_unchecked<br/>Email typed, the check failed" as typedunchecked

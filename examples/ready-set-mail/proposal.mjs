@@ -48,16 +48,28 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     await use(remove('after'));
     say(await comes('after', 'delete.deleted'), `${size}, ${id}: and then one press deletes the account`);
   }
-  const told = (key) => app(host, key).locator('[aria-label^=Notifications] li').last().innerText(); const COPIED = 'Invite link copied'; const REFUSED = 'Could not copy';
+  const COPIED = 'Invite link copied'; const REFUSED = 'Could not copy'; const button = (key, name) => app(host, key).getByRole('button', { name, exact: true });
+  const message = (key) => app(host, key).locator('[aria-label^=Notifications] li').last(); const link = app(host, 'after').getByTestId('invite-link');
   // from the link on, with a real press on each side
-  for (const [id, today, proposed] of [['invite.not_copied', COPIED, REFUSED], ['invite.copied', COPIED, COPIED]]) {
-    await pick(host, id);
-    for (const [key, words] of [['before', today], ['after', proposed]]) {
-      const text = await told(key); say(text.includes(words), `${size}, ${id}: ${key === 'before' ? 'today' : 'in the proposal'} it says "${words}"`);
-      await show(key); await use(app(host, key).getByRole('button', { name: 'Dismiss' }).last()); say(await comes(key, 'invite.link'), `${size}, ${id}: and once dismissed, the link is still there`);
-      await use(app(host, key).getByRole('button', { name: 'Copy', exact: true })); say(await comes(key, id) && (await told(key)).includes(words), `${size}, ${id}: and a press on Copy says it again`);
-    }
+  for (const [id, key] of [['invite.not_copied', 'before'], ['invite.copied', 'before'], ['invite.copied', 'after']]) {
+    await pick(host, id); await show(key); const who = `${size}, ${id}: ${key === 'before' ? 'today' : 'in the proposal'}`;
+    say((await message(key).innerText()).includes(COPIED), `${who} it says "${COPIED}"`);
+    await use(button(key, 'Dismiss').last()); say(await comes(key, 'invite.link'), `${who}, once dismissed, the link is still there`);
+    await use(button(key, 'Copy')); say(await comes(key, id) && (await message(key).innerText()).includes(COPIED), `${who} a press on Copy says it again`);
   }
+  await pick(host, 'invite.not_copied'); await show('after');
+  // the person is told to select the link: all of it has to be in sight, with nothing over it, and the words too
+  const inSight = (el) => el.evaluate((x) => {
+    const r = x.getBoundingClientRect(); if (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth) return false;
+    return [0.02, 0.25, 0.5, 0.75, 0.98].every((h) => [0.02, 0.5, 0.98].every((w) => x.contains(document.elementFromPoint(r.left + r.width * w, r.top + r.height * h))));
+  });
+  const seen = async (when) => {
+    say(await inSight(app(host, 'after').getByText(REFUSED)), `${size}, invite.not_copied: in the proposal${when}, it says "${REFUSED}" in sight`);
+    say(await inSight(link), `${size}, invite.not_copied: in the proposal${when}, the whole link is in sight and nothing covers it`);
+  };
+  await seen(''); await use(button('after', 'Copy')); await page.waitForTimeout(400); await seen(' after another press on Copy');
+  await link.click({ clickCount: 3 });
+  say(await link.evaluate((x) => getSelection().toString().trim() === x.textContent.trim()), `${size}, invite.not_copied: in the proposal, the link can be selected, all of it and no more`);
   await page.context().close();
 }
 close(); await browser.close(); if (wrong) process.exitCode = 1;

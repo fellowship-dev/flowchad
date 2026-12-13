@@ -91,23 +91,55 @@ diff --git a/web/test/danger-zone.test.tsx b/web/test/danger-zone.test.tsx
 diff --git a/web/src/pages/members/MembersPage.tsx b/web/src/pages/members/MembersPage.tsx
 --- a/web/src/pages/members/MembersPage.tsx
 +++ b/web/src/pages/members/MembersPage.tsx
-@@ -286,10 +286,14 @@
- 						<Button
+@@ -228,11 +228,17 @@
+ /** What this form does about email, true on both modes: it sends nothing. (Handing a domain's setup to a teammate, hosted, is another invite with its own screen, and is emailed.) */
+ export const INVITE_NOT_EMAILED = 'This invite is not emailed: you get a one-time link to pass on. It expires in 7 days.';
+ 
++/** What says that copying failed, right under the link, is of no use out of sight; the link comes into view with it. */
++const intoView = (el: HTMLElement | null) => {
++	el?.scrollIntoView({ block: 'nearest' });
++};
++
+ function InviteSection({ isOwner }: { isOwner: boolean }) {
+ 	const [email, setEmail] = useState('');
+ 	const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member');
+ 	const role = isOwner ? inviteRole : 'member';
+ 	const [link, setLink] = useState<string | null>(null);
++	const [copyFailed, setCopyFailed] = useState(false);
+ 	/** The address a new link was made for, when it replaced an earlier open one. */
+ 	const [replacedFor, setReplacedFor] = useState<string | null>(null);
+ 	const qc = useQueryClient();
+@@ -249,6 +255,7 @@
+ 	function submit(e: FormEvent) {
+ 		e.preventDefault();
+ 		setLink(null);
++		setCopyFailed(false);
+ 		setReplacedFor(null);
+ 		invite.mutate();
+ 	}
+@@ -287,14 +294,20 @@
  							variant="secondary"
  							size="sm"
  							onClick={async () => {
 -								await navigator.clipboard?.writeText(link).catch(() => {});
 -								toast({ variant: 'success', title: 'Invite link copied' });
++								setCopyFailed(false);
 +								try {
 +									await navigator.clipboard.writeText(link);
 +									toast({ variant: 'success', title: 'Invite link copied' });
 +								} catch {
-+									toast({ variant: 'warning', title: 'Could not copy', description: 'Your browser blocked the clipboard. Select the text and copy it instead.' });
++									setCopyFailed(true);
 +								}
  							}}
  						>
  							<Copy aria-hidden />
  							Copy
+ 						</Button>
+ 					</div>
++					{copyFailed ? <FieldError ref={intoView}>Could not copy. Select the link and copy it by hand.</FieldError> : null}
+ 				</div>
+ 			) : null}
+ 		</Section>
 diff --git a/web/test/invite-copy.test.tsx b/web/test/invite-copy.test.tsx
 new file mode 100644
 --- /dev/null
@@ -134,9 +166,9 @@ new file mode 100644
 +	});
 +
 +	it.each([
-+		['copied', 'Invite link copied', 'Could not copy'],
-+		['refused', 'Could not copy', 'Invite link copied'],
-+	])('when it is %s, says "%s"', async (how, says, not) => {
++		['copied', 'Invite link copied', /Could not copy/],
++		['refused', /Could not copy/, 'Invite link copied'],
++	])('when it is %s, says %s', async (how, says, not) => {
 +		const user = userEvent.setup();
 +		const write = vi.spyOn(navigator.clipboard, 'writeText');
 +		if (how === 'refused') write.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));

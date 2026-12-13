@@ -23,7 +23,8 @@ const invite = (see) => {
   const form = 'form:has(#invite-email)'; if (!see.on() || !see.sees(form)) return null;
   if (see.waiting('createInvite')) return 'creating';
   if (!see.sees('[data-testid=invite-link]')) return see.tried(form) === 'failed' ? 'failed' : 'ready';
-  if (!see.notices().some((n) => /Invite link copied|Could not copy/.test(n.text))) return 'link';
+  const said = see.notices().some((n) => n.text.includes('Invite link copied')); const refused = see.sees(`${form} ~ [role=status] [role=alert]`, 'Could not copy');
+  if (!said && !refused) return 'link';
   return server.data().copy === 'done' ? 'copied' : 'not_copied';
 };
 

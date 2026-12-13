@@ -57,10 +57,13 @@ invite can be revoked.
 
 **D-2. What does Copy say when the browser refuses?**
 
-- A. "Could not copy", and to select the text and copy it instead.
-- B. Nothing.
+- A. "Could not copy. Select the link and copy it by hand.", under the link, and it stays there.
+- B. The same in a passing message, as the app's other copy buttons do.
+- C. Nothing.
 
-Recommend **A**. Basis: the Agents page already says exactly this in the same case
-(`web/src/pages/agent/AgentSetupPage.tsx`, `copy`), and the link is on screen to be
-selected. The link is shown only once, so a person who believes the message pastes
-something else and has to make a new one.
+Recommend **A**. Basis: the app's other copy buttons say this when the browser refuses
+(`CopyField`, `CopyValue`, `CopyAddress`), but in a message at the bottom of the screen,
+which on a phone covers the link it speaks of. The form above already says what went
+wrong in place (`FieldError`), so this does too. The link
+is shown only once, so a person who believes today's message pastes something else and
+has to make a new one.
