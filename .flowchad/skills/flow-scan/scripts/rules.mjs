@@ -49,10 +49,10 @@ export class Scan {
     this.global = this.whoTellsAll();
     const roots = (this.all = this.roots());
     this.components = roots.length;
-    for (const r of roots) this.look(r);
-    for (const r of roots) this.queriesOf(r);
+    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = null; }; // a drawn screen is large: one at a time
+    for (const r of roots) { this.look(r); this.queriesOf(r); drop(r); }
     this.settleQueries();
-    for (const r of roots) { this.loadsOf(r); this.handlersOf(r); }
+    for (const r of roots) { this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); }
     this.loose();
     this.links(); this.deadStates(); this.sites();
     for (const f of this.findings.values()) if (f.after) f.says += f.acts.size > 1 ? ` It runs after ${f.acts.size} different actions, ${f.after} among them.` : ` It runs after ${f.after}.`;
@@ -327,7 +327,7 @@ export class Scan {
       if (m.log.some((e) => e.type === 'go')) return 'left';
       m.hit.v = false; m.assume = new Map(h.assume); let fn = h.fn;
       if (r) {
-        m.handlers = []; m.assume = new Map(); r.draw(m);
+        m.handlers = []; m.assume = new Map(); if (sure(r.draw(m), (n) => n.t === 'el' && /backdrop|overlay/i.test(n.name) && n.props?.has('open'))) return 'off'; // the page is covered while it waits
         const mine = m.handlers.filter((x) => x.node === h.node && x.attr === h.attr);
         const free = mine.filter((x) => (x.disabled || []).every((d) => m.truth(d) === false) && !offNear(x.el, m));
         if (!free.length) return mine.length ? 'off' : 'gone';

@@ -28,6 +28,7 @@ export function findRoutes(repo) {
   const next = repo.deps.has('next');
   const add = (r) => { routes.push(r); return r; };
   for (const mod of repo.modules.values()) {
+    const here0 = mod;
     if (mod.page) { add({ path: `/${mod.file.split('/').pop()}`, page: true, mod, node: mod.ast.program, refs: [mod.ast.program] }); continue; }
     const f = fileRoute(mod, next);
     if (f) add({ ...f, mod, node: mod.ast.program, refs: [mod.ast.program] });
@@ -41,15 +42,17 @@ export function findRoutes(repo) {
     };
     const isRoute = (el) => el.type === 'JSXElement' && /(?:^|\.)\w*Route$/.test(tag(el));
     const walkRoutes = (el, base, up) => { if (isRoute(el)) nested(el, base, up); else for (const c of el.children || []) if (/^JSX(?:Element|Fragment)$/.test(c.type)) walkRoutes(c, base, up); };
-    const table = (arr, base, up) => {
-      for (const o of arr.elements || []) {
+    const table = (arr, base, up, mod = here0) => {
+      for (const e of arr.elements || []) {
+        const named = e?.type === 'SpreadElement' ? e.argument : e; const o = named?.type === 'Identifier' ? elsewhere(repo, mod, named.name) : named;
+        if (o?.type === 'ArrayExpression') { table(o, base, up, o.mod); continue; }
         if (o?.type !== 'ObjectExpression') continue;
         const p = text(prop(o, 'path')?.value); const kids = prop(o, 'children')?.value; const index = prop(o, 'index');
         if (p === null && !kids && !index) continue;
         const here = p === null ? base || '/' : p.startsWith('/') ? tidy(p) : tidy(`${base}/${p}`);
         const refs = ['element', 'Component', 'component', 'lazy', 'errorElement'].map((n) => prop(o, n)?.value ?? prop(o, n)?.body).filter(Boolean);
-        const r = refs.length || kids ? add({ path: here, mod, node: o, refs, layout: !!kids && p === null, parents: up, inner: !!kids }) : null;
-        if (kids?.type === 'ArrayExpression') table(kids, here, r ? [...up, r] : up);
+        const r = refs.length || kids ? add({ path: here, mod: o.mod, node: o, refs, layout: !!kids && p === null, parents: up, inner: !!kids }) : null;
+        if (kids?.type === 'ArrayExpression') table(kids, here, r ? [...up, r] : up, o.mod);
       }
     };
     visit(mod.ast.program, (n) => {
@@ -87,6 +90,16 @@ export function findRoutes(repo) {
   return { routes, leaves };
 }
 const tag = (el) => { const n = el.openingElement?.name; return n ? (n.type === 'JSXMemberExpression' ? n.property.name : n.name) || '' : ''; };
+// A list of routes, or one of them, kept under a name here or in another file.
+function elsewhere(repo, mod, name) {
+  const own = constant(mod, name); if (own) return own;
+  for (const s of mod.ast.program.body) for (const x of s.type === 'ImportDeclaration' ? s.specifiers : []) if (x.local.name === name) {
+    const to = repo.resolve(mod, s.source.value); if (!to) return null;
+    const out = x.type === 'ImportDefaultSpecifier' ? to.ast.program.body.find((y) => y.type === 'ExportDefaultDeclaration')?.declaration : { type: 'Identifier', name: x.imported?.name };
+    return out?.type === 'Identifier' ? constant(to, out.name) : out;
+  }
+  return null;
+}
 function constant(mod, name) {
   for (const s of mod.ast.program.body) { const d = s.declaration || s; for (const v of d.declarations || []) if (v.id.name === name) { let i = v.init; while (i?.expression) i = i.expression; return i; } }
   return null;

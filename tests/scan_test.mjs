@@ -212,6 +212,15 @@ test('4: a form from a package may switch its own button off, so it is a doubt',
   only(app(page('', 'form', 'button')), 'twice');
 });
 
+test('4: a press that closes its dialog, or covers the page, cannot be repeated', ({ app }) => {
+  const page = (first, more = '') => `${HOOKS}import { Dialog, Backdrop } from 'some-kit';\nexport function New() {
+  const [open, setOpen] = useState(true); const [busy, setBusy] = useState(false);
+  const go = async () => { ${first} try { const r = await fetch('/api/rooms', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not create it'); } finally { setBusy(false); } };
+  return <div><Dialog open={open}><button onClick={go}>Create room</button></Dialog>${more}<button onClick={() => setOpen(true)}>Open</button></div>;
+}`;
+  only(app(page('')), 'twice'); none(app(page('setOpen(false);'))); none(app(page('setBusy(true);', '{busy && <Backdrop open={busy} />}')));
+});
+
 test('4: a toggle pressed twice is two presses, not a double send', ({ app }) => {
   none(app(`${QUERY}export function Star() { const star = useMutation({ mutationFn: () => send('/api/star', { method: 'POST' }) }); return <div>{star.isError && <p>Could not star it</p>}<button onClick={() => star.mutate()}>Toggle star</button></div>; }`));
 });
@@ -254,6 +263,13 @@ export const router = createRouter({ routeTree: root.addChildren([shop.addChildr
   const deps = { react: '19', '@tanstack/react-router': '1' };
   const f = only(app(files('/shop/$shop/bill'), deps), 'quiet'); assert.deepEqual(f.screens, ['/shop/$shop/bill']);
   assert.ok(kinds(app(files('/shop/$shop/bills'), deps)).includes('link'));
+});
+
+test('6: a route list kept in other files is read', ({ app }) => {
+  const list = { 'src/main.jsx': "import { Link } from 'react-router-dom';\nimport Bill from './bill';\nconst Home = () => <Link to=\"/bill\">Bill</Link>;\nconst Main = { path: '/', element: <Home />, children: [{ path: 'bill', element: <Bill /> }, { path: 'help', element: <p>Help</p> }] };\nexport default Main;\n",
+    'src/bill.jsx': "export default function Bill() { return <button onClick={() => { fetch('/x', { method: 'DELETE' }); }}>Drop</button>; }\n" };
+  const f = only(app({ ...list, 'src/routes.jsx': "import { useRoutes } from 'react-router-dom';\nimport Main from './main';\nexport const App = () => useRoutes([Main]);\n" }, { react: '19', 'react-router-dom': '6' }), 'quiet');
+  assert.deepEqual(f.screens, ['/bill']);
 });
 
 test('a fault is ranked by harm and by the screens that reach it', ({ app }) => {

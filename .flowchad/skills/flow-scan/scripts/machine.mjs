@@ -857,6 +857,7 @@ export class Machine {
     }
     if (type.k === 'lit' && type.v === '<>') return el.children.flatMap((c) => this.draw(c));
     const host = type.k === 'lit'; const name = host ? type.v : el.name;
+    if (!host && ['open', 'isOpen', 'visible', 'show', 'opened'].some((n) => isLit(this.settle(p.get(n) ?? UNDEF), false))) return []; // a package's dialog, closed
     const kids = el.children.flatMap((c) => (c.k === 'fn' && !host ? this.draw(this.callValue(c, [sym(`${name} gives`), sym(`${name} gives 2`)], el.node, null)) : this.draw(c)));
     const sig = []; const held = [];
     for (const [n, v] of p) {

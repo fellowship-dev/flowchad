@@ -55,13 +55,15 @@ It does not search for patterns. It parses the code and works through every comp
 
 ## What it says when it is not sure
 
-- **Could not tell**: counted with the reason (a component too large, a failure handed to a package, a form from a package that may stop a second press itself, a request no screen led to). Never reported as a fault, never as a pass.
+- **Could not tell**: counted with the reason (a component too large, a failure handed to a package, a form from a package that may stop a second press itself, an answer the screen takes for granted, a request no screen led to). Never reported as a fault, never as a pass.
 - **Apart**: small parts quietly missing when a request fails, and failures the code says are meant. Often right; listed in `--json` and `--html`, not ranked.
 
 ## What it does not see
 
 - React and Preact only (TanStack Query, SWR, Apollo, axios, Zustand, Jotai, signals, plain `fetch`), and scripts in HTML pages. Vue, Svelte, Angular, and screens drawn by a server are counted, not read.
 - Requests through a generated client it does not know (gRPC, GraphQL codegen) are missed unless they go through a query or mutation hook.
+- A request handed as a value to a home-made hook (`useApi(fn)`) is followed only as far as that hook can be read.
+- A very large app takes minutes: the scan works through every screen several times, on purpose.
 - What only shows at run time: wrong answers from the server, races between two requests, layout, focus, offline caches. A walk finds those.
 - Whether a silence is meant. Only a person can say so.
 
