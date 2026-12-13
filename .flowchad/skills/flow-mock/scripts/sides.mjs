@@ -213,7 +213,7 @@ async function look(page, url, state) {
 // its own, and what came of it is held against one where all was done but the click: the
 // keyboard goes there and the mouse is over it. A press that comes to no more than that
 // does nothing, and is lost when the click never came to what was pressed.
-const MOST_PRESSES = 60;
+const MOST_PRESSES = 200;
 async function press(page, url, state, size, key, lit) {
   const now = async () => ({ rests: await page.evaluate(() => globalThis.flowMock.settled()), ...await page.evaluate(() => globalThis.flowEyes.now()) });
   const alike = (a, b) => a.full === b.full && a.c.key === b.c.key;

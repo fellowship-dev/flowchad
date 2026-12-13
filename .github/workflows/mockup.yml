@@ -83,7 +83,7 @@ jobs:
           npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
           npx playwright install --with-deps --only-shell chromium
       - name: Bring both to every state, and see what differs
-        run: node $MOCK/sides.mjs --before built/real --after built/proposed $PLAN --out out/found
+        run: node $MOCK/sides.mjs --before built/real --after built/proposed $PLAN --out out/found --workers 12
       - name: Write the page
         if: always()
         run: node $MOCK/page.mjs --before built/real --after built/proposed --sides out/found/sides.json $PLAN --out out/page
