@@ -86,11 +86,11 @@ export const plain = (s) => String(s ?? '').replace(/\t/g, '  ').replace(/[\u000
 
 const generated = (text) => (/@generated|DO NOT EDIT|eslint-disable \*\/\s*\/\/ @ts-nocheck/i.test(text.slice(0, 600)) ? 'generated' : text.length > 5000 && text.length / (text.split('\n').length) > 400 ? BUILT : null);
 
-function parseCode(text, ext, startLine = 1) {
+function parseCode(text, ext, from = {}) {
   const ts = /ts/.test(ext);
   const jsx = !/^\.[cm]?ts$/.test(ext);
   const plugins = [...(jsx ? ['jsx'] : []), ...(ts ? ['typescript'] : ['flow']), 'decorators', 'explicitResourceManagement'];
-  return parse(text, { sourceType: 'unambiguous', allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true, startLine, plugins });
+  return parse(text, { sourceType: 'unambiguous', allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true, ...from, plugins });
 }
 
 export class Repo {
@@ -153,7 +153,7 @@ export class Repo {
       for (let i = text.indexOf('\n', counted); i >= 0 && i < at; i = text.indexOf('\n', i + 1)) line++;
       counted = at;
       const key = n++ ? `${p}#${n}` : p;
-      try { this.add(key, text, parseCode(code, '.js', line), p, lines); } catch (e) { this.unread.push({ file: this.rel(p), why: `a script in it does not parse: ${String(e.message).slice(0, 120)}` }); }
+      try { this.add(key, text, parseCode(code, '.js', { startLine: line, startIndex: at, startColumn: at - text.lastIndexOf('\n', at - 1) - 1 }), p, lines); } catch (e) { this.unread.push({ file: this.rel(p), why: `a script in it does not parse: ${String(e.message).slice(0, 120)}` }); }
     }
   }
 

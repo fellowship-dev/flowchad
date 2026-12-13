@@ -33,6 +33,7 @@ export const RULES = {
 // piece above the same piece missing beside “Delete”.
 export const FINAL_TIMES = 3;
 export const rank = (f) => Math.round(f.harm * (f.final ? FINAL_TIMES : 1) * Math.min(2, 1 + Math.log2(Math.max(1, f.screens.length)) / 4) * 10) / 10;
+export const worse = (a, b) => b.score - a.score || b.harm - a.harm || (a.sure > b.sure) - (a.sure < b.sure) || (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line);
 // Listed apart, and not ranked: a small part missing beside nothing that is final, or a silence the code explains.
 const apart = (f) => f.kind === 'blank';
 const HARM = { 5: 'the person is stuck or told something false about what they did', 4: 'something the person did, or is told, is wrong', 3: 'something the person needs is missing or done twice', 2: 'a smaller thing fails without a word', 1: 'a detail is missing' };
@@ -52,7 +53,7 @@ export function scan(root, minutes = MINUTES) {
     rule: f.rule, title: RULES[f.rule], kind: f.kind, says: f.says, file: f.file, line: f.line, code: f.lines, component: f.component || null,
     screens: f.screens.slice().sort(), sure: f.sure, harm: f.harm, final: !!f.final, score: rank(f), note: f.note || f.also || (f.at.size > 1 ? `the same in this function at line${f.at.size > 2 ? 's' : ''} ${[...f.at].filter((n) => n !== f.line).sort((a, b) => a - b).join(', ')}` : null), asks: f.asks ? at(f.asks) : null, by: f.by || null,
     why: `${HARM[f.harm][0].toUpperCase()}${HARM[f.harm].slice(1)} (harm ${f.harm} of 5)${f.final ? `, times ${FINAL_TIMES} because ${f.kind === 'over' ? 'what was there is lost' : `“${f.act}” cannot be taken back`}` : ''}, ${f.screens.length === 1 ? 'on 1 screen' : f.screens.length ? `on ${f.screens.length} screens` : 'on no screen the scan could name, counted as 1'}.`,
-  })).sort((a, b) => b.score - a.score || b.harm - a.harm || (a.sure > b.sure) - (a.sure < b.sure) || (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+  })).sort(worse);
   const unsure = [...s.unsure].map(([why, where]) => ({ why, count: where.size, where: [...where].sort() }));
   if (s.asks.all > s.asks.led) unsure.push({ why: 'a request no screen or handler led the scan to', count: s.asks.all - s.asks.led, where: s.asks.lost });
   return { repo: path.basename(path.resolve(root)), read, trouble: trouble(read, s), findings: all.filter((f) => !apart(f)), aside: all.filter(apart), unsure };
@@ -64,7 +65,7 @@ function trouble(read, s) {
   if (!read.files) return `No JavaScript or TypeScript was read${foreign ? `: this looks like ${foreign[0]} (${foreign[1]} files)` : ''}.`;
   if (foreign && foreign[1] > s.components) return `Most of its screens are ${foreign[0]} (${foreign[1]} files), which the scan does not read.`;
   if (!s.components && !s.seen.handlers) return 'No React or Preact component and no page script was found.';
-  if (read.unread.length > read.files) return 'More files failed to parse than were read.';
+  if (read.unread.filter((u) => !/\.json$/.test(u.file)).length > read.files) return 'More files failed to parse than were read.';
   if (!read.asks && !s.seen.requests.size) return 'No request to a server was found, so there is no failure to follow.' + (s.asks.theirs ? ` ${many(s.asks.theirs, 'place')} that ask one are in folders named as a server names them, and no screen led there.` : '');
   if (!s.seen.requests.size && !s.seen.queries) return `${read.asks} places ask a server, and the scan could not reach any of them from a screen.`;
   return null;

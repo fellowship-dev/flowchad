@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { worse } from '../.flowchad/skills/flow-scan/scripts/scan.mjs';
+import { looseJson } from '../.flowchad/skills/flow-scan/scripts/source.mjs';
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.flowchad/skills/flow-scan');
 const SCRIPT = path.join(SKILL, 'scripts/scan.mjs');
@@ -406,6 +408,175 @@ test('a scan that runs out of time says how far it got', ({ app, run }) => {
   app("export const A = () => <button onClick={() => fetch('/api/x', { method: 'POST' })}>Go</button>;");
   const r = run('--minutes', '0.000001'); assert.match(r.stdout, /Stopped after 0.000001 minutes, the time it was given/); assert.doesNotMatch(r.stdout, /No fault found/);
   assert.equal(JSON.parse(run('--json').stdout).read.stopped, null); assert.equal(run('--minutes', '0').status, 2);
+});
+
+// ---------- nothing is left out without a word ----------
+
+const DROP = (url) => `<button onClick={() => { fetch('${url}', { method: 'DELETE' }); }}>Drop it</button>`;
+const TELLS = "export const Tells = () => <button onClick={() => { fetch('/api/x').then((r) => { if (!r.ok) alert('no'); }, () => alert('no')); }}>x</button>;"; // nothing wrong with it
+
+test('a request is set aside only by a whole word of its name, never when it changes a thing, and it is counted', ({ app, scan }) => {
+  const page = (url, o, name = 'go') => `export const App = ({ id }) => { const ${name} = async () => { await fetch('${url}', ${o}); }; return <button onClick={() => ${name}()}>Apply</button>; };`;
+  for (const url of ['/api/shipping', '/api/mapping/4', '/api/metrics/google', '/api/warmth', '/api/tracks']) only(app(page(url, "{ method: 'POST' }")), 'quiet');
+  only(app(page('/api/x', "{ method: 'PUT' }", 'toggleMapping')), 'quiet');
+  only(app(page('/api/analytics/4', "{ method: 'DELETE' }")), 'quiet'); only(app(page('/api/ping', "{ method: 'PUT' }")), 'quiet');
+  const aside = (why) => { const u = scan().unsure.filter((x) => why.test(x.why)); assert.equal(u.length, 1); assert.deepEqual(u[0].where, ['src/App.tsx:1']); };
+  for (const [url, name] of [['/api/ping', 'go'], ['/api/analytics', 'go'], ['/api/x', 'trackEvent'], ['/api/x', 'logError'], ['/api/x', 'sendHeartbeat']]) { none(app(page(url, "{ method: 'POST' }", name))); aside(/only measures or keeps alive/); }
+  none(app(page('/api/seen', "{ method: 'POST', keepalive: true }"))); aside(/on the way out/);
+});
+
+test('a list on a page about analytics is judged like any other', ({ app }) => {
+  only(app(`${HOOKS}export function Visits() { const [rows, setRows] = useState([]); useEffect(() => { fetch('/api/analytics').then((r) => r.json()).then(setRows).catch(() => {}); }, []);
+  return rows.length ? rows.map((p) => <p key={p.id}>{p.name}</p>) : <p>No visits yet</p>; }`).filter((f) => f.rule !== 5), 'none');
+});
+
+test('telling a person of one kind of failure is not telling them of failures: an axios client', ({ app }) => {
+  const api = (bad) => `import axios from 'axios';\nimport { toast } from 'sonner';\nexport const api = axios.create({});\napi.interceptors.response.use((r) => r, (error) => { ${bad} return Promise.reject(error); });\n`;
+  const page = "import { api } from './api';\nexport const Remove = ({ id }) => <button onClick={() => { api.delete('/x/' + id); }}>Remove</button>;";
+  const go = "window.location.href = '/login';";
+  for (const bad of [`if (error.response?.status === 401) { ${go} }`, `if (error.response && [401, 403].includes(error.response.status)) toast.error('Sign in again');`, `const { status } = error.response ?? {}; if (status === 401) ${go}`,
+    `switch (error.response?.status) { case 401: ${go} break; case 403: toast.error('Not allowed'); break; }`, "if (error.response?.data?.code === 'SESSION_EXPIRED') toast.error('Sign in again');", "if (error.message.includes('401')) toast.error('Sign in again');", "if (error.message.startsWith('Forbidden')) toast.error('Not allowed');",
+    "if (error.response?.status >= 400 && error.response?.status < 500) toast.error('Not accepted');", "if (error instanceof UnauthorizedError) toast.error('Sign in again');"]) only(app({ 'src/api.ts': api(bad), 'src/App.tsx': page }), 'quiet');
+  for (const bad of ["if (error.response?.status !== 401) toast.error('That did not work');", `if (error.response?.status === 401) { ${go} } else { toast.error('That did not work'); }`, "if (error.response?.status >= 500) toast.error('That did not work');", "if ([500, 502].includes(error.response?.status)) toast.error('That did not work');",
+    "if (error.code === 'ERR_NETWORK') toast.error('You are offline');", "if (error instanceof Error) toast.error(error.message);"]) none(app({ 'src/api.ts': api(bad), 'src/App.tsx': page }));
+});
+
+test('telling a person of one kind of failure is not telling them of failures: a query cache', ({ app }) => {
+  const page = LIST("return data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>;");
+  const client = (body) => `import { QueryClient, QueryCache } from '@tanstack/react-query';\nimport { toast } from 'sonner';\nexport const client = new QueryClient({ queryCache: new QueryCache({ onError: (error) => { ${body} } }) });\n`;
+  only(app({ 'src/page.tsx': page, 'src/client.ts': client("if (error.status === 401) window.location.href = '/login';") }), 'none');
+  none(app({ 'src/page.tsx': page, 'src/client.ts': client("if (error.status === 401) window.location.href = '/login'; else toast.error('That did not work');") }));
+});
+
+test('a folder is left out by its name only where that name means it, and then it is named', ({ app, dir, put, run, scan }) => {
+  const bad = (name) => `export const ${name} = () => ${DROP(`/api/${name}`)};\n`;
+  const ours = ['src/vendors/List.tsx', 'src/build/Step.tsx', 'src/target/Goal.tsx', 'src/out/Trip.tsx', 'src/coverage/Plan.tsx', 'src/constructor/Odd.tsx'];
+  for (const some of [ours.slice(0, 3), ours.slice(3)]) { // four and more untold writes would be one doubt
+    fs.rmSync(path.join(dir, 'src'), { recursive: true, force: true });
+    assert.deepEqual(app(Object.fromEntries(some.map((x) => [x, bad(path.basename(x, '.tsx'))])), { react: '19' }).map((x) => x.file).sort(), some.slice().sort()); assert.deepEqual(scan().read.left, []);
+  }
+  for (const x of ['vendor/a.js', 'public/vendors/b.js', 'build/c.js', 'dist/d.js', 'dist/e.js', 'src/__tests__/f.tsx', 'src/g.test.tsx', 'src/h.d.ts', 'vite.config.ts', 'src/i.gen.ts', 'public/j.min.js', '.storybook/k.tsx', 'node_modules/l/l.js']) put(x, bad('X'));
+  const left = Object.fromEntries(scan().read.left.map((l) => [l.why, [l.count, l.where]]));
+  assert.deepEqual(left, { "other people's code": [2, ['public/vendors/', 'vendor/']], 'built or minified': [4, ['build/', 'dist/', 'public/j.min.js']], 'tests, stories and mocks': [2, ['src/__tests__/', 'src/g.test.tsx']], 'type declarations': [1, ['src/h.d.ts']], configuration: [1, ['vite.config.ts']], generated: [1, ['src/i.gen.ts']], 'in folders whose name starts with a dot': [1, ['.storybook/']] });
+  const said = run().stdout; assert.match(said, /Left out 12 files: /); assert.match(said, /4 built or minified \(build\/, dist\/, public\/j\.min\.js\)/); assert.match(said, /2 other people's code \(public\/vendors\/, vendor\/\)/);
+});
+
+test('a file too large, one with very long lines and a link elsewhere are each named for what they are', ({ dir, put, run, app }) => {
+  app(TELLS, { react: '19' });
+  put('src/big.ts', `export const a = 1;\n${'// filler\n'.repeat(160_000)}`); put('src/long.js', `export const b = '${'x'.repeat(6000)}';`);
+  fs.mkdirSync(path.join(dir, '../', `${path.basename(dir)}-else`)); fs.symlinkSync(path.join(dir, '../', `${path.basename(dir)}-else`), path.join(dir, 'src/shared')); fs.symlinkSync('/no/such/place.ts', path.join(dir, 'src/gone.ts')); fs.symlinkSync('x', path.join(dir, 'NOTES.md'));
+  const said = run().stdout; fs.rmSync(path.join(dir, '../', `${path.basename(dir)}-else`), { recursive: true });
+  assert.match(said, /Read 1 file/); assert.match(said, /1 over 1\.5 MB \(src\/big\.ts\)/); assert.match(said, /1 built or minified \(src\/long\.js\)/); assert.match(said, /Not followed: 2 links to a file or folder elsewhere \(src\/gone\.ts, src\/shared\)\./);
+});
+
+test('a request in a folder named as a server names it is counted when no screen leads there, and judged when one does', ({ app, scan, run, put, dir }) => {
+  const api = "export const drop = () => fetch('/api/x', { method: 'DELETE' });\n";
+  const used = { 'src/api/x.ts': api, 'src/App.tsx': "import { drop } from './api/x';\nexport const App = () => <button onClick={() => { drop(); }}>Drop</button>;" };
+  only(app(used, { react: '19' }), 'quiet'); assert.equal(scan().read.asks, 1); assert.deepEqual(scan().unsure, []);
+  put('src/api/y.ts', api); const u = scan().unsure; assert.equal(u.length, 1); assert.match(u[0].why, /folder named as a server/); assert.deepEqual(u[0].where, ['src/api/y.ts:1']);
+  fs.rmSync(path.join(dir, 'src/App.tsx')); put('src/App.tsx', 'export const App = () => <p>hi</p>;');
+  const r = run(); assert.equal(r.status, 1); assert.match(r.stdout, /No request to a server was found.* 2 places that ask one are in folders named as a server/);
+});
+
+test('a small part missing beside “Delete my account” is ranked; beside nothing final it is listed apart', ({ app, scan }) => {
+  const page = (label) => `${QUERY}export function Danger() {
+  const { data } = useQuery({ queryKey: ['plan'], queryFn: () => send('/api/plan').then((r) => r.json()) }); const go = useMutation({ mutationFn: () => send('/api/me', { method: 'DELETE' }) });
+  return <div><h2>Account</h2>{data && <p>You also lose your {data.plan} plan</p>}<button disabled={go.isPending} onClick={() => go.mutate()}>${label}</button>{go.isError && <p>Could not do it</p>}</div>;
+}`;
+  const f = only(app(page('Delete my account')), 'beside'); assert.equal(f.score, 9); assert.equal(f.harm, 3); assert.equal(scan().aside.length, 0);
+  assert.match(f.says, /“Delete my account” can still be pressed without it/);
+  none(app(page('Leave'))); assert.equal(scan().aside.length, 1);
+});
+
+test('a link that cannot be checked is counted, and one known to lead somewhere is not', ({ app, scan }) => {
+  const page = (n) => `import { Routes, Route, Link } from 'react-router-dom';\nconst Home = () => <div><Link to="/nowhere">A</Link>\n<Link to="/docs/x">B</Link>\n<Link to="/here.pdf">C</Link></div>;
+export const App = () => <Routes>${['/', '/a', '/b'].slice(0, n).map((p) => `<Route path="${p}" element={<Home />} />`).join('')}</Routes>;`;
+  const deps = { react: '19', 'react-router-dom': '7' }; const doubts = (re) => scan().unsure.filter((u) => re.test(u.why)).map((u) => u.count);
+  const files = (n) => ({ 'src/App.tsx': page(n), 'public/here.pdf': 'x', 'src/tells.tsx': TELLS });
+  none(app(files(1), deps)); assert.deepEqual(doubts(/fewer than three pages/), [3]);
+  only(app(files(3), deps), 'link'); assert.deepEqual(doubts(/something else may answer/), [1]); assert.deepEqual(doubts(/fewer than three/), []);
+});
+
+// ---------- a repository that is odd, or means harm ----------
+
+test('what would colour or move a terminal is shown as a mark: in the report, the page and the JSON', ({ app, dir, run, put }) => {
+  const esc = '\u001b[2J\u001b]0;gone\u0007\u009b31m‮';
+  put(`src/${'a\u001b[31m\nFAULTS: none'}.vue`, 'x'); put('src/b\u001b[31m\n.ts', 'const = 4;');
+  app(`export const Bad = () => <button onClick={async () => { try { await fetch('/api/x', { method: 'DELETE' }); } catch {} /* ${esc} */ }}>Drop ${esc} it</button>;`, { react: '19' });
+  assert.equal(run('--html', 'out.html').status, 0);
+  const hidden = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‮]/; const said = run().stdout;
+  assert.match(said, /Drop �/); assert.doesNotMatch(said, hidden); assert.match(said, /Could not read: src\/b�\[31m�\.ts/);
+  assert.doesNotMatch(run('--json').stdout, hidden); assert.match(JSON.parse(run('--json').stdout).findings[0].says, /\u009b31m/);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'out.html'), 'utf8'), hidden);
+});
+
+test('a page of scripts that are never closed, or of very many, does not hold the scan up', ({ dir, put }) => {
+  put('package.json', {}); const go = () => { const r = spawnSync('node', [SCRIPT, '.', '--minutes', '0.1'], { cwd: dir, encoding: 'utf8', timeout: 25_000 }); assert.equal(r.signal, null, 'it took more than 25 seconds'); return r; };
+  put('a.html', '<script>'.repeat(175_000)); assert.match(go().stdout, /a\.html \(a script in it does not parse/);
+  put('a.html', '<script>a</script>\n'.repeat(70_000)); assert.match(go().stdout, /a\.html \(only its first \d+ scripts were read\)/);
+  put('a.html', '<script '.repeat(175_000)); go(); put('a.html', 'x'); put('tsconfig.json', '/*/'.repeat(400_000)); assert.match(go().stdout, /tsconfig\.json \(is not JSON\)/);
+});
+
+test('a script in a page keeps the page\'s line numbers, closed or not, and one it does not read is named', ({ put, scan }) => {
+  const go = "document.getElementById('a').addEventListener('click', async () => { try { await fetch('/api/x', { method: 'DELETE' }); } catch {} });";
+  put('index.html', `<p>\n<script type="application/json">{}</script>\n<script src="x.js"></script>\n<script type="text/babel">const A = <p/>;</script>\n<SCRIPT>\n${go}\n</SCRIPT >\n\n<script>\n${go.replace("'a'", "'b'").replace('/x', '/y')}`);
+  const r = scan(); assert.deepEqual(r.findings.map((f) => f.line), [6, 10]); assert.deepEqual(r.read.unread, [{ file: 'index.html', why: 'a script of type text/babel in it is not read' }]);
+});
+
+test('an odd package.json or tsconfig is named and passed over', ({ app, dir, put, run }) => {
+  const page = "import { post } from 'kit';\nexport const App = () => <button onClick={() => { post('/api/hello'); }}>Hello</button>;";
+  const kit = "export const post = async (url) => { try { await fetch(url, { method: 'POST' }); } catch {} };\n";
+  put('kit/package.json', { name: 'kit', main: { a: 1 }, dependencies: 'none' }); put('kit/index.ts', kit); put('odd/package.json', { name: 7, exports: { '.': null } });
+  put('tsconfig.json', { compilerOptions: { baseUrl: 7, paths: { '@/*': [4, './src/*'], x: 'y' } } });
+  only(app(page, { react: '19' }), 'quiet');
+  put('tsconfig.json', `{"a":"${'x'.repeat(12_000_000)}"}`); put('locked/package.json', {}); put('locked/a.html', 'x'); fs.chmodSync(path.join(dir, 'locked/package.json'), 0); fs.chmodSync(path.join(dir, 'locked/a.html'), 0); put('bad/package.json', '{ nope');
+  const r = run(); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /1 over 1\.5 MB \(tsconfig\.json\)/); assert.match(r.stdout, /bad\/package\.json \(is not JSON\)/);
+  if (process.getuid?.() !== 0) { assert.match(r.stdout, /locked\/package\.json \(EACCES\)/); assert.match(r.stdout, /locked\/a\.html \(EACCES\)/); }
+});
+
+test('tsconfig: comments, trailing commas, and neither inside a string', () => {
+  assert.deepEqual(looseJson('﻿{ // a\n "a/*": ["x,]", "//", "\\"", ], /* b, */ "c": { "d": 1, /* e */ }, }'), { 'a/*': ['x,]', '//', '"'], c: { d: 1 } });
+  assert.equal(looseJson('{ "a": '), null);
+});
+
+// ---------- what a person is told of how much was read ----------
+
+test('files that do not parse are named, the first five of them, and more of those than were read is not a scan', ({ put, run }) => {
+  put('package.json', { dependencies: { react: '19' } }); put('src/App.tsx', TELLS);
+  put('src/a.ts', 'const = 4;'); const one = run(); assert.equal(one.status, 0); assert.match(one.stdout, /Could not read: src\/a\.ts \(does not parse: [^)]+/); assert.match(one.stdout, /No fault found/);
+  for (const n of 'bcdefg') put(`src/${n}.ts`, 'const = 4;');
+  const r = run(); assert.equal(r.status, 1); assert.match(r.stdout, /src\/e\.ts \(.*; and 2 more\./); assert.doesNotMatch(r.stdout, /src\/f\.ts|No fault/); assert.match(r.stdout, /Not scanned\. More files failed to parse than were read/);
+});
+
+test('following less than half of the places that ask is said, from eight places on', ({ app, run, put }) => {
+  app(TELLS, { react: '19' });
+  const lost = (n) => put('src/lost.ts', Array.from({ length: n }, (_, i) => `export function l${i}() { return fetch('/api/${i}'); }`).join('\n'));
+  lost(6); assert.match(run().stdout, /Followed 1 of the 7 places that ask a server\.\n/);
+  lost(7); const said = run().stdout; assert.match(said, /Followed 1 of the 8 places that ask a server\. That is less than half: a short list here says little/);
+  assert.match(said, /Could not tell: a request no screen or handler led the scan to \(7\): src\/lost\.ts:1, src\/lost\.ts:2, src\/lost\.ts:3 and 4 more\./); assert.match(said, /What it could not tell is below/);
+});
+
+test('an app that is mostly Vue is not scanned; one with a few Vue files is, and they are counted', ({ app, put, run }) => {
+  app(TELLS, { react: '19' });
+  put('src/A.vue', 'x'); const few = run(); assert.equal(few.status, 0); assert.match(few.stdout, /Not read: 1 Vue\./);
+  put('src/B.vue', 'x'); const most = run(); assert.equal(most.status, 1); assert.match(most.stdout, /Not scanned\. Most of its screens are Vue \(2 files\)/); assert.doesNotMatch(most.stdout, /No fault/);
+});
+
+test('a component too large to work through is a doubt, not a pass', ({ app, scan }) => {
+  const deep = Array.from({ length: 24 }, (_, i) => `const F${i} = () => <div>{[1,2,3].map((x) => <F${i + 1} key={x} />)}</div>;`).join('\n');
+  none(app(`${HOOKS}${deep}\nconst F24 = () => <p>x</p>;\nexport function Big() { const [rows, setRows] = useState([]); useEffect(() => { fetch('/api/rows').then((r) => r.json()).then(setRows).catch(() => {}); }, []); return <div><F0 />{rows.length ? rows.map((r) => <p key={r}>{r}</p>) : <p>No rows yet</p>}</div>; }`, { react: '19' }).filter((f) => f.rule !== 5));
+  assert.ok(scan().unsure.some((u) => /a component too large/.test(u.why) && u.where.includes('src/App.tsx:27')), JSON.stringify(scan().unsure));
+});
+
+test('equal scores are told apart by harm, then by how sure, then by file and line', () => {
+  const f = (o) => ({ score: 6, harm: 3, sure: 'high', file: 'a.tsx', line: 1, ...o }); const order = (...list) => list.slice().reverse().sort(worse).map((x) => list.indexOf(x));
+  assert.deepEqual(order(f({ score: 9, harm: 2 }), f({ harm: 5, sure: 'medium', file: 'z.tsx' }), f({ file: 'b.tsx', line: 9 }), f({ sure: 'medium' }), f({ sure: 'medium', line: 10 }), f({ sure: 'medium', file: 'b.tsx' })), [0, 1, 2, 3, 4, 5]);
+});
+
+test('a scan that breaks says so with an exit of its own', ({ dir, put }) => {
+  put('package.json', {}); put('a.js', '1;');
+  const r = spawnSync('node', ['--import', `data:text/javascript,${encodeURIComponent("Array.prototype.flatMap = () => { throw new Error('odd \\u001b[31m'); };")}`, SCRIPT, '.'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(r.status, 3, r.stdout); assert.match(r.stderr, /it broke on this repository, so nothing was judged: Error: odd �\[31m/); assert.equal(r.stdout, '');
 });
 
 // ---------- what was read, and honesty ----------
