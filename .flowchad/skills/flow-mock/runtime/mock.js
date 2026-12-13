@@ -65,9 +65,46 @@ export function installMock(config) {
     complain(`The page asked for ${url.pathname}, which nothing answers`);
     throw new TypeError('Failed to fetch');
   };
-  document.addEventListener('securitypolicyviolation', (e) => complain(`The page tried to reach ${e.blockedURI}`));
+  // (a library that only asks whether it may make code out of text is told no, and goes on)
+  document.addEventListener('securitypolicyviolation', (e) => e.blockedURI !== 'eval' && complain(`The page tried to reach ${e.blockedURI}`));
   window.addEventListener('error', (e) => { if (e.message) complain(`Script error: ${e.message}`); });
   window.addEventListener('unhandledrejection', (e) => complain(`Unhandled: ${e.reason?.message || e.reason}`));
+
+  // ---------- the keyboard ----------
+
+  // A page inside another may not take the keyboard before the person touches it, and
+  // then the browser ignores the app's own focus(). An app depends on it: a message
+  // goes when its field is left, a list closes when it never got the keyboard. So the
+  // app is told that it has it, and gets it for real with the first touch. And two
+  // apps side by side share one keyboard: that the other one took it is not told,
+  // or a press on one side would change the other.
+  if (window.parent !== window) {
+    const { focus, blur } = HTMLElement.prototype; const real = () => Object.getOwnPropertyDescriptor(Document.prototype, 'activeElement').get.call(document);
+    let held = null; let quiet = false;
+    const tell = (el, types, relatedTarget) => types.forEach((type, i) => el?.dispatchEvent(new FocusEvent(type, { bubbles: !!i, composed: true, relatedTarget })));
+    const move = (to) => {
+      const now = document.activeElement; if (now === to) return; const from = now === document.body ? null : now;
+      held = document.body; tell(from, ['blur', 'focusout'], to); held = to ?? document.body; tell(to, ['focus', 'focusin'], from);
+    };
+    Object.defineProperty(document, 'activeElement', { get: () => (held?.isConnected ? held : held ? document.body : real()), configurable: true });
+    HTMLElement.prototype.focus = function (options) {
+      if (held === null || document.hasFocus()) { if (held !== null) give(); focus.call(this, options); if (real() === this) return; }
+      if (this.isConnected && !this.matches(':disabled') && (this.tabIndex >= 0 || this.hasAttribute('tabindex')) && this.getClientRects().length) move(this);
+    };
+    HTMLElement.prototype.blur = function () { if (held === this) move(null); else if (held === null) blur.call(this); };
+    // what the app was told becomes true, without telling it again
+    const give = () => {
+      const el = held?.isConnected && held !== document.body ? held : null; quiet = true;
+      if (el) focus.call(el, { preventScroll: true }); else if (real() instanceof HTMLElement) blur.call(real());
+      quiet = false; if (!el || real() === el) held = null; // else it was too early
+    };
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'keydown']) window.addEventListener(type, (e) => { if (e.isTrusted && held !== null) give(); }, true);
+    for (const type of ['focus', 'focusin', 'blur', 'focusout']) window.addEventListener(type, (e) => {
+      if (!e.isTrusted) return;
+      if (quiet || (/blur|out/.test(type) && !document.hasFocus())) { e.stopImmediatePropagation(); return; }
+      if (type === 'focus' && held !== null && e.target instanceof HTMLElement) { const left = held === e.target || held === document.body ? null : held; held = null; tell(left, ['blur', 'focusout'], e.target); }
+    }, true);
+  }
 
   // ---------- time ----------
 
@@ -76,10 +113,11 @@ export function installMock(config) {
   // that time passed whenever `holdTime` is on.
   const native = { set: window.setTimeout.bind(window), clear: window.clearTimeout.bind(window) };
   let holdTime = asked.still || sent;
-  const short = new Set(); const slow = new Map(); let made = 0;
+  const short = new Set(); const slow = new Map(); const went = new Map(); let made = 0; // went: the timers that were held -> what they run as
   // The clock stands still while time is held: an app that takes the time of day
   // into account, as a message does that was pointed at, would differ by the second.
-  const RealDate = window.Date; let clock = holdTime ? RealDate.now() : null; let behind = 0; const began = clock;
+  // (sides.mjs brings a clock of its own, scripts/clock.mjs, which stands still by itself)
+  const RealDate = window.Date; let clock = holdTime && !globalThis.flowTime ? RealDate.now() : null; let behind = 0; const began = clock;
   const now = () => clock ?? RealDate.now() - behind;
   window.Date = new Proxy(RealDate, { construct: (d, args, as) => Reflect.construct(d, args.length ? args : [now()], as), apply: () => new RealDate(now()).toString(), get: (d, key) => (key === 'now' ? now : Reflect.get(d, key)) });
   window.setTimeout = (fn, ms = 0, ...args) => {
@@ -89,10 +127,10 @@ export function installMock(config) {
     if (ms < SLOW) short.add(id);
     return id;
   };
-  window.clearTimeout = (id) => { if (slow.delete(id)) return; short.delete(id); native.clear(id); };
-  const passTime = () => { const due = [...slow.values()].sort((a, b) => a.ms - b.ms); slow.clear(); if (clock !== null && due.length) clock += due.at(-1).ms; for (const t of due) t.run(); };
+  window.clearTimeout = (id) => { if (slow.delete(id)) return; const to = went.get(id) ?? id; short.delete(to); native.clear(to); };
+  const passTime = () => { const due = [...slow.values()].sort((a, b) => a.ms - b.ms); slow.clear(); if (due.length) { if (clock !== null) clock += due.at(-1).ms; else behind -= due.at(-1).ms; } for (const t of due) t.run(); };
   // The person took over: what was held runs its usual time from now.
-  const letTimeRun = () => { holdTime = false; if (clock !== null) { behind = RealDate.now() - clock; clock = null; } for (const [id, t] of slow) { slow.delete(id); window.setTimeout(t.run, t.ms); } };
+  const letTimeRun = () => { holdTime = false; if (clock !== null) { behind = RealDate.now() - clock; clock = null; } for (const [id, t] of slow) { slow.delete(id); went.set(id, window.setTimeout(t.run, t.ms)); } };
 
   // ---------- the made-up server ----------
 
@@ -180,7 +218,7 @@ export function installMock(config) {
   }
   function reachable(el) {
     if (el.matches(':disabled, [aria-disabled=true]') || el.closest('[inert]') || !drawn(el)) return false;
-    el.scrollIntoView({ block: 'nearest' });
+    el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); // a page that scrolls smoothly would not be there yet
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return false; // there for a screen reader only
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -252,8 +290,10 @@ export function installMock(config) {
     };
   }
 
-  // Nothing is going on: no change for a few frames, no short timer, no retry.
+  // Nothing is going on: no change for a few frames, no short timer, no retry. Where the
+  // checker holds the time itself it knows more, such as an animation's end: ask there.
   function settled(limit = 3000) {
+    if (globalThis.flowTime) return globalThis.flowTime.rest();
     const start = performance.now(); let calm = 0; let last = changes;
     return new Promise((done) => {
       const look = () => {
@@ -320,15 +360,16 @@ export function installMock(config) {
 
   const mock = {
     call, config, loud, hurry: () => asked.still || busy || failing.size > 0,
-    configuration, controls, control, settled, perform, states, lastWrite: () => lastWrite,
+    letTimeRun, configuration, controls, control, settled, perform, states, lastWrite: () => lastWrite,
     // for runtime/react-query.js: how many calls were made, and letting go of some
     made: () => calls,
     forget: (ids) => { for (const id of ids) { const i = pending.findIndex((c) => c.id === id); if (i >= 0) { pending.splice(i, 1); changed(); } } },
     ready: false,
+    get trouble() { return trouble; }, // why a visit did not get where it was sent
     // Called once the app is on its way: walks to the state that was asked for.
     async start() {
       if (asked.still) {
-        const s = document.createElement('style'); s.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }';
+        const s = document.createElement('style'); s.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; -webkit-tap-highlight-color: transparent !important; }';
         (document.head || document.documentElement).append(s);
       }
       await settled();

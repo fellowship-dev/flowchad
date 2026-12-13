@@ -249,7 +249,9 @@ app around a made-up server, with every state of its flow one tap away: the
 failed load, the refused form, the empty list. A checker clicks through it and
 holds it against the flow file's state chart. It says where the two disagree and
 what it did not try, and it reports failures nobody is told about, dead ends and loops with the clicks
-that lead there. `examples/openseo/` is one of an app that is not ours.
+that lead there. Given a second build with a change in it, it shows both side by
+side, live, and measures which states differ. `examples/openseo/` is one of an app
+that is not ours, with a proposed fix beside it.
 
 **Map first.** A flow can be saved as a plain Mermaid flow chart with its
 value moment (`.flowchad/flows/<id>.map.md`) before anything is built, and

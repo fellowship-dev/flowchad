@@ -5,13 +5,14 @@
 const PAGE = '[data-slot=sidebar-inset]';
 const ROWS = `${PAGE} a[href^="/p/"][href$="/settings"]`;
 const RESTORE = `${PAGE} section li button`;
-const LIST_ERROR = `${PAGE} [data-slot=alert]`;
+// The archived part is a <section> of its own: what it says of itself is not about the list.
+const LIST_ERROR = `${PAGE} [data-slot=alert]:not(section *)`;
 const DIALOG = '[data-slot=dialog-content]';
 const ERRORS = `${DIALOG} [data-slot=field-error]`;
 
 const list = (see) => {
   const rows = see.sees(ROWS); const error = see.sees(LIST_ERROR); const again = see.sees(`${LIST_ERROR} button[aria-busy=true]`);
-  return { rows, error, again, waiting: see.sees(`${PAGE} [data-slot=skeleton]`), nothing: !rows && see.sees(`${PAGE} ul:empty`) };
+  return { rows, error, again, waiting: see.sees(`${PAGE} [data-slot=skeleton]:not(section *)`), nothing: !rows && see.sees(`${PAGE} ul:empty`) };
 };
 
 // The archived part shows nothing at all while it loads, when it failed and when

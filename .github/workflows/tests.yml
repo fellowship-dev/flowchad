@@ -40,6 +40,7 @@ jobs:
       - run: node tests/linked_test.mjs
       - run: node tests/compare_test.mjs
       - run: node tests/mock_test.mjs
+      - run: node tests/sides_test.mjs
       - run: node tests/scan_test.mjs
 
   browser:
@@ -63,3 +64,5 @@ jobs:
       - run: node tests/measure_test.mjs
       - run: node tests/state_test.mjs
       - run: node tests/compare_page_test.mjs
+      - run: node tests/clock_test.mjs
+      - run: node tests/sides_page_test.mjs
