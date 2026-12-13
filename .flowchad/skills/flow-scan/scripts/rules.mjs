@@ -367,7 +367,7 @@ export class Scan {
         const runs = {}; let big = false;
         for (const [n, mode] of [['error', 'fail'], ['pending', 'pause'], ['none', 'none'], ['full', 'full']]) { const g = start({ key: q.key, how: mode }, true); if (g.tooMuch || !g.value) { big = true; break; } runs[n] = g; }
         if (big) { this.unsureOf('a component too large to work through', q); continue; }
-        if (!runs.error.hit) { this.unsureOf(LOST, q); continue; }
+        if (this.lost(runs.error, q)) continue;
         const heard = this.heard(runs.error, runs.full, r);
         if (heard.told) { this.seen.told++; continue; }
         if (heard.part || heard.unsure) { this.unsureOf(heard.part ? HINGES : HANDED, q); continue; }
@@ -397,13 +397,15 @@ export class Scan {
     }
   }
 
+  lost(run, q) { if (!run.hit) this.unsureOf(LOST, q); return !run.hit; }
+
   press(h, r) {
     this.seen.handlers++; this.now = h.node;
     const event = sym('event', { t: true });
     const call = (mode, more, listen) => this.ask((m) => { if (listen) m.reads = new Set(); let out; try { out = m.callValue(h.fn, [event], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; out = { threw: e, paused: e instanceof Paused }; } return { out, more: more?.(m) }; }, { mode, assume: h.assume, contexts: h.contexts });
     const good = call(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads });
     if (good.tooMuch) { this.doubt('a handler too large to work through', h.node); return good.handlers; }
-    const asked = unique(good.log.filter((x) => x.type === 'request')); for (const e of good.log) if (e.type === 'mutate') this.tried.add(spot(e.slot.node)); this.missing(good.log); if (!good.log.some((e) => !/^(?:unknown|catch)$/.test(e.type))) for (const e of good.log) if (/^[@\w][\w@/.-]*:/.test(e.name || '')) this.doubt('a press that does nothing the scan can see but call a package it does not know, which may ask a server', e.node);
+    const asked = unique(good.log.filter((x) => x.type === 'request')); for (const e of good.log) if (e.type === 'mutate') this.tried.add(spot(e.slot.node)); this.missing(good.log);
     for (const [i, q] of asked.entries()) {
       if (i > 13 && !q.write && this.tried.has(spot(where(q)))) continue; // a long chain of reads that other presses share: each is tried once at least
       if (this.late()) break; this.seen.requests.add(spot(where(q))); this.mark(q);
@@ -413,7 +415,7 @@ export class Scan {
         const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
         const bad = call(mode, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
         if (bad.tooMuch) { this.doubt('a handler too large to work through', h.node); break; }
-        if (!bad.hit) { this.unsureOf(LOST, q); continue; }
+        if (this.lost(bad, q)) continue;
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.doubt('a handler too large to work through', h.node); break; }
         const heard = this.heard(bad, fine, r, h, q);
         if (heard.told) { this.seen.told++; if (q.write) this.seen.toldWrites++; continue; }

@@ -78,7 +78,7 @@ It does not search for patterns. It parses the code and works through every comp
 ## What it does not see
 
 - React and Preact only (TanStack Query, SWR, Apollo, axios, Zustand, Jotai, signals, plain `fetch`), and scripts in HTML pages. Vue, Svelte, Angular, and screens drawn by a server are counted, not read.
-- Requests through a package it does not know (an SDK's `api.user.remove(id)`, gRPC, GraphQL codegen) are missed unless they go through a query or mutation hook or name an address. A press that does nothing else the scan can see is a doubt; where it does anything more, the request goes without a word and does not change the headline.
+- Requests through a package it does not know (an SDK's `api.user.remove(id)`, gRPC, GraphQL codegen) are missed unless they go through a query or mutation hook or name an address. They go without a word and do not change the headline: "No fault found" speaks of the requests the scan knows as requests.
 - A request in a shared function counts as tried once one screen led there; a second button that uses it and that the scan could not press is not named.
 - A request handed as a value to a home-made hook (`useApi(fn)`) is followed only as far as that hook can be read.
 - A very large app takes minutes: the scan works through every screen several times, on purpose. One clock holds for every step; what it gave up is named. Stopped by it, two runs may reach different screens; a finished run always gives the same list.
