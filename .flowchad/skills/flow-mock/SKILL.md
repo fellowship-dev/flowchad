@@ -98,8 +98,8 @@ pressed: one that is dead on one side does not show. Not seen either, as the pag
 - keys, and what only shows while a mouse points at it
 - a part that listens for a press around other buttons
 - what is hidden, names only the code uses, a style that changes nothing in the picture
-- motion. Animations of style sheets are switched off, so what one of them would take away
-  stays; others are seen at one moment
+- motion. Animations of style sheets are switched off, so a message or carousel that waits
+  for one stands still, and is not "still changing"; others are seen at one moment
 - what came and went before the page was read
 - a timer or loop that changes nothing in the ten seconds after the reading, and then does
 - work of the browser's own that takes longer than a quarter of a second and is not waited

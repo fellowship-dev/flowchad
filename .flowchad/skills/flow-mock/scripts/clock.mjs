@@ -90,7 +90,7 @@ export function clock(at) {
     known.add(a); own.pause.value.call(a); place(a, from); return a;
   }
   const does = (key, after = () => {}) => { A[key] = function (...args) { moving.delete(this); const it = own[key].value.apply(this, args); after(this); return it; }; };
-  for (const key of ['pause', 'finish', 'cancel']) does(key); does('play', take);
+  for (const key of ['pause', 'finish', 'cancel']) does(key, stir); does('play', take);
   Element.prototype.animate = function (...args) { return take(animate.apply(this, args)); };
   const tells = (key, get, set) => Object.defineProperty(A, key, { configurable: true, enumerable: true, get() { const m = moving.get(this); return m ? get(this, m) : is(this, key); }, set });
   const native = (key) => function (to) { const held = moving.has(this); put(this, key, to); if (held && to !== null) place(this, is(this, 'currentTime')); else take(this); };
@@ -143,9 +143,16 @@ export function clock(at) {
   async function on(ms) { await quiet(1); hold(); const to = now + ms; while (due() <= to) await run(due()); now = to; move(); await quiet(1); }
   function looks() {
     return [...roots].filter((root) => root.isConnected).flatMap((root) => [root === document ? document.documentElement.outerHTML : root.innerHTML,
-      ...[...root.querySelectorAll('input, textarea, select')].map((el) => `${el.value} ${el.checked}`), ...[...root.querySelectorAll('canvas')].map((c) => { try { return c.toDataURL(); } catch { return made; } })]).join('\n');
+      ...[...root.querySelectorAll('input, textarea, select')].map((el) => `${el.value} ${el.checked}`), ...[...root.querySelectorAll('*')].flatMap((el, i) => (el.scrollLeft || el.scrollTop ? `${i}: ${el.scrollLeft} ${el.scrollTop}` : [])), ...[...root.querySelectorAll('canvas')].map((c) => { try { return c.toDataURL(); } catch { return made; } })]).join('\n');
   }
-  async function come() { for (const from = real(); ;) { await on(SOON); if (await floor()) return; stuck ||= real() - from > TOO_LONG; } }
+  async function come() {
+    for (const from = real(); ;) {
+      await on(SOON); const were = moving.size;
+      // an animation that began meanwhile, as one page moving into another, has its time too
+      if (await floor()) { hold(); if (moving.size <= were) return; }
+      stuck ||= real() - from > TOO_LONG;
+    }
+  }
   // What is seen to move, or has a time of its own, is told at once. All else is let come:
   // each thing once at least, and what comes again and again for ten seconds.
   async function goesOn() {

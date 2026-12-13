@@ -8,7 +8,7 @@
 //   PLAYWRIGHT_DIR=… node proposal.mjs --sides <sides.json> --page <folder>
 //
 // The last one exits 0 when the two faults are there today and gone in the proposal,
-// under a real mouse and finger, and when every other state is the same.
+// under a real mouse and finger, and when no other state reads differently.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +32,9 @@ async function main(argv) {
   let wrong = 0; const say = (ok, text) => { if (!ok) wrong++; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'} ${text}\n`); };
   const { states } = JSON.parse(fs.readFileSync(given('sides'), 'utf8')); const of = (v) => Object.keys(states).filter((id) => states[id].verdict === v).sort();
   say(!of('unknown').length, `both pages were brought to every state, and nothing there was left uncompared: ${of('unknown').join(', ') || `all ${Object.keys(states).length}`}`);
-  say(JSON.stringify(of('differs')) === JSON.stringify(DIFFER), `what differs is what was meant to: ${of('differs').join(', ') || 'nothing'}`);
+  // one that was still changing, as while a message is there for some seconds, can differ too
+  const differ = Object.keys(states).filter((id) => states[id].verdict === 'differs' || states[id].apart).sort();
+  say(JSON.stringify(differ) === JSON.stringify(DIFFER), `what differs is what was meant to: ${differ.join(', ') || 'nothing'}`);
 
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
   const browser = await chromium.launch(); const { url, close } = await serve(path.resolve(given('page')));
