@@ -100,7 +100,7 @@ test('the page itself says what is not looked after', () => {
   const { html, warnings } = packPage(at); assert.equal(warnings.length, 2); assert.match(html, /Not looked after in this file: its script has showModal/);
 });
 test('the page says what only the fix has, and that the two have another viewport each', () => {
-  const at = write(path.join(tmp, 'uneven'), undefined, (put) => { const b = path.join(tmp, 'uneven', 'b'); fs.appendFileSync(path.join(b, 'app.js'), '\nvoid "x.showModal()";'); const app = path.join(b, 'app.html'); fs.writeFileSync(app, fs.readFileSync(app, 'utf8').replace(/<meta name="viewport"[^>]*>|(?=<\/head>)/, '<meta name="viewport" content="width=500">')); put('x', ''); });
+  const at = write(path.join(tmp, 'uneven'), undefined, (put) => { const fix = path.join(tmp, 'uneven', 'a'); fs.appendFileSync(path.join(fix, 'app.js'), '\nvoid "x.showModal()";'); const app = path.join(fix, 'app.html'); fs.writeFileSync(app, fs.readFileSync(app, 'utf8').replace(/<meta name="viewport"[^>]*>|(?=<\/head>)/, '<meta name="viewport" content="width=500">')); put('x', ''); });
   const { html, warnings } = packPage(at); assert.equal(warnings.length, 2, warnings.join('\n')); assert.match(html, /Not looked after in this file: its script has showModal[^"]*another viewport tag each/);
 });
 test('the file closes itself to the network and to frames, wherever it is opened', () => assert.match(packed.html, /<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; frame-src 'none'; form-action 'none'">/));
