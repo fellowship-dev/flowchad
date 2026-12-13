@@ -39,8 +39,9 @@ network: askedWith({ 'GET /api/teams/:id': 'getTeam', 'DELETE /api/teams/:id': '
 writes: { deleteTeam: ({ params, body }) => { if (busy) throw refuse(409, { error: '…' }); … } },
 ```
 
-A call gets `{ params, query, body }`, each only when there is one. One that fails is an
-empty 500. `examples/ready-set-mail/` is such an app.
+A call gets `{ params, query, body }`, each only when there is one; a form comes as its
+fields. One that fails is an empty 500. A request to another host needs that host in its
+route. `examples/ready-set-mail/` is such an app.
 
 ## states.js
 
@@ -94,6 +95,7 @@ missing text from the place the package is made and pass it in `texts`.
 `runtime/address.js` keeps the address in memory, for a hash router: a page in a
 sandboxed frame has no address the browser would change. The app's files stay as they are. The build's
 `define` puts it in place of `window.location`, and a `location.reload()` then needs no edit.
+Code that says plain `location` or `history` needs those two names there as well.
 Its header has the lines, and `examples/ready-set-mail/` uses it.
 
 ## plan.mjs

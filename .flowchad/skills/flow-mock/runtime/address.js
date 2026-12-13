@@ -14,6 +14,9 @@
 // built the same way, so there too `window.location` is this one. Only the part after
 // the "#" can change by itself; anything else would leave the page, and is an error that
 // the mockup shows. A reload is told to the window as `flow-mock:reload`: entry.js starts the app again.
+// A plain link to "#…" is followed here too. Code that says `location` or `history` without
+// `window.` needs these two names in `define` as well; one that changes the browser's own
+// address past this one is an error that the mockup shows.
 
 export function memoryWindow(start) {
   const kept = [{ url: new URL(start), state: null }]; let at = 0;
@@ -21,7 +24,8 @@ export function memoryWindow(start) {
   // as a browser tells it: popstate at once, hashchange a moment later
   const tell = (was) => {
     window.dispatchEvent(Object.assign(new Event('popstate'), { state: kept[at].state }));
-    if (here().hash !== was.hash) window.setTimeout(() => window.dispatchEvent(new Event('hashchange')), 0);
+    const [oldURL, newURL] = [was.href, here().href];
+    if (here().hash !== was.hash) window.setTimeout(() => window.dispatchEvent(Object.assign(new Event('hashchange'), { oldURL, newURL })), 0);
   };
   const keep = (url, state, over) => { const next = { url: new URL(url ?? here(), here()), state }; if (over) kept[at] = next; else kept.splice(++at, Infinity, next); };
   const go = (to, over) => {
@@ -37,8 +41,13 @@ export function memoryWindow(start) {
   const history = {
     get length() { return kept.length; }, get state() { return kept[at].state; }, scrollRestoration: 'auto',
     pushState: (state, _, url) => keep(url, state), replaceState: (state, _, url) => keep(url, state, true),
-    go: (n) => window.setTimeout(() => { if (!n || !kept[at + n]) return; const was = here(); at += n; tell(was); }, 0),
+    go: (n) => window.setTimeout(() => { if (!n) { location.reload(); return; } if (!kept[at + n]) return; const was = here(); at += n; tell(was); }, 0),
     back: () => history.go(-1), forward: () => history.go(1),
   };
-  return { location, history, document: window.document, addEventListener: window.addEventListener.bind(window), removeEventListener: window.removeEventListener.bind(window) };
+  window.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="#"]'); if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || (a.target && a.target !== '_self')) return;
+    e.preventDefault(); go(a.getAttribute('href'));
+  });
+  window.addEventListener('hashchange', (e) => { if (e.isTrusted) throw new Error(`the app changed the browser's own address, not the one in memory: does it say "location" without "window."?`); });
+  return { get location() { return location; }, set location(to) { go(to); }, history, document: window.document, addEventListener: window.addEventListener.bind(window), removeEventListener: window.removeEventListener.bind(window) };
 }

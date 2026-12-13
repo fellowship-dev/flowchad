@@ -59,6 +59,24 @@ await test('what the server says, its refusal and its failure arrive as the app 
   await assert.rejects(get('/other'), TypeError); assert.deepEqual(gaps, ['The page asked for GET /other, which nothing answers']);
   on = false; assert.equal(await Promise.race([get('/other'), new Promise((r) => setTimeout(r, 20, 'waits'))]), 'waits');
 });
+await test('what the app sent arrives however it was sent, and what cannot be read is said', async () => {
+  const got = []; const gaps = []; const make = (call) => askedWith({ 'POST /save': 'save', 'GET /find': 'find', 'GET https://api.example/save': 'far' })({ call, onPage: () => true, complain: (t) => gaps.push(t) });
+  const get = make(async (name, data) => { got.push([name, data]); return 1; }); const body = async (b, ...more) => { await get('/save', { method: 'POST', body: b, ...more }); return got.pop()[1].body; };
+  const to = 'https://app.invalid/save'; const form = new FormData(); form.append('to', 'a'); form.append('to', 'b'); form.append('file', new File(['xy'], 'a.txt', { type: 'text/plain' }));
+  const read = { to: ['a', 'b'], file: { name: 'a.txt', type: 'text/plain', size: 2 } };
+  assert.equal(await body('plain words'), 'plain words'); assert.deepEqual(await body(form), read); assert.deepEqual(await body(new URLSearchParams('a=1&b=2')), { a: '1', b: '2' });
+  for (const [b, as] of [['{"b":2}', { b: 2 }], [form, read], [new URLSearchParams('a=1'), { a: '1' }]]) { await get(new Request(to, { method: 'POST', body: b })); assert.deepEqual(got.pop(), ['save', { body: as }]); }
+  await get('/find?tag=x&tag=y&q=z'); assert.deepEqual(got.pop(), ['find', { query: { tag: ['x', 'y'], q: 'z' } }]);
+  await get('https://api.example/save'); assert.equal(got.pop()[0], 'far');
+  await assert.rejects(get('https://api.example/find'), TypeError); await assert.rejects(body(new Blob(['x'])), TypeError); assert.equal(got.length, 0);
+  assert.deepEqual(gaps, ['The page asked for GET https://api.example/find, which nothing answers', 'The page sent POST /save with a body of the kind Blob, which this mockup does not read']);
+});
+await test('a request that the app gives up on ends for the app', async () => {
+  let asked = 0; let answer; const get = askedWith({ 'GET /find': 'find' })({ call: () => { asked++; return new Promise((done) => { answer = done; }); }, onPage: () => true, complain: assert.fail });
+  const named = (e) => e.name === 'AbortError'; await assert.rejects(get('/find', { signal: AbortSignal.abort() }), named); assert.equal(asked, 0);
+  const stop = new AbortController(); const going = get('/find', { signal: stop.signal }); setTimeout(() => stop.abort(), 5); await assert.rejects(going, named); assert.equal(asked, 1); answer(1);
+  const late = new AbortController(); const done = get('/find', { signal: late.signal }); setTimeout(() => answer(1), 5); assert.equal((await done).status, 200); late.abort();
+});
 await test('a style sheet is followed into the packages that its packages pull in', () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'styles-'))); const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
   put('app.css', '@import "@me/ui/styles.css";\n@source "./";'); put('node_modules/@me/ui/package.json', '{"exports":{"./styles.css":"./dist/all.css"}}');
@@ -362,7 +380,13 @@ await test('an address in memory changes after the #, tells of it, goes back, an
   history.back(); await soon(); assert.deepEqual([location.hash, history.state.idx, told.splice(0).length], ['#/b', 0, 2]); history.go(-9); await soon(); assert.equal(location.hash, '#/b');
   history.pushState(null, '', '#/d'); history.forward(); await soon(); assert.equal(location.hash, '#/d');
   for (const leave of [() => location.assign('https://else.example/'), () => { location.href = '/other'; }, () => { location.search = '?x'; }]) assert.throws(leave, /the app left for/);
-  location.reload(); assert.deepEqual(told, ['flow-mock:reload']); if (had === undefined) delete globalThis.window; else globalThis.window = had;
+  location.reload(); assert.deepEqual(told.splice(0), ['flow-mock:reload']); history.go(0); await soon(); assert.deepEqual(told.splice(0), ['flow-mock:reload']);
+  // set as a whole, and followed from a plain link
+  const held = memoryWindow('https://app.example/#/a'); held.location = '#/b'; assert.equal(held.location.hash, '#/b'); assert.throws(() => { held.location = '/checkout'; }, /the app left for/); assert.equal(held.location.hash, '#/b');
+  let heard; win.addEventListener('hashchange', (e) => { heard = [e.oldURL, e.newURL]; }, { once: true }); await soon(); assert.deepEqual(heard, ['https://app.example/#/a', 'https://app.example/#/b']);
+  const link = (target, keys) => { win.closest = (q) => (q === 'a[href^="#"]' ? { target, getAttribute: () => '#/c' } : null); const e = Object.assign(new Event('click', { cancelable: true }), { button: 0, ...keys }); win.dispatchEvent(e); return e.defaultPrevented; };
+  assert.equal(link('', { metaKey: true }), false); assert.equal(link('_blank'), false); assert.notEqual(location.hash, '#/c'); assert.equal(link(''), true); assert.equal(location.hash, '#/c'); await soon();
+  if (had === undefined) delete globalThis.window; else globalThis.window = had;
 });
 
 // ---------- licences ----------

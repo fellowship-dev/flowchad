@@ -42,7 +42,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     if (words === FAILED) say(!/Talk to Max|Still failing|Could not load/.test(await dialog('after').innerText()), `${size}, ${id}: and nothing more than that, with Try again`);
     say(await remove('after').isDisabled(), `${size}, ${id}: the proposal does not delete yet`);
     await show('before'); await use(remove('before'));
-    say(await comes('before', 'delete.deleting'), `${size}, ${id}: today, one press deletes the account`);
+    say(await comes('before', 'delete.deleting'), `${size}, ${id}: today, one press sends the deletion`);
     say((await side(host, 'after').getAttribute('data-states')).includes(id), `${size}, ${id}: what is done on one side stays on that side`);
     await show('after');
     await use(id === 'delete.typed_checking' ? side(host, 'after').getByRole('button', { name: 'Answer', exact: true }) : dialog('after').getByRole('button', { name: 'Try again' }));
