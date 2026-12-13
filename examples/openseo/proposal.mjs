@@ -21,7 +21,10 @@ export * from './plan.mjs';
 export const title = "OpenSEO's Projects page, today and proposed";
 export const search = "OpenSEO's Projects page twice, side by side: as it works today and with a proposed fix for two faults, both made from its own components around a made-up server. Pick any of its 24 states and both sides go to it; click in either. On a phone, switch between Today and Proposed. The list marks the states that differ. It is not OpenSEO's own site.";
 
-const DIFFER = ['archived.failed', 'archived.outdated', 'create.name_refused'];
+// A refused website is the second fault again: its message goes the same way, and on a
+// phone, where the dialog scrolls, a finger loses its press too.
+const REFUSED = ['create.name_refused', 'create.domain_refused'];
+const DIFFER = ['archived.failed', 'archived.outdated', ...REFUSED].sort();
 
 async function main(argv) {
   const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
@@ -46,15 +49,15 @@ async function main(argv) {
     say(await comes('after', 'archived.shown'), `${size}: Try again brings them`);
     say((await side(host, 'before').getAttribute('data-states')).includes('archived.failed'), `${size}: what is done on one side stays on that side`);
 
-    for (const button of ['Cancel', 'Create project']) {
-      await pick(host, 'create.name_refused'); const works = {}; const to = button === 'Cancel' ? 'create.closed' : 'create.saving';
+    for (const id of REFUSED) for (const button of ['Cancel', 'Create project']) {
+      await pick(host, id); const works = {}; const to = button === 'Cancel' ? 'create.closed' : 'create.saving';
       // the message goes for a moment also when the press works: only where it leads tells
       for (const key of ['before', 'after']) { await show(key); await use(app(host, key).getByRole('button', { name: button, exact: true })); works[key] = await comes(key, to); }
       // what the page says of a press is what a hand finds on it
-      const lost = states['create.name_refused'].looks[size].before.presses[button] === 'lost';
-      say(works.before !== lost, `${size}: today, the first press on ${button} ${works.before ? 'works' : 'only takes the message away'}, and the page ${works.before !== lost ? 'says so' : 'says otherwise'}`);
-      if (!narrow) say(lost, `${size}: with a mouse, today's press on ${button} is lost`);
-      say(works.after, `${size}: in the proposal, the first press on ${button} does its work`);
+      const lost = states[id].looks[size].before.presses[button] === 'lost';
+      say(works.before !== lost, `${size}, ${id}: today, the first press on ${button} ${works.before ? 'works' : 'only takes the message away'}, and the page ${works.before !== lost ? 'says so' : 'says otherwise'}`);
+      if (!narrow && id === 'create.name_refused') say(lost, `${size}: with a mouse, today's press on ${button} is lost`);
+      say(works.after, `${size}, ${id}: in the proposal, the first press on ${button} does its work`);
     }
     await page.context().close();
   }
