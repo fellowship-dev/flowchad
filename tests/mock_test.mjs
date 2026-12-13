@@ -9,9 +9,11 @@ import { BoundaryError, edit, stubRoute, stubServerFunctions } from '../.flowcha
 import { checkMerges, closedLoops, compareWithFlows, deadEnds, difference, explore, lostPresses, nextSteps, plainest, sayPath, silentFailures } from '../.flowchad/skills/flow-mock/scripts/graph.mjs';
 import { parseFlowFile } from '../.flowchad/skills/flow-walk/scripts/flowfile.mjs';
 import { agrees, check, inWords } from '../.flowchad/skills/flow-mock/scripts/explore.mjs';
-import { noticeOf, notices, packageOf } from '../.flowchad/skills/flow-mock/scripts/notices.mjs';
+import { noticeOf, notices, packageOf, styledBy } from '../.flowchad/skills/flow-mock/scripts/notices.mjs';
 import { keyOf } from '../.flowchad/skills/flow-mock/runtime/mock.js';
 import { unseen } from '../.flowchad/skills/flow-mock/runtime/react-query.js';
+import { memoryWindow } from '../.flowchad/skills/flow-mock/runtime/address.js';
+import { askedWith, refuse, routed } from '../.flowchad/skills/flow-mock/runtime/http.js';
 import { pageData } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
 
 let failures = 0;
@@ -35,6 +37,55 @@ await test('a request-only route keeps its address and nothing else', () => {
 await test('an edit is made where its text is, once, and nowhere else', () => {
   assert.equal(edit('a b c', [{ find: 'b', replace: '$&' }], 'f'), 'a $& c');
   for (const text of ['a c', 'b b']) assert.throws(() => edit(text, [{ find: 'b', replace: 'x' }], 'f'), BoundaryError);
+});
+
+// ---------- an app that asks with fetch() ----------
+
+await test('a request is a call by name, with its parts, and the first route that fits', () => {
+  const routes = { 'GET /api/teams/mine': 'mine', 'GET /api/teams/:id': 'team', 'DELETE /api/teams/:id': 'drop' };
+  assert.deepEqual(routed(routes, 'GET', '/api/teams/mine'), { name: 'mine', params: {} });
+  assert.deepEqual(routed(routes, 'DELETE', '/api/teams/a%20b'), { name: 'drop', params: { id: 'a b' } });
+  for (const [m, p] of [['POST', '/api/teams/1'], ['GET', '/api/teams'], ['GET', '/api/teams/1/x']]) assert.equal(routed(routes, m, p), null);
+});
+await test('what the server says, its refusal and its failure arrive as the app would get them', async () => {
+  const asked = []; const gaps = []; let on = true;
+  const say = { read: () => ({ a: 1 }), none: () => undefined, no: () => { throw refuse(409, { error: 'taken' }); }, broken: () => { throw new Error('INTERNAL_ERROR'); } };
+  const get = askedWith({ 'GET /read/:id': 'read', 'POST /none': 'none', 'GET /no': 'no', 'GET /broken': 'broken' })({ call: async (name, data) => { asked.push([name, data]); return say[name](); }, onPage: () => on, complain: (t) => gaps.push(t) });
+  assert.deepEqual(await (await get('/read/7?q=x')).json(), { a: 1 });
+  assert.equal((await get('/none', { method: 'post', body: '{"b":2}' })).status, 204);
+  assert.deepEqual(asked, [['read', { params: { id: '7' }, query: { q: 'x' } }], ['none', { body: { b: 2 } }]]);
+  const no = await get('/no'); assert.equal(no.status, 409); assert.deepEqual(await no.json(), { error: 'taken' });
+  const broken = await get('/broken'); assert.equal(broken.status, 500); await assert.rejects(broken.json());
+  await assert.rejects(get('/other'), TypeError); assert.deepEqual(gaps, ['The page asked for GET /other, which nothing answers']);
+  on = false; assert.equal(await Promise.race([get('/other'), new Promise((r) => setTimeout(r, 20, 'waits'))]), 'waits');
+});
+await test('what the app sent arrives however it was sent, and what cannot be read is said', async () => {
+  const got = []; const gaps = []; const make = (call) => askedWith({ 'POST /save': 'save', 'GET /find': 'find', 'GET https://api.example/save': 'far' })({ call, onPage: () => true, complain: (t) => gaps.push(t) });
+  const get = make(async (name, data) => { got.push([name, data]); return 1; }); const body = async (b, ...more) => { await get('/save', { method: 'POST', body: b, ...more }); return got.pop()[1].body; };
+  const to = 'https://app.invalid/save'; const form = new FormData(); form.append('to', 'a'); form.append('to', 'b'); form.append('file', new File(['xy'], 'a.txt', { type: 'text/plain' }));
+  const read = { to: ['a', 'b'], file: { name: 'a.txt', type: 'text/plain', size: 2 } };
+  assert.equal(await body('plain words'), 'plain words'); assert.deepEqual(await body(form), read); assert.deepEqual(await body(new URLSearchParams('a=1&b=2')), { a: '1', b: '2' });
+  for (const [b, as] of [['{"b":2}', { b: 2 }], [form, read], [new URLSearchParams('a=1'), { a: '1' }]]) { await get(new Request(to, { method: 'POST', body: b })); assert.deepEqual(got.pop(), ['save', { body: as }]); }
+  await get('/find?tag=x&tag=y&q=z'); assert.deepEqual(got.pop(), ['find', { query: { tag: ['x', 'y'], q: 'z' } }]);
+  await get('https://api.example/save'); assert.equal(got.pop()[0], 'far');
+  const had = globalThis.flowWindow; globalThis.flowWindow = { location: { href: 'https://me.example/#/a' } }; await get('https://me.example/find'); assert.equal(got.pop()[0], 'find'); globalThis.flowWindow = had;
+  await assert.rejects(get('https://api.example/find'), TypeError); await assert.rejects(body(new Blob(['x'])), TypeError); assert.equal(got.length, 0);
+  assert.deepEqual(gaps, ['The page asked for GET https://api.example/find, which nothing answers', 'The page sent POST /save with a body of the kind Blob, which this mockup does not read']);
+});
+await test('a request that the app gives up on ends for the app', async () => {
+  let asked = 0; let answer; const get = askedWith({ 'GET /find': 'find' })({ call: () => { asked++; return new Promise((done) => { answer = done; }); }, onPage: () => true, complain: assert.fail });
+  const named = (e) => e.name === 'AbortError'; await assert.rejects(get('/find', { signal: AbortSignal.abort() }), named); assert.equal(asked, 0);
+  const stop = new AbortController(); const going = get('/find', { signal: stop.signal }); setTimeout(() => stop.abort(), 5); await assert.rejects(going, named); assert.equal(asked, 1); answer(1);
+  for (const input of ['/find', new Request('https://app.invalid/find')]) { const now = new AbortController(); const soon = input.url ? get(new Request(input, { signal: now.signal })) : get(input, { signal: now.signal }); now.abort(); await assert.rejects(soon, named); } assert.equal(asked, 1);
+  const late = new AbortController(); const done = get('/find', { signal: late.signal }); setTimeout(() => answer(1), 5); assert.equal((await done).status, 200); late.abort();
+});
+await test('a style sheet is followed into the packages that its packages pull in', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'styles-'))); const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
+  put('app.css', '@import "@me/ui/styles.css";\n@source "./";'); put('node_modules/@me/ui/package.json', '{"exports":{"./styles.css":"./dist/all.css"}}');
+  put('node_modules/@me/ui/dist/all.css', '@import "./base.css";\n@import "a-font";'); put('node_modules/@me/ui/dist/base.css', '@import "./all.css";\n@plugin "a-plugin";');
+  put('node_modules/a-font/package.json', '{"main":"index.css"}'); put('node_modules/a-font/index.css', '@font-face {}'); put('node_modules/a-plugin/package.json', '{"main":"index.js"}');
+  assert.deepEqual([...styledBy(path.join(dir, 'app.css'))].map((d) => path.relative(path.join(dir, 'node_modules'), d)).sort(), ['@me/ui', 'a-font', 'a-plugin']);
+  fs.rmSync(dir, { recursive: true });
 });
 
 // ---------- a page in a few lines ----------
@@ -317,6 +368,31 @@ await test('what was left out somewhere is said where it matters', async () => {
   const p = page('dead end'); let late = false; const dress = (c) => (c.states.list[0] !== 'list.failed' ? c : late ? { ...c, key: `${c.key} late` } : { ...c, time: true, controls: [{ key: 'button:Help', role: 'button' }] });
   const r = await explore({ open: async () => { late = false; return dress(await p.open()); }, step: async (x) => { if (x.do === 'time') late = true; return dress(await p.step(x)); }, scenario: 'one', options: { skip: ['button:Help'] } });
   assert.match(said(compareWithFlows(r.graph, [FLOW()]).stuck)[0], /Left out in some of its moments: "Help"$/);
+});
+
+// ---------- an address in memory ----------
+
+await test('an address in memory changes after the #, tells of it, goes back, and never leaves the page', async () => {
+  const had = globalThis.window; const win = globalThis.window = Object.assign(new EventTarget(), { setTimeout, document: {} }); const told = []; const soon = () => new Promise((done) => setTimeout(done, 5));
+  for (const type of ['popstate', 'hashchange', 'flow-mock:reload']) win.addEventListener(type, () => told.push(type));
+  const { location, history } = memoryWindow('https://app.example/');
+  location.hash = '#/a'; assert.deepEqual(told, ['popstate']); await soon(); assert.deepEqual(told.splice(0), ['popstate', 'hashchange']); assert.equal(location.href, 'https://app.example/#/a');
+  location.hash = '#/a'; location.replace('#/b'); await soon(); assert.equal(history.length, 2); assert.deepEqual(told.splice(0), ['popstate', 'hashchange']);
+  history.replaceState({ idx: 0 }, ''); history.pushState({ idx: 1 }, '', '#/c'); await soon(); assert.deepEqual([location.hash, history.state.idx, told.length], ['#/c', 1, 0]);
+  history.back(); await soon(); assert.deepEqual([location.hash, history.state.idx, told.splice(0).length], ['#/b', 0, 2]); history.go(-9); await soon(); assert.equal(location.hash, '#/b');
+  history.pushState(null, '', '#/d'); history.forward(); await soon(); assert.equal(location.hash, '#/d');
+  for (const leave of [() => location.assign('https://else.example/'), () => { location.href = '/other'; }, () => { location.search = '?x'; }]) assert.throws(leave, /the app left for/);
+  location.reload(); assert.deepEqual(told.splice(0), ['flow-mock:reload']); history.go(0); await soon(); assert.deepEqual(told.splice(0), ['flow-mock:reload']);
+  // the browser's own address changed past this one; an event of ours is not that
+  const hears = {}; const add = win.addEventListener; win.addEventListener = (type, fn) => { hears[type] = fn; }; memoryWindow('https://app.example/'); win.addEventListener = add;
+  assert.throws(() => hears.hashchange({ isTrusted: true }), /the browser's own address/); hears.hashchange({ isTrusted: false });
+  // set as a whole, and followed from a plain link
+  const held = memoryWindow('https://app.example/#/a'); held.location = '#/b'; assert.equal(held.location.hash, '#/b'); assert.throws(() => { held.location = '/checkout'; }, /the app left for/); assert.equal(held.location.hash, '#/b');
+  let heard; win.addEventListener('hashchange', (e) => { heard = [e.oldURL, e.newURL]; }, { once: true }); await soon(); assert.deepEqual(heard, ['https://app.example/#/a', 'https://app.example/#/b']);
+  const link = (target, keys) => { win.closest = (q) => (q === 'a[href^="#"]' ? { target, getAttribute: () => '#/c' } : null); const e = Object.assign(new Event('click', { cancelable: true }), { button: 0, ...keys }); if (keys?.handled) e.preventDefault(); win.dispatchEvent(e); return e.defaultPrevented; };
+  link('', { handled: true }); assert.notEqual(location.hash, '#/c');
+  assert.equal(link('', { metaKey: true }), false); assert.equal(link('_blank'), false); assert.notEqual(location.hash, '#/c'); assert.equal(link(''), true); assert.equal(location.hash, '#/c'); await soon();
+  if (had === undefined) delete globalThis.window; else globalThis.window = had;
 });
 
 // ---------- licences ----------

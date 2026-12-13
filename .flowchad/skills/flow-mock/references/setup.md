@@ -29,6 +29,20 @@ export const server = {
 A call nobody answers is shown on the page and fails the check. Split reads from
 writes: a read that fails also fails its retries.
 
+An app that asks its server with plain `fetch()` keeps its own code for that, and
+its words for an error with it. Say which call each request is, and refuse as the
+real server does:
+
+```js
+import { askedWith, refuse } from '<flow-mock>/runtime/http.js';
+network: askedWith({ 'GET /api/teams/:id': 'getTeam', 'DELETE /api/teams/:id': 'deleteTeam' }),
+writes: { deleteTeam: ({ params, body }) => { if (busy) throw refuse(409, { error: '…' }); … } },
+```
+
+A call gets `{ params, query, body }`, each only when there is one; a form comes as its
+fields. One that fails is an empty 500. A request to another host needs that host in its
+route. `examples/ready-set-mail/` is such an app.
+
 ## states.js
 
 ```js
@@ -65,12 +79,24 @@ show. Where that matters, add it to `hidden` yourself.
 ## build.mjs
 
 `boundary({ root, entry, serverFunctions, routes, edits })` is a Vite plugin.
-`edits` are single replacements in the app's own files: use as few as possible.
+`serverFunctions` and `routes` are for TanStack Start; leave them out elsewhere.
+`edits` are single replacements in the app's own files: use as few as possible. A
+`location.reload()` needs one, or the visit starts over: let `entry.js` start the app
+again instead. `buildMock` in `scripts/build.mjs` runs the app's own Vite with all this.
 Build one classic script with relative addresses, so that the page works from a
-folder and in a sandboxed frame that has no origin. The result needs `app.html`.
+folder and in a sandboxed frame that has no origin: such a frame may not load a font
+from a file either, so put fonts into the style sheet (`assetsInlineLimit`).
 `notices({ root, app, texts })` from `scripts/notices.mjs` goes last: it writes
 `NOTICES.txt` and stops the build when a package brings no licence text. Copy a
 missing text from the place the package is made and pass it in `texts`.
+
+### An app with its place in the address bar
+
+`runtime/address.js` keeps the address in memory, for a hash router: a page in a
+sandboxed frame has no address the browser would change. The app's files stay as they are. The build's
+`define` puts it in place of `window.location`, and a `location.reload()` then needs no edit.
+Code that says plain `location` or `history` needs those two names there as well.
+Its header has the lines, and `examples/ready-set-mail/` uses it.
 
 ## plan.mjs
 
