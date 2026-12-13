@@ -54,7 +54,7 @@ It does not search for patterns. It parses the code and works through every comp
 ## Process
 
 1. Run it. If it exits 1, tell the user what it could not read, and stop: an app it does not understand has not passed.
-2. Open the source of each finding you are about to report, at least the first ten. The scan is right more often than not, not always: say which you confirmed.
+2. Open the source of each finding you are about to report, at least the first ten. On five apps it had never seen, 7 of the 34 findings in their top tens were wrong, so say which you confirmed.
 3. Report: what was read and what was not, then the confirmed faults worst first, each with what a person would see, `file:line` and the smallest fix. Put "could not tell" last, with its counts.
 4. Offer the next step: fix the first one, or `/flow-add` a flow for the screen with the worst fault so `/flow-walk` can prove it in a browser.
 
