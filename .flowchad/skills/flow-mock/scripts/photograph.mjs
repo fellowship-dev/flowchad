@@ -17,6 +17,9 @@ import { pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 
 export const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1200, height: 800 } };
+// Where sides.mjs tries what a press comes to: on a phone the page of two builds keeps
+// some of the height, so in what is left.
+export const PRESSED_AT = { ...SIZES, phone: { ...SIZES.phone, height: 620 } };
 
 // Pick a state in the host page and wait until the app has come to rest.
 export async function pick(page, id) {

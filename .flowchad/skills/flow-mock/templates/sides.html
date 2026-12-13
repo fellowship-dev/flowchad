@@ -19,6 +19,7 @@ button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); 
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .chip { flex: none; padding: 1px 9px; border-radius: 99px; background: var(--page); color: var(--soft); font-size: 13px; font-weight: 400; white-space: nowrap; }
 .chip.differs { background: var(--mark-soft); color: var(--mark); }
+.chip.moving { border: 1px dashed var(--mark); background: none; color: var(--mark); }
 .chip.unknown { background: var(--bad-soft); color: var(--bad); }
 
 aside { position: fixed; inset: 0 auto 0 0; z-index: 5; width: 340px; max-width: 100%; display: flex; flex-direction: column; background: var(--card); border-right: 1px solid var(--line); visibility: hidden; }
@@ -103,7 +104,7 @@ const DATA = /*DATA*/null;
 const $ = (q) => document.querySelector(q);
 const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text) x.textContent = text; return x; };
 const SIDES = { before: "Today", after: "Proposed" };
-const WORDS = { same: "Same", differs: "Differs", unknown: "Not compared" };
+const WORDS = { same: "Same", differs: "Differs", moving: "Still changing", unknown: "Not compared" };
 const states = new Map(DATA.groups.flatMap((g) => g.states.map((s) => [s.id, s])));
 const ids = [...states.keys()]; const odd = ids.filter((id) => states.get(id).verdict !== "same");
 const narrow = matchMedia("(max-width: 680px)"); const roomy = matchMedia("(min-width: 1100px)");

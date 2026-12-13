@@ -21,6 +21,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { START, proposal, readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
 import { fillTemplate } from '../../flow-diff/scripts/compare.mjs';
+import { PRESSED_AT } from './photograph.mjs';
 
 export class PageError extends Error {}
 const template = (name) => path.join(path.dirname(fileURLToPath(import.meta.url)), '../templates', name);
@@ -65,16 +66,20 @@ export function sidesData(flows, plan, report, found) {
   for (const g of data.groups) g.states = g.states.map(({ id, hash, name, path: way }) => {
     if (!found[id]) throw new PageError(`nothing was found of ${id}: run sides.mjs on these flow files`);
     if (found[id].path === undefined || wayOf(found[id].path) !== wayOf(way)) throw new PageError(`what was found of ${id} was found on another way than this report has: run sides.mjs with the same report`);
-    return { id, hash, name, path: way, verdict: found[id].verdict, missed: !!found[id].missed, says: found[id].says };
+    return { id, hash, name, path: way, verdict: found[id].verdict, missed: !!found[id].missed, apart: !!found[id].apart, says: found[id].says };
   });
   const all = data.groups.flatMap((g) => g.states); const extra = Object.keys(found).find((id) => !all.some((s) => s.id === id));
   if (extra) throw new PageError(`something was found of ${extra}, which these flow files do not have: run sides.mjs on them`);
-  const count = (v) => all.filter((s) => s.verdict === v).length; const [differ, unknown] = [count('differs'), count('unknown')];
-  return { ...data, wide: plan.wide || 800, sum: `${differ} of ${all.length} states ${differ === 1 ? 'differs' : 'differ'}${unknown ? `, ${unknown} could not be compared` : ''}.`, compared: COMPARED };
+  return { ...data, wide: plan.wide || 800, sum: sumOf(all), compared: COMPARED };
+}
+export function sumOf(all) {
+  const count = (v) => all.filter((s) => s.verdict === v).length; const [differ, moving, unknown, same] = ['differs', 'moving', 'unknown', 'same'].map(count); const apart = all.filter((s) => s.apart).length;
+  return `${differ} of ${all.length} states ${differ === 1 ? 'differs' : 'differ'}${moving ? `, ${moving} ${moving === 1 ? 'was' : 'were'} still changing when read${apart ? ` (${apart} read differently)` : ''}` : ''}${unknown ? `, ${unknown} could not be compared` : ''}, ${same} ${same === 1 ? 'is' : 'are'} the same.`;
 }
 
 // What "Same" stands for, and what it does not.
-const COMPARED = 'Compared in each state, on a phone and a desktop, at one time of day: the words, every element on the page with what it holds, where the keyboard is, and the picture from top to bottom. Where a field has the keyboard, also what comes of a press on each thing there is to press. In the other states nothing was pressed: a button that works on one side only does not show there. Left out: what is hidden, names only the code uses, a style that changes nothing in the picture, motion, and after a press a change of less than 0.05% of the picture.';
+const at = ({ width, height }) => `${width} × ${height}`;
+const COMPARED = `Compared in each state, on a phone and a desktop, at one time of day and a second and a half after the last step: the words, every element on the page with what it holds, the address after #, where the keyboard is, and the picture from top to bottom. Where a field has the keyboard, also what comes of a press on each button, link, field and other thing that shows a hand or listens for a press itself, as far as it can be reached, scrolled just far enough, with a finger at ${at(PRESSED_AT.phone)} and with a mouse at ${at(PRESSED_AT.desktop)}: the words, elements, colours, places and sizes on the whole page, and the picture of what is in the window then. A question of the browser’s own is answered with yes. In the other states nothing was pressed: a button that works on one side only does not show there. Where a timer, an animation, a worker or the like was still due then and changes the page, it is “Still changing”. Not seen: keys, and what only shows while a mouse points at it; a part that listens for a press around other buttons; what is hidden, names only the code uses, and a style that changes nothing in the picture; motion, with the animations of style sheets switched off, so that a message or carousel that waits for one stands still; what came and went before the page was read; a timer or loop that changes nothing in the ten seconds after it, and then does; what comes while the page is scrolled and is over before its end, but in the pictures; how often a page tried what fails in real time, such as a WebSocket, so that one that counts its tries can read “Differs” against itself; work of the browser’s own that takes longer than a quarter of a second and is not waited for; and movement in an animated WebP or PNG, a GIF in the background, or a drawing that starts with a click.`;
 
 const checked = (dir) => {
   if (!fs.existsSync(path.join(dir, 'app.html'))) throw new PageError(`${dir} has no app.html: build the mockup first`);

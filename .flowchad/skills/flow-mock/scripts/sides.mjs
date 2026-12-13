@@ -22,26 +22,31 @@ import { pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
 import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
-import { buildId, pageData } from './page.mjs';
+import { buildId, pageData, sumOf } from './page.mjs';
+import { clock } from './clock.mjs';
 import { eyes } from './read.mjs';
-import { SIZES } from './photograph.mjs';
+import { PRESSED_AT, SIZES } from './photograph.mjs';
 
 const quoted = (list) => { const cut = list.slice(0, 3).map((t) => `“${t.length > 60 ? `${t.slice(0, 60).replace(/\W+\w*$/, '')}…` : t}”`); if (list.length > 3) cut.push(`${list.length - 3} more`); return cut.length < 2 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut.at(-1)}`; };
 const without = (a, b) => a.filter((x) => !b.includes(x));
 const sentence = (text) => text[0].toUpperCase() + text.slice(1);
 
+// What one side has and the other does not. Of a page that was `still` changing only that
+// it was so at that moment: the other side may show the same a moment later.
+const alone = (still, who, verb) => (still ? `when read ${who} ${{ shows: 'showed', has: 'had' }[verb]}` : `only ${who} ${verb}`);
+
 // Which elements are not the same, where the words are: by what each has.
-function elementsIn(a, b) {
+function elementsIn(a, b, still) {
   const id = (n) => JSON.stringify([n.text ?? n.tag, n.depth, n.has]); const rest = (from, other) => { const left = other.map(id); return from.filter((n) => { const i = left.indexOf(id(n)); if (i < 0) return true; left.splice(i, 1); return false; }); };
   const gone = rest(a, b); const come = rest(b, a); const out = [];
-  const one = (n) => (n.text === undefined ? n.what : `the words ${quoted([n.text])}`); const value = (has, name) => (!(name in has) ? `no ${name}` : has[name] === '' ? name : `${name} ${quoted([has[name]])}`);
+  const one = (n) => (n.text === undefined ? `${n.what}${'listener for a press' in n.has ? ', which listens for a press,' : 'hand for a cursor' in n.has ? ', which shows a hand,' : ''}` : `the words ${quoted([n.text])}`); const value = (has, name) => (!(name in has) ? `no ${name}` : has[name] === '' ? name : `${name} ${quoted([has[name]])}`);
   for (const n of [...gone]) {
     const twin = [(m) => m.what === n.what, () => true].map((like) => come.find((m) => n.tag && m.tag === n.tag && like(m))).find(Boolean); if (!twin) continue;
     gone.splice(gone.indexOf(n), 1); come.splice(come.indexOf(twin), 1);
     const names = [...new Set([...Object.keys(n.has), ...Object.keys(twin.has)])].filter((k) => n.has[k] !== twin.has[k]);
     if (names.length) out.push(`${n.what} has ${names.map((k) => `${value(n.has, k)} today and ${value(twin.has, k)} in the proposal`).join(', ')}`);
   }
-  out.push(...gone.map((n) => `only today’s page has ${one(n)} there`), ...come.map((n) => `only the proposal has ${one(n)} there`));
+  out.push(...gone.map((n) => `${alone(still, 'today’s page', 'has')} ${one(n)} there`), ...come.map((n) => `${alone(still, 'the proposal', 'has')} ${one(n)} there`));
   if (!out.length) return 'the same words, in another order or grouping';
   return `the same words, but ${out.slice(0, 3).join('; ')}${out.length > 3 ? `; and ${out.length - 3} more` : ''}`;
 }
@@ -51,37 +56,40 @@ function elementsIn(a, b) {
 // read.mjs read; `share` is how much of the two pictures differs, null when they have no
 // common size, and `below` is whether one has to scroll to see it. What presses come to
 // is for pressesIn to say. A page that is not the same twice is held against nothing.
-export function unlike(a, b, share, below = false) {
+export function unlike(a, b, share, below = false, still = false) {
   if (a.unsure || b.unsure) return [];
   const out = []; const words = (l) => l.page.filter((n) => n.text !== undefined).map((n) => n.text); const only = (x, y) => [...new Set(without(words(x), words(y)))];
   const [more, less] = [only(b, a), only(a, b)]; const bare = (l) => JSON.stringify(l.page.map(({ what, ...n }) => n));
-  if (more.length) out.push(`only the proposal shows ${quoted(more)}`);
-  if (less.length) out.push(`only today’s page shows ${quoted(less)}`);
+  if (more.length) out.push(`${alone(still, 'the proposal', 'shows')} ${quoted(more)}`);
+  if (less.length) out.push(`${alone(still, 'today’s page', 'shows')} ${quoted(less)}`);
   if (out.length) return out;
-  if (bare(a) !== bare(b)) return [elementsIn(a.page, b.page)];
+  if (bare(a) !== bare(b)) return [elementsIn(a.page, b.page, still)];
   if (a.keyboard?.at !== b.keyboard?.at) { const at = (k) => (k ? `in the ${k.what}` : 'nowhere'); return [`the same words, but the keyboard is ${at(a.keyboard)} today and ${at(b.keyboard)} in the proposal`]; }
   if (share === null) return ['the same words, in a picture of another size'];
   return share ? [`the same words, drawn differently${below ? ' where one has to scroll' : ''}: ${share < 0.0005 ? 'under 0.1' : (share * 100).toFixed(1)}% of the picture`] : [];
 }
 
-// What a press comes to where the two differ. It is tried with a finger on the phone and
-// with a mouse on the desktop: a finger's press and click come at once, a mouse's do not,
-// so what one loses the other may not. Said of both only when found with both.
+// What a press comes to where the two differ. It is tried in two windows, with a finger
+// and with a mouse. Whether it is lost hangs on where the button lies, so on the window's
+// size and how far one scrolled, and the sentence names the window it was tried in.
 // `presses` holds, by control, one of these words or the states it leads to; `shows`
-// what is there then, so that two presses into one state are still held together.
-const WITH = { phone: 'a finger', desktop: 'a mouse' };
+// what is there then, so that two presses into one state are still held together; `asks`
+// what the browser itself says or asks, as in alert() and confirm().
+const withIn = (size) => `${size === 'phone' ? 'a finger' : 'a mouse'} at ${PRESSED_AT[size].width} × ${PRESSED_AT[size].height}`; const any = (sizes) => sizes.map(withIn).join(' or ');
 const COMES = { lost: 'the first press is lost', nothing: 'it does nothing', broken: 'it ends in a script error', stays: 'it changes something but leads to no other state', leaves: 'it leaves the page', away: 'it leads to none of the states listed here', works: 'it works' }; const THEN = { ...COMES, lost: 'it is lost' };
+const said = (list) => (list?.length ? `the browser ${list.map((text) => (text.length > 90 ? `${text.slice(0, 90)}…”` : text)).join(' and ')}` : 'the browser says nothing');
 const kind = (to) => (to in COMES ? to : 'works');
 const nameIn = (key) => key.slice(key.indexOf(':') + 1) || key;
-export function pressesIn(looks) {
+export function pressesIn(looks, which = () => true) {
   const by = new Map(); // what differs -> control -> the sizes it was found at
   const all = new Set(Object.values(looks).flatMap((l) => [l.before, l.after].flatMap((x) => Object.keys(x.presses))));
   // two controls of one name are told apart by what they are
   const called = (key) => { const name = nameIn(key); return [...all].some((k) => k !== key && nameIn(k) === name) ? `${name} (${key.slice(0, key.indexOf(':'))})` : name; };
   for (const [size, { before, after, share, below }] of Object.entries(looks)) { const alike = !unlike(before, after, share, below).length; for (const [key, to] of Object.entries(before.presses)) {
-    const there = after.presses[key]; if (there === undefined) continue;
+    const there = after.presses[key]; if (there === undefined || !which(key)) continue;
     const [k, l] = [kind(to), kind(there)];
-    const what = k !== l ? `today ${COMES[k]}, in the proposal ${THEN[l]}` : to !== there ? 'in the proposal it leads somewhere else'
+    const asks = [before.asks?.[key], after.asks?.[key]].map(said); const ends = k !== l ? `today ${COMES[k]}, in the proposal ${THEN[l]}` : '';
+    const what = asks[0] !== asks[1] ? `today ${asks[0]}, in the proposal ${asks[1]}${ends && `; after that, ${ends}`}` : ends ? ends : to !== there ? 'in the proposal it leads somewhere else'
       : alike && before.shows?.[key] !== after.shows?.[key] ? 'in the proposal something else comes of it' : null;
     if (!what) continue;
     if (!by.has(what)) by.set(what, new Map()); by.get(what).set(key, [...(by.get(what).get(key) || []), size]);
@@ -90,13 +98,14 @@ export function pressesIn(looks) {
   for (const [what, keys] of by) {
     const tried = (key) => Object.keys(looks).filter((z) => key in looks[z].before.presses && key in looks[z].after.presses);
     const always = [...keys].filter(([key, on]) => on.length === tried(key).length).map(([key]) => key);
-    if (always.length) out.push(`Press ${quoted(always.map(called))}: ${what}.`);
+    for (const where of new Set(always.map((key) => any(tried(key))))) out.push(`Press ${quoted(always.filter((key) => any(tried(key)) === where).map(called))} with ${where}: ${what}.`);
     for (const size of Object.keys(looks)) {
       const some = [...keys].filter(([key, on]) => !always.includes(key) && on.includes(size)).map(([key]) => called(key)); if (!some.length) continue;
-      const not = Object.keys(looks).filter((z) => z !== size).map((z) => WITH[z] || z).join(' or ');
-      out.push(always.length ? `With ${WITH[size] || size}, the same goes for ${quoted(some)}, but not with ${not}.` : `With ${WITH[size] || size}, press ${quoted(some)}: ${what}. Not so with ${not}.`);
+      const not = any(Object.keys(looks).filter((z) => z !== size));
+      out.push(always.length ? `The same goes for ${quoted(some)} with ${withIn(size)}, but not with ${not}.` : `Press ${quoted(some)} with ${withIn(size)}: ${what}. Not so with ${not}.`);
     }
   }
+  if ([...by.keys()].some((what) => /lost/.test(what))) out.push('At another window size, or scrolled further, that can be otherwise.');
   return out;
 }
 
@@ -125,9 +134,20 @@ function againIn(looks) {
 // Pixels that are off by the least a screen can show, in pages that are equal in all else.
 const faintIn = (looks) => { const by = Object.entries(looks).filter(([, l]) => l.faint); return by.length ? ` ${by.map(([size, l]) => `On a ${size}, ${l.faint} ${l.faint === 1 ? 'pixel differs' : 'pixels differ'} by one shade, which nobody can see.`).join(' ')}` : ''; };
 
+const BOTH = 'look at both, and press on each to let its timers run.';
+// What could still change the page when it was read: of the state itself, and by control of
+// what a press in it came to.
+function stillIn(looks) {
+  const all = Object.values(looks).flatMap((l) => [l.before, l.after]);
+  const keys = new Map(all.flatMap((l) => Object.entries(l.stills || {}).filter(([key, what]) => what && key in l.presses)));
+  return { page: [...new Set(all.map((l) => l.still).filter(Boolean))], keys };
+}
+
 // A state over every size. `looks` is { size: { before, after, share, below, again, faint } }. A state
 // one side never came to is unknown, and so is one where nothing was found to differ but
-// something could not be looked at: never the same.
+// something could not be looked at: never the same. One that was still changing is
+// "moving", whether the two read alike or not (`apart`): what they differ in may be the
+// moment, and what they agree in too. A difference that was found at rest stays one.
 export function verdictOf(looks) {
   const sizes = Object.entries(looks);
   const missing = ['before', 'after'].map((side) => sizes.find(([, l]) => !l[side].reached)?.[1][side]);
@@ -135,24 +155,43 @@ export function verdictOf(looks) {
     const who = missing.every(Boolean) ? 'Neither page' : missing[0] ? 'Today’s page' : 'The proposal';
     return { verdict: 'unknown', missed: true, says: `${who} could be brought to this state, so nothing is known of what differs: ${missing.find(Boolean).why}.`.replace(/^(Today’s page|The proposal) could be/, '$1 could not be') };
   }
-  const found = new Map(); for (const [size, l] of sizes) for (const text of unlike(l.before, l.after, l.share, l.below)) found.set(text, [...(found.get(text) || []), size]);
-  const presses = pressesIn(looks); const again = faintIn(looks) + againIn(looks); const gaps = gapsIn(looks); const not = gaps.length ? ` Not compared: ${gaps.join('; ')}.` : '';
-  if (!found.size && !presses.length) {
-    if (not) return { verdict: 'unknown', says: `Nothing differs in what could be compared.${not}${again}` };
-    const tried = new Set(sizes.flatMap(([, l]) => Object.keys(l.before.presses))).size;
-    return { verdict: 'same', says: `The same words, elements and pictures, from top to bottom${tried ? `, and the same comes of a press on ${tried === 1 ? 'the one thing there is to press' : `each of the ${tried} things there are to press`}` : '. Nothing was pressed'}.${again}` };
+  const { page, keys } = stillIn(looks); const moves = page.length > 0; const changing = [...new Set(moves ? page : keys.values())].join(', ');
+  const found = new Map(); for (const [size, l] of sizes) for (const text of unlike(l.before, l.after, l.share, l.below, moves)) found.set(text, [...(found.get(text) || []), size]);
+  const presses = pressesIn(looks, (key) => !moves && !keys.has(key)); const loose = pressesIn(looks, (key) => moves || keys.has(key)).join(' '); const sure = (!moves && found.size > 0) || presses.length > 0;
+  const again = faintIn(looks) + againIn(looks); const gaps = gapsIn(looks); const not = gaps.length ? ` Not compared: ${gaps.join('; ')}.` : '';
+  const what = [...[...found].map(([text, on]) => `${sentence(text)}${on.length < sizes.length ? ` (on a ${on.join(', ')} only)` : ''}.`), ...presses].join(' ');
+  const when = moves ? '' : `after a press on ${quoted([...keys.keys()].map(nameIn))} `;
+  if (sure) {
+    // what only a press shows, nobody would look for
+    const still = !found.size ? ' The two look the same until then.' : '';
+    return { verdict: 'differs', says: `${what}${still}${keys.size ? ` ${sentence(when)}the page was still changing when read (${changing}): ${BOTH}${loose && ` ${loose}`}` : ''}${not}${again}` };
   }
-  // what only a press shows, nobody would look for
-  const still = !found.size ? ' The two look the same until then.' : '';
-  return { verdict: 'differs', says: `${[...[...found].map(([text, on]) => `${sentence(text)}${on.length < sizes.length ? ` (on a ${on.join(', ')} only)` : ''}.`), ...presses].join(' ')}${still}${not}${again}` };
+  if (what || loose) return { verdict: 'moving', apart: true, says: `Different when read${when && `, ${when.trim()}`}, while still changing (${changing}): ${BOTH} ${[what, loose].filter(Boolean).join(' ')}${not}${again}` };
+  const look = `${when}this page was still changing (${changing}): ${BOTH}`;
+  if (not) return { verdict: 'unknown', says: `Nothing differs in what could be compared${changing ? `, but ${look}` : '.'}${not}${again}` };
+  if (changing) return { verdict: 'moving', says: `Same when read, but ${look}${again}` };
+  const tried = new Set(sizes.flatMap(([, l]) => Object.keys(l.before.presses))).size;
+  return { verdict: 'same', says: `The same words, elements and pictures, from top to bottom${tried ? `, and the same comes of a press on ${tried === 1 ? 'the one thing there is to press' : `each of the ${tried} things there are to press`}` : '. Nothing was pressed'}.${again}` };
 }
-
 // ---------- in the browser ----------
 
+// Nothing is shared: each visit has a browser context of its own, with its own storage,
+// database and pointer, so what is done on one page, or at the same time, cannot change
+// what another shows. No more than `most` are open at a time.
+export function pagesOf(browser, most, at) {
+  const queue = []; let busy = 0;
+  return async (viewport, hasTouch, fn) => {
+    if (busy === most) await new Promise((go) => queue.push(go)); else busy++;
+    let context;
+    try {
+      context = await browser.newContext({ viewport, hasTouch, reducedMotion: 'reduce' }); const page = await context.newPage();
+      await page.addInitScript({ content: `(${clock})(${at}); (${eyes})();` }); return await fn(page);
+    } finally { await context?.close().catch(() => {}); if (queue.length) queue.shift()(); else busy--; }
+  };
+}
 const visit = async (page, url, { path: way }) => {
-  await page.goto('about:blank'); await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario: way.scenario, steps: way.steps, still: true }))}`, { waitUntil: 'commit' });
-  await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 20000, polling: 20 });
-  await page.evaluate(() => document.fonts.ready); return page.evaluate(() => globalThis.flowMock.settled());
+  await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario: way.scenario, steps: way.steps, still: true }))}`, { waitUntil: 'commit' });
+  if (!await page.evaluate(() => globalThis.flowTime.started(() => globalThis.flowMock?.ready))) throw new Error('the page did not start');
 };
 const litIn = (c) => Object.values(c.states).flat().join(' ');
 
@@ -173,7 +212,7 @@ async function pictures(page) {
     const list = all.map((el) => ({ el, y: can(el, 'Height'), x: can(el, 'Width') })).filter((s) => s.x || s.y);
     globalThis.flowScrolls = { list, start: () => list.forEach(({ el }) => el.scrollTo({ top: 0, left: 0, behavior: 'instant' })) };
     for (const i of document.images) i.loading = 'eager';
-    let late; await Promise.race([Promise.all([...document.images].map((i) => i.decode().catch(() => {}))), new Promise((r) => { late = setTimeout(r, 1400); })]); clearTimeout(late);
+    await globalThis.flowTime.atMost(Promise.all([...document.images].map((i) => i.decode().catch(() => {}))), 5000); await globalThis.flowTime.rest();
     return list.length;
   });
   for (let n = 0; n < count; n++) for (let y = 0, down = true; down; y++) for (let x = 0, along = true; along; x++) {
@@ -182,7 +221,7 @@ async function pictures(page) {
       const { list, start } = globalThis.flowScrolls; const s = list[i]; const { el } = s; start(); const root = el === document.scrollingElement;
       if (!root) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
       const [high, wide] = [el.clientHeight, el.clientWidth]; el.scrollTo({ top: s.y ? j * high / 2 : 0, left: s.x ? k * wide / 2 : 0, behavior: 'instant' });
-      await globalThis.flowMock.settled(); const r = el.getBoundingClientRect();
+      await globalThis.flowTime.rest(); const r = el.getBoundingClientRect();
       return { whole: root || (r.top >= -1 && r.left >= -1 && r.top + high <= innerHeight + 1 && r.left + wide <= innerWidth + 1), down: s.y && j * high / 2 + high < el.scrollHeight - 1, along: s.x && k * wide / 2 + wide < el.scrollWidth - 1 };
     }, [n, y, x]);
     if (!at.whole) gaps.add('a part that scrolls by itself and does not fit on the screen');
@@ -191,50 +230,87 @@ async function pictures(page) {
   return { shots, gaps: [...gaps] };
 }
 
+const read = (page) => page.evaluate(() => ({ ...globalThis.flowEyes.read({ reach: true }), drawn: globalThis.flowEyes.drawn(), c: { ...globalThis.flowMock.configuration(), trouble: globalThis.flowMock.trouble } }));
+const goesOn = (page) => page.evaluate(() => globalThis.flowEyes.goesOn());
 // Bring one page to a state and say what is there. It is read on two visits: what is not
 // the same on both varies by itself, and is no difference between two builds.
-async function look(page, url, state) {
-  const rests = await visit(page, url, state); const first = await page.evaluate(() => globalThis.flowEyes.read({ reach: true })); const { shots, gaps } = await pictures(page);
-  const upset = await page.evaluate(() => globalThis.flowMock.loud[0]); if (upset) gaps.push(`the page as it scrolls, where it says: ${upset}`);
-  await visit(page, url, state);
-  const { nodes, controls, keyboard, typing, gaps: unread, drawn, c } = await page.evaluate(() => ({ ...globalThis.flowEyes.read({ reach: true }), drawn: globalThis.flowEyes.drawn(), c: { ...globalThis.flowMock.configuration(), trouble: globalThis.flowMock.trouble } }));
+async function look(use, url, state) {
+  const [first, again] = await Promise.all([
+    use(async (page) => {
+      await visit(page, url, state); const got = await read(page);
+      const { shots, gaps } = await pictures(page); const upset = await page.evaluate(() => globalThis.flowMock.loud[0]); if (upset) gaps.push(`the page as it scrolls, where it says: ${upset}`);
+      // what only starts once it is scrolled to is due on this visit alone
+      return { ...got, shots, gaps, still: shots.length > 1 ? await goesOn(page) : null };
+    }),
+    use(async (page) => { await visit(page, url, state); return { ...await read(page), still: await goesOn(page) }; }),
+  ]);
+  const { nodes, controls, keyboard, typing, gaps: unread, drawn, moves, c } = again; const { shots, gaps } = first; const still = again.still || first.still;
   const why = c.trouble || c.loud[0] || (Object.values(c.states).flat().includes(state.id) ? null : `it is in ${Object.values(c.states).flat().join(', ') || 'no state that is known'}`);
-  gaps.push(...unread); if (!rests) gaps.push('the page at rest, which it never comes to');
-  const unsure = first.nodes.length !== nodes.length; const varies = unsure ? [] : nodes.flatMap((n, i) => (JSON.stringify(n) === JSON.stringify(first.nodes[i]) ? [] : [i]));
-  if (unsure) gaps.push('the page, which is not the same on two visits');
+  const unsure = first.nodes.length !== nodes.length;
+  const varies = unsure ? [] : nodes.flatMap((n, i) => (JSON.stringify(n) === JSON.stringify(first.nodes[i]) ? [] : [i]));
+  gaps.push(...unread); if (unsure) gaps.push('the page, which is not the same on two visits');
+  if (moves) gaps.push('the picture, in which a GIF or a video may move by itself');
   if (varies.length) gaps.push(`${quoted(varies.map((i) => nodes[i].text ?? nodes[i].what))}, which ${varies.length > 1 ? 'vary by themselves' : 'varies by itself'}`);
-  return { reached: !why, why, page: nodes, keyboard, typing, controls, presses: {}, shows: {}, gaps, unsure, varies, shots, drawn, lit: litIn(c), then: {} };
+  return { reached: !why, why, page: nodes, keyboard, typing, controls, presses: {}, shows: {}, asks: {}, still, stills: {}, gaps, unsure, moves, varies, shots, drawn, lit: litIn(c) };
 }
 
 // Where a field has the keyboard, a press anywhere else takes it away, and an app may
-// change what is on screen before the press is over. Everything is pressed on a visit of
-// its own, and what came of it is held against one where all was done but the click: the
-// keyboard goes there and the mouse is over it. A press that comes to no more than that
-// does nothing, and is lost when the click never came to what was pressed.
-const MOST_PRESSES = 60;
-async function pressEach(page, url, state, size, l) {
-  // On a phone the page of two builds keeps some of the height: try it in what is left.
-  if (size === 'phone') await page.setViewportSize({ ...SIZES.phone, height: 620 });
-  const now = async () => ({ rests: await page.evaluate(() => globalThis.flowMock.settled()), ...await page.evaluate(() => globalThis.flowEyes.now()) });
-  const alike = (a, b) => a.full === b.full && a.c.key === b.c.key;
-  if (l.controls.length > MOST_PRESSES) l.gaps.push(`a press on any but the first ${MOST_PRESSES} of ${l.controls.length} things`);
-  for (const key of l.controls.slice(0, MOST_PRESSES)) {
-    const not = (why) => l.gaps.push(`a press on ${quoted([nameIn(key)])}, ${why}`);
-    const ready = async () => { await page.mouse.move(0, 0); await visit(page, url, state); const r = await page.evaluate((k) => globalThis.flowEyes.ready(k), key); return { ...r, why: litIn(r.was.c) !== l.lit ? 'before which the page was not in this state again' : r.point ? null : 'which cannot be reached there' }; };
-    try {
-      const { was, point, why } = await ready(); if (why) { not(why); continue; }
-      if (size === 'phone') await page.touchscreen.tap(...point); else await page.mouse.click(...point, { delay: 50 });
-      const then = await now(); const errors = then.c.loud.filter((text) => /^(Script error|Unhandled)/.test(text));
-      if (errors.length < then.c.loud.length) { not(`after which the mockup has a gap: ${then.c.loud.find((text) => !errors.includes(text))}`); continue; }
-      if (!then.rests) { not('after which the page never comes to rest'); continue; }
-      l.then[key] = await page.screenshot();
-      let did = !alike(then, was);
-      if (did) { const again = await ready(); if (again.why) { not(again.why); continue; } await page.mouse.move(...again.point); await page.evaluate(() => globalThis.flowEyes.focus()); did = !alike(then, await now()); }
-      l.presses[key] = errors.length ? 'broken' : then.left !== null ? 'leaves' : !did ? (then.arrived ? 'nothing' : 'lost') : litIn(then.c) === l.lit ? 'stays' : litIn(then.c) || 'away';
-      // all that is there then, what the server is asked, and what went wrong
-      l.shows[key] = createHash('sha1').update(JSON.stringify([then.nodes, then.keyboard?.at, JSON.parse(then.c.key)[2], errors, then.left])).digest('hex').slice(0, 12);
-    } catch (e) { not(`which could not be followed: ${e.message.split('\n')[0]}`); }
-  }
+// change what is on screen before the press is over. Each press has two visits: one where
+// it is done and one where all is done but the click: the keyboard goes there and the mouse
+// is over it. A press that comes to no more than that does nothing, and is lost when the
+// click never came to what was pressed. After both the mouse is taken off everything that
+// can be pressed: what it happened to lie over is no part of what the press came to.
+export const MOST_PRESSES = 200;
+export const firstOf = (controls, most = MOST_PRESSES) => ({ keys: controls.slice(0, most), gaps: controls.length > most ? [`a press on any but the first ${most} of ${controls.length} things`] : [] });
+const hashOf = (what) => createHash('sha1').update(JSON.stringify(what)).digest('hex').slice(0, 12);
+async function press(pages, url, state, size, key, { lit, gaps }) {
+  const finger = size === 'phone'; const now = (page, all) => page.evaluate((a) => globalThis.flowEyes.now(a), all);
+  const come = (click) => pages(PRESSED_AT[size], finger, async (page) => {
+    await visit(page, url, state); const { was, point } = await page.evaluate(([k, all]) => globalThis.flowEyes.ready(k, all), [key, click]);
+    if (litIn(was.c) !== lit) return { not: 'before which the page was not in this state again' }; if (!point) return { not: 'which cannot be reached there' };
+    const wait = () => page.evaluate(() => globalThis.flowTime.pass(50));
+    if (!click) { await page.mouse.move(...point); await page.evaluate(() => globalThis.flowEyes.focus()); }
+    else if (finger) { await page.touchscreen.tap(...point); if (!await page.evaluate(() => globalThis.flowEyes.tapped())) return { not: 'which the browser did not pass on' }; }
+    else { await page.mouse.move(...point); await wait(); await page.mouse.down(); await wait(); await page.mouse.up(); }
+    const near = await now(page); await page.mouse.move(...await page.evaluate(() => globalThis.flowEyes.off())); const then = await now(page, click);
+    return { was, near, then, shot: click ? await page.screenshot() : null, still: click ? await goesOn(page) : null };
+  });
+  const [it, other] = await Promise.all([come(true), come(false)]); if (it.not || other.not) return { not: it.not || other.not };
+  const { was, near, then, shot, still } = it; const errors = then.c.loud.filter((text) => /^(Script error|Unhandled)/.test(text));
+  if (errors.length < then.c.loud.length) return { not: `after which the mockup has a gap: ${then.c.loud.find((text) => !errors.includes(text))}` };
+  const unread = then.gaps.find((text) => !gaps.includes(text)); if (unread) return { not: `after which there is something that is not read: ${unread}` };
+  const did = ['near', 'then'].some((when) => it[when].full !== other[when].full || it[when].c.key !== other[when].c.key);
+  return {
+    shot, still, to: errors.length ? 'broken' : then.left !== null ? 'leaves' : !did ? (then.arrived ? 'nothing' : 'lost') : litIn(near.c) === lit ? 'stays' : litIn(near.c) || 'away',
+    asks: then.asked, was: hashOf(was.drawn), drawn: hashOf(then.drawn),
+    // all that is there then, what the server is asked, and what went wrong
+    shows: hashOf([near.nodes, near.keyboard?.at, then.nodes, then.keyboard?.at, JSON.parse(then.c.key)[2], errors, then.left]),
+  };
+}
+
+// What each press comes to on both sides at one size. Where the two differ, both are pressed
+// once more: only what is the same twice on each side is said of it.
+async function pressBoth(pages, each, state, size, l) {
+  const once = (side, url, key) => press(pages, url, state, size, key, l[side]).catch((e) => ({ not: `which could not be followed: ${e.message.split('\n')[0]}` }));
+  const not = (side, key, why) => { l[side].gaps.push(`a press on ${quoted([nameIn(key)])}, ${why}`); delete l[side].presses[key]; };
+  const same = (a, b) => ['to', 'asks', 'shows', 'drawn'].every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+  const come = { before: {}, after: {} };
+  await Promise.all(each.map(async ([side, url]) => {
+    const { keys, gaps } = firstOf(l[side].controls); l[side].gaps.push(...gaps);
+    const all = await Promise.all(keys.map((key) => once(side, url, key)));
+    keys.forEach((key, i) => { const got = all[i]; if (got.not) { not(side, key, got.not); return; } come[side][key] = got; l[side].presses[key] = got.to; l[side].shows[key] = got.shows; l[side].stills[key] = got.still; if (got.asks.length) l[side].asks[key] = got.asks; });
+  }));
+  await Promise.all(Object.keys(come.before).filter((key) => come.after[key]).map(async (key) => {
+    const pair = { before: come.before[key], after: come.after[key] }; const level = pair.before.was === pair.after.was;
+    const vary = () => { for (const [side] of each) not(side, key, 'which does not come to the same twice'); };
+    if (['to', 'asks', 'shows', ...(level ? ['drawn'] : [])].some((k) => JSON.stringify(pair.before[k]) !== JSON.stringify(pair.after[k]))) {
+      const more = await Promise.all(each.map(([side, url]) => once(side, url, key))); if (more.some((m, i) => m.not || !same(m, pair[each[i][0]]))) vary();
+      else if (pair.before.shows === pair.after.shows) l.after.shows[key] += ' drawn differently';
+      return;
+    }
+    const found = await judge({ before: [[pair.before.shot]], after: [[pair.after.shot]] }, async (side) => { const m = await once(side, Object.fromEntries(each)[side], key); if (m.not) throw new Error(m.not); return [m.shot]; }, level);
+    if (found.varies) vary(); else if (found.share !== 0) l.after.shows[key] += ' drawn differently';
+  }));
 }
 
 // How much differs in the picture where most does, and whether that is out of sight.
@@ -256,6 +332,20 @@ export function sharesOf(as, bs, equal = false) {
   return { share: all.includes(null) ? null : Math.max(...all), below: all[0] === 0, faint };
 }
 
+// Pictures that differ are taken again: a speck up to four times, until one of each side is
+// the same to the byte; anything more once, to see that each side is at least like itself.
+async function judge(takes, retake, equal) {
+  const compare = () => sharesOf(takes.before, takes.after, equal); let found = compare(); let again = 0;
+  const more = () => Promise.all(Object.keys(takes).map(async (side) => takes[side].push(await retake(side))));
+  try {
+    for (; again < 4 && found.share && found.share < SPECK; again++) { await more(); found = compare(); }
+    if (found.share === 0) return { ...found, again, varies: false };
+    if (!again) await more();
+    const most = again ? 0 : SPECK; const likeItself = (list) => list.some((a, i) => list.slice(i + 1).some((b) => (sharesOf([a], [b]).share ?? 1) <= most));
+    return { ...found, again, varies: !Object.values(takes).every(likeItself) };
+  } catch { return { ...found, again, varies: true }; }
+}
+
 // What varies by itself on either side is taken out of both; with it in the picture, the
 // pictures tell only when they agree.
 function setAside(pair) {
@@ -264,44 +354,43 @@ function setAside(pair) {
   for (const l of both) l.page = l.page.filter((n, i) => !(level ? all.has(i) : l.varies.includes(i)));
 }
 
-export async function lookAtBoth({ browser, before, after, states, workers = 6, out }) {
+export async function lookAtBoth({ browser, before, after, states, workers = 6, out, tell = () => {} }) {
   const urls = { before, after }; for (const side of Object.keys(urls)) { fs.mkdirSync(path.join(out, side), { recursive: true }); urls[side] = pathToFileURL(path.resolve(urls[side], 'app.html')).href; }
-  const looks = new Map(); const at = Date.now(); let next = 0; // one time of day for every visit
+  const at = Date.now(); const pages = pagesOf(browser, workers, at); // one time of day for every visit
+  const looks = new Map(); const open = new Set(); let next = 0; const each = Object.entries(urls);
   const lookAt = async (s) => {
-    const sizes = {}; const pages = {}; const each = Object.entries(urls);
-    for (const [size, viewport] of Object.entries(SIZES)) {
-      const pair = {}; pages[size] = {};
-      for (const [side, url] of each) {
-        if (!s.path) { pair[side] = { reached: false, why: 'the check never found a way to it' }; continue; }
-        const page = await (await browser.newContext({ viewport, hasTouch: size === 'phone', reducedMotion: 'reduce' })).newPage(); pages[size][side] = page; await page.addInitScript(eyes, at);
-        try { pair[side] = await look(page, url, s); } catch (e) { pair[side] = { reached: false, why: e.message.split('\n')[0] }; }
-        if (pair[side].shots) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), pair[side].shots[0]);
-      }
-      let found = { share: null, below: false, faint: 0 }; let again = 0; const both = Object.values(pair);
+    const sizes = Object.fromEntries(await Promise.all(Object.entries(SIZES).map(async ([size, viewport]) => {
+      const use = (fn) => pages(viewport, size === 'phone', fn);
+      const pair = Object.fromEntries(await Promise.all(each.map(async ([side, url]) => {
+        if (!s.path) return [side, { reached: false, why: 'the check never found a way to it' }];
+        const l = await look(use, url, s).catch((e) => ({ reached: false, why: e.message.split('\n')[0] }));
+        if (l.shots) fs.writeFileSync(path.join(out, side, `${s.id}-${size}.png`), l.shots[0]);
+        return [side, l];
+      })));
+      let found = { share: null, below: false, faint: 0, again: 0 }; const both = Object.values(pair);
       if (both.every((l) => l.reached)) {
-        setAside(pair); const equal = !unlike(...both, 0).length && both[0].drawn === both[1].drawn; const takes = { before: [pair.before.shots], after: [pair.after.shots] };
-        const compare = () => sharesOf(takes.before, takes.after, equal); found = compare();
-        for (; again < 4 && found.share && found.share < SPECK; again++) { for (const [side, url] of each) { await visit(pages[size][side], url, s); takes[side].push((await pictures(pages[size][side])).shots); } found = compare(); }
-        if (found.share !== 0 && both.some((l) => l.unsure || l.varies.length)) { found.share = 0; pair.before.gaps.push('the picture, in which something varies by itself'); }
+        setAside(pair); const equal = !unlike(...both, 0).length && both[0].drawn === both[1].drawn; const can = both.every((l) => !l.unsure && !l.moves);
+        if (can) found = await judge({ before: [pair.before.shots], after: [pair.after.shots] }, (side) => use(async (page) => { await visit(page, urls[side], s); await read(page); return (await pictures(page)).shots; }), equal);
+        if (!can || found.varies || (found.share !== 0 && both.some((l) => l.varies.length))) { found.share = 0; if (can) pair.before.gaps.push('the picture, in which something varies by itself'); }
+        delete found.varies;
       }
-      sizes[size] = { ...pair, ...found, again };
-    }
+      return [size, { ...pair, ...found }];
+    })));
     const all = Object.values(sizes).flatMap((l) => [l.before, l.after]);
     // a field with the keyboard on one side or at one size is enough: that another has none may be the repair
-    if (all.every((l) => l.reached) && all.some((l) => l.typing)) for (const [size, l] of Object.entries(sizes)) {
-      const still = !l.before.unsure && !l.after.unsure && !l.before.varies.length && !l.after.varies.length; if (!still) { l.before.gaps.push('what a press comes to, on a page that varies by itself'); continue; }
-      for (const [side, url] of each) await pressEach(pages[size][side], url, s, size, l[side]);
-      for (const key of Object.keys(l.before.presses)) {
-        const shots = [l.before.then[key], l.after.then[key]]; if (!(key in l.after.presses) || shots[0].equals(shots[1])) continue;
-        if ((comparePictures(...shots.map((b) => readPng(b)))?.share ?? 1) >= SPECK) l.after.shows[key] += ' drawn differently';
-      }
-    }
-    for (const pair of Object.values(pages)) for (const page of Object.values(pair)) await page.context().close();
-    const verdict = verdictOf(sizes);
-    for (const l of all) for (const key of ['page', 'shots', 'lit', 'then', 'drawn', 'unsure', 'varies']) delete l[key];
-    looks.set(s.id, { ...verdict, path: s.path, looks: sizes });
+    if (all.every((l) => l.reached) && all.some((l) => l.typing)) await Promise.all(Object.entries(sizes).map(async ([size, l]) => {
+      if ([l.before, l.after].some((x) => x.unsure || x.moves || x.varies.length)) l.before.gaps.push('what a press comes to, on a page that varies by itself'); else await pressBoth(pages, each, s, size, l);
+    }));
+    const verdict = verdictOf(sizes); const presses = all.reduce((n, l) => n + Object.keys(l.presses || {}).length, 0);
+    for (const l of all) for (const key of ['page', 'shots', 'lit', 'drawn', 'unsure', 'moves', 'varies']) delete l[key];
+    looks.set(s.id, { ...verdict, path: s.path, looks: sizes }); return presses;
   };
-  await Promise.all(Array.from({ length: workers }, async () => { while (next < states.length) await lookAt(states[next++]); }));
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < states.length) {
+      const s = states[next++]; open.add(s.id); const from = Date.now(); const presses = await lookAt(s); open.delete(s.id);
+      tell(`${Math.round((Date.now() - at) / 1000)} s: ${looks.size} of ${states.length} states done, the last ${s.id} in ${Math.round((Date.now() - from) / 1000)} s with ${presses} presses${open.size ? `; still at ${[...open].join(', ')}` : ''}`);
+    }
+  }));
   return Object.fromEntries(states.map((s) => [s.id, looks.get(s.id)]));
 }
 
@@ -312,16 +401,16 @@ async function main(argv) {
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
   const states = pageData(readFlowFiles([flowDir]), plan, { findings: [], ...JSON.parse(fs.readFileSync(reportFile, 'utf8')) }).groups.flatMap((g) => g.states);
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
-  const browser = await chromium.launch(); const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out }); await browser.close();
+  // what changed is drawn with all that is around it, as on a page that had it from the start
+  const browser = await chromium.launch({ args: ['--disable-partial-raster'] }); const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out, tell: (line) => process.stderr.write(`${line}\n`) }); await browser.close();
   const builds = { before: buildId(before), after: buildId(after) };
   fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, states: found }, null, 1)}\n`);
   for (const [side, name] of [['before', 'Today'], ['after', 'Proposed']]) fs.writeFileSync(path.join(out, side, 'side.json'), `${JSON.stringify({ name, states: states.map(({ id }) => ({ id, shots: Object.fromEntries(Object.keys(SIZES).map((z) => [z, `${id}-${z}.png`]).filter(([, f]) => fs.existsSync(path.join(out, side, f)))), notes: {} })) }, null, 1)}\n`);
   for (const [id, { verdict, says }] of Object.entries(found)) process.stdout.write(`${verdict.padEnd(8)} ${id}${verdict === 'same' ? '' : `: ${says}`}\n`);
-  const count = (v) => Object.values(found).filter((x) => x.verdict === v).length;
-  process.stdout.write(`\n${states.length} states at ${Object.keys(SIZES).length} sizes: ${count('differs')} differ, ${count('same')} are the same, ${count('unknown')} could not be compared\n`);
+  process.stdout.write(`\n${sumOf(Object.values(found))}\n`);
   const again = Object.entries(found).flatMap(([id, { looks }]) => Object.entries(looks).filter(([, l]) => l.again).map(([size, l]) => `${id} (${size}, ${l.again}, ${l.share ? 'never alike' : 'then alike'})`));
   process.stdout.write(`pictures a speck apart and taken again: ${again.join(', ') || 'none'}\n`);
-  if (count('unknown')) process.exitCode = 1;
+  if (Object.values(found).some((s) => s.verdict === 'unknown')) process.exitCode = 1;
 }
 
 if (isCommand(import.meta.url)) await main(process.argv.slice(2));
