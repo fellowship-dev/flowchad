@@ -51,19 +51,4 @@ jobs:
           git -C "$APP" apply "$PWD/examples/pony/proposal.patch"
           node examples/pony/build.mjs --app "$APP" --out built/proposed
           npx --yes --package typescript@5.9.3 tsc -p "$APP/web" --pretty false
-      - name: Bring both to every state, and see what differs
-        run: node $MOCK/sides.mjs --before built/today --after built/proposed $PLAN --out out/found
-      - name: Write the page
-        if: always()
-        run: node $MOCK/page.mjs --before built/today --after built/proposed --sides out/found/sides.json $PLAN --out out/page
-      - name: Pick every state as a reader would
-        if: always()
-        run: node $MOCK/photograph-sides.mjs --page out/page --out out/pictures
-      - name: The faults show today and are gone in the proposal, and the rest is the same
-        if: always()
-        run: node examples/pony/proposal.mjs --sides out/found/sides.json --page out/page
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pony
-          path: out
+      - run: node examples/pony/probe.mjs
