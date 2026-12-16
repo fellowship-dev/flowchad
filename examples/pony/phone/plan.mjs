@@ -26,7 +26,7 @@ export const cards = {
   'FL-61': { A: { build: 'proposed', state: 'rooms.list' }, B: { build: 'two-sections', state: 'rooms.list' } },
   'FL-62': { A: { build: 'proposed', state: 'rooms.room' }, B: { build: 'bar-in-room', state: 'rooms.room' } },
   'FL-63': { A: { build: 'proposed', state: 'rooms.list' }, B: { build: 'proposed', state: 'rooms.room' } },
-  'FL-64': { A: { build: 'proposed', state: 'rooms.list' }, B: { build: 'proposed', state: 'you.page' } },
+  'FL-64': { A: { build: 'proposed', state: 'rooms.list' }, B: { build: 'proposed', state: 'rooms.list_quiet' } },
 };
 
 export const gaps = [

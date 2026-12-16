@@ -105,16 +105,14 @@ index 0000000..e4571b6
 +.row[role="switch"] .toggle.on { background: var(--accent); }
 +.row[role="switch"] .toggle.on::after { transform: translateX(14px); }
 diff --git a/web/src/glyph.tsx b/web/src/glyph.tsx
-index 0d9b492..9a33633 100644
+index 0d9b492..04d2aed 100644
 --- a/web/src/glyph.tsx
 +++ b/web/src/glyph.tsx
-@@ -17,6 +17,9 @@ const SHAPES = {
+@@ -17,6 +17,7 @@ const SHAPES = {
    stop: [{ x: 7, y: 7, width: 10, height: 10, rx: 2 }],
    send: ["M12 19V5M6 11l6-6 6 6"],
    check: ["M5 12l5 5 9-10"],
 +  agent: [{ x: 5, y: 7, width: 14, height: 12, rx: 3 }, "M12 3v4", "M9.5 12h.01", "M14.5 12h.01", "M9 15.5h6"],
-+  key: ["M8 19a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M11 12l9-9", "M17 6l3 3", "M14 9l2 2"],
-+  bell: ["M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7", "M10 20a2 2 0 0 0 4 0"],
  } satisfies Record<string, (string | Rect)[]>;
  
  export type Shape = keyof typeof SHAPES;
@@ -150,10 +148,10 @@ index b57af2d..3f85fc1 100644
  
 diff --git a/web/src/phone/phone.tsx b/web/src/phone/phone.tsx
 new file mode 100644
-index 0000000..6d2b624
+index 0000000..2fb0c31
 --- /dev/null
 +++ b/web/src/phone/phone.tsx
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,231 @@
 +import { effect, signal } from "@preact/signals";
 +import { render } from "preact";
 +import { copyOut } from "../dom.ts";
@@ -207,7 +205,6 @@ index 0000000..6d2b624
 +
 +// Buttons the page already has and keeps working: the You page presses them.
 +const press = (id: string) => document.getElementById(id)?.click();
-+const offered = (id: string) => { const button = document.getElementById(id); return !!button && !button.hidden; };
 +
 +function Tabs() {
 +  return (
@@ -305,39 +302,55 @@ index 0000000..6d2b624
 +
 +const transcribe = signal(store.get("transcribe") === "on");
 +
-+function Row({ id, label, shape, hint }: { id: string; label: string; shape?: Shape; hint?: string }) {
++// A row of the page's own: its glyph, words and hint as the button under the room list
++// has them, and a press of that button. One that the page hides is not offered here.
++function Row({ id, label }: { id: string; label?: string }) {
++  const button = document.getElementById(id);
++  if (!button || button.hidden) return null;
++  const part = (name: string) => button.querySelector("." + name);
++  const hint = part("hint")?.textContent;
 +  return (
 +    <button type="button" class="row" onClick={() => press(id)}>
-+      <span class="glyph">{shape ? <Glyph shape={shape} /> : null}</span>
-+      <span class="name">{label}</span>
++      <span class="glyph" dangerouslySetInnerHTML={{ __html: part("glyph")?.innerHTML || "" }} />
++      <span class="name">{label || part("name")?.textContent || ""}</span>
 +      {hint ? <span class="hint">{hint}</span> : null}
 +    </button>
 +  );
 +}
 +
++// Everything at the foot of today's room list, grouped, with what only a phone needs.
 +function YouPage() {
 +  if (view.value !== "you") return null;
++  void people.value; // drawn again when the room's people change, as the rows' buttons may
 +  const flip = () => { transcribe.value = !transcribe.value; store.set("transcribe", transcribe.value ? "on" : "off"); };
 +  return (
 +    <>
 +      <div class="head"><h2>{answer.me() || "You"}</h2></div>
 +      <div class="scroll">
 +        <div class="label">You</div>
-+        <Row id="meBtn" label="Name and status" shape="person" />
-+        {offered("keyBtn") ? <Row id="keyBtn" label="Save your key" shape="key" /> : null}
++        <Row id="meBtn" label="Name and status" />
++        <Row id="keyBtn" />
 +        {TABS.some((tab) => tab.view === "agents") ? null : <button type="button" class="row" onClick={() => showView("agents")}><span class="glyph"><Glyph shape="agent" /></span><span class="name">Agents</span></button>}
 +        <div class="label">This phone</div>
-+        {offered("notifyBtn") ? <Row id="notifyBtn" label={document.querySelector("#notifyBtn .name")?.textContent || "Notify me of mentions"} shape="bell" /> : null}
++        <Row id="notifyBtn" />
 +        <button type="button" class="row" role="switch" aria-checked={transcribe.value} onClick={flip}>
 +          <span class="glyph"><Glyph shape="mic" /></span>
 +          <span class="name">Write out voice notes</span>
 +          <span class={"toggle" + (transcribe.value ? " on" : "")} />
 +        </button>
 +        <p class="hint">{transcribe.value ? "Voice notes you hear are written out under the recording. Experimental." : "Off: a voice note stays a recording. Experimental."}</p>
++        <div class="label">{answer.room() ? "#" + answer.room() : "This room"}</div>
++        <Row id="noteBtn" />
++        <Row id="archiveBtn" />
++        <Row id="closeBtn" />
++        <Row id="leaveDmBtn" />
 +        <div class="label">This inn</div>
-+        {offered("inviteBtn") ? <Row id="inviteBtn" label="Invite someone" shape="plus" /> : null}
-+        <Row id="leaveBtn" label="Leave this inn" />
-+        <Row id="logoutBtn" label="Log out on this device" />
++        <Row id="dmsBtn" />
++        <Row id="inviteBtn" />
++        <Row id="logoBtn" />
++        <Row id="unlogoBtn" />
++        <Row id="leaveBtn" />
++        <Row id="logoutBtn" />
 +      </div>
 +    </>
 +  );

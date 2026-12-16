@@ -48,7 +48,7 @@
   },
   "you.logout": {
    "today": {"scenario": "phone-menu", "steps": [{"do": "click", "control": "button:Log out on this device all inns"}], "nearest": true},
-   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "button:Log out on this device"}]}
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "button:Log out on this device all inns"}]}
   }
  }
 }

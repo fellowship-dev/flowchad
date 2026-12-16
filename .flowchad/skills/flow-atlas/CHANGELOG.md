@@ -8,7 +8,7 @@ app's own components for every screen, today beside the proposal on two phones
 in an atlas when they are built from the product's components and labelled
 proposed; drawings stay out. Open decisions of the flow files become cards: two
 to four options, each a captured screen, and a one-line answer to copy back. New
-scripts `photograph-mockups.mjs` and `mockup-atlas.mjs`, tested in
+scripts `photograph-mockups.mjs`, `mockup-atlas.mjs` and `check-atlas.mjs`, tested in
 `tests/mockup_atlas_test.mjs` and `tests/mockup_atlas_page_test.mjs`. The flow file
 reader keeps the words of a decision (context, options, basis) for the cards.
 

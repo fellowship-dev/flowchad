@@ -1,5 +1,5 @@
 diff --git a/web/src/phone/phone.tsx b/web/src/phone/phone.tsx
-index 6d2b624..be6ba97 100644
+index 2fb0c31..46e618a 100644
 --- a/web/src/phone/phone.tsx
 +++ b/web/src/phone/phone.tsx
 @@ -20,7 +20,6 @@ interface Tab {

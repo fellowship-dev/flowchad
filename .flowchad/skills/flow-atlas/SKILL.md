@@ -184,6 +184,7 @@ is a real rendering of those components; none is drawn by hand.
 PLAYWRIGHT_DIR=<dir> node scripts/photograph-mockups.mjs --build today=<dir> --build proposed=<dir> \
     [--build <option>=<dir>]... --screens screens.json --out shots
 node scripts/mockup-atlas.mjs --flows <folder> --plan plan.mjs --shots shots --out atlas.html
+PLAYWRIGHT_DIR=<dir> node scripts/check-atlas.mjs --file atlas.html --out check
 ```
 
 Each state is taken on two phones, 390 × 844 and 360 × 640, with touch, the page's
@@ -193,8 +194,13 @@ rule can tell is said to be unchecked. The page is one file with every picture i
 it: a flow index, a section per flow with its value moment, one anchor per screen,
 today and the proposal side by side and labelled, each arrow of the chart a link to
 the screen it leads to, a switch between the two phones, and at the end what is not
-there and why. Proposed screens are framed and tagged **Proposed**; a state today's
-page does not have says so. Check it at 375 and 1440 pixels like any atlas.
+there and why. Proposed screens are framed and tagged **Proposed** (", not checked"
+when no rule could tell the state); a state today's page does not have says so, and
+one that was asked for and not taken points to the list at the end. `mockup-atlas.mjs`
+fails when a screen was missed or a state of the flow files has no screen of the
+proposal. `check-atlas.mjs` reads the page at 375 and 1440 pixels: no horizontal
+overflow, every picture shows, every link to a place on the page lands there, nothing
+is asked of the network; it fails otherwise and keeps a picture of the top.
 
 ### Decision cards
 

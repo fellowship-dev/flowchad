@@ -58,7 +58,12 @@ test('what was not taken is listed at the end, with why', () => {
   const some = shotsFor([['proposed', 'demo.start'], ['option', 'demo.start']]); some.missed = [{ build: 'proposed', state: 'demo.done', size: '360x640', why: 'landed in demo.start' }];
   const d = data({ shots: some });
   assert.deepEqual(d.gaps.slice(0, 2), ['demo.done: no screen of the proposal.', 'demo.done in proposed at 360x640: landed in demo.start']);
-  assert.ok(d.gaps.includes('Recording a voice note: no microphone in the build.')); assert.match(d.count, /^1 of 2/);
+  assert.ok(d.gaps.includes('Recording a voice note: no microphone in the build.')); assert.match(d.count, /^1 of 2/); assert.equal(d.complete, false);
+  const missedToday = shotsFor([['proposed', 'demo.start'], ['proposed', 'demo.done'], ['option', 'demo.start']]); missedToday.missed = [{ build: 'today', state: 'demo.start', size: '390x844', why: 'a step went wrong' }];
+  const html = renderAtlas(data({ shots: missedToday }), fake);
+  assert.match(html, /Not taken: see <a href="#gaps">/); assert.doesNotMatch(html, /Not on today’s page/, 'a screen that was asked for and missed is not one that today lacks');
+  const unchecked = shotsFor([['proposed', 'demo.start'], ['proposed', 'demo.done'], ['option', 'demo.start']]); unchecked.shots['proposed demo.done'].checked = false;
+  assert.equal((renderAtlas(data({ shots: unchecked }), fake).match(/Proposed, not checked/g) || []).length, 1);
 });
 test('the page: one file, every anchor it links to is on it, proposed screens labelled, each picture once', () => {
   const d = data(); const html = renderAtlas(d, fake);
@@ -89,6 +94,9 @@ test('the command writes the file from a folder of pictures, and says what is no
   const run = spawnSync(process.execPath, [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/mockup-atlas.mjs', import.meta.url)), '--flows', at.flows, '--plan', at.plan, '--shots', at.shots, '--out', path.join(tmp, 'cli', 'atlas.html')], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr); assert.match(run.stdout, /1 flows, 1 decisions/);
   const html = fs.readFileSync(path.join(tmp, 'cli', 'atlas.html'), 'utf8'); assert.match(html, /data:image\/jpeg;base64,/);
+  const file = path.join(at.shots, 'shots.json'); const shots = JSON.parse(fs.readFileSync(file, 'utf8')); delete shots.shots['proposed demo.done']; fs.writeFileSync(file, JSON.stringify(shots));
+  const short = spawnSync(process.execPath, [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/mockup-atlas.mjs', import.meta.url)), '--flows', at.flows, '--plan', at.plan, '--shots', at.shots, '--out', path.join(tmp, 'cli', 'short.html')], { encoding: 'utf8' });
+  assert.equal(short.status, 1, 'a state without its screen fails'); assert.match(short.stdout, /demo\.done: no screen of the proposal/);
   const bad = spawnSync(process.execPath, [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/mockup-atlas.mjs', import.meta.url)), '--flows', at.flows], { encoding: 'utf8' });
   assert.equal(bad.status, 2); assert.match(bad.stderr, /usage/);
 });

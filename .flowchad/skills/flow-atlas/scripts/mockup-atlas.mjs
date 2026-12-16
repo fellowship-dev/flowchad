@@ -11,7 +11,8 @@
 // builds and what they are, maps each option of an open decision to a screen, and
 // may say what a reader needs to catch up (plan.example.mjs).
 //
-// Exit: 0 written, 1 written with screens missing (listed at the end of the page),
+// Exit: 0 written, 1 written with a screen missed or a state of the flow files without a
+// screen of the proposal at both sizes (both listed at the end of the page),
 // 2 bad input. Node built-ins only.
 
 import fs from 'node:fs';
@@ -19,17 +20,18 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { END, START, proposal, readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
+import { slug } from '../../flow-mock/scripts/page.mjs';
+import { esc } from '../../flow-scan/scripts/page.mjs';
 
 export class AtlasError extends Error {}
 
 // The two phones of the atlas: a large one, and a small one with a short screen.
 export const SIZES = { '390x844': { width: 390, height: 844 }, '360x640': { width: 360, height: 640 } };
 export const KINDS = ['today', 'proposed', 'option'];
-export const slug = (id) => id.replace(/[^a-z0-9]+/gi, '-');
+export { slug };
 export const shotKey = (build, state) => `${build} ${state}`;
 export const answerOf = (id, key) => `${id}: ${key}`;
 
-const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const ticks = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
 
 // What the plan says of the builds: a label each, and whether it is today, the proposal or an option.
@@ -86,6 +88,8 @@ export function atlasData({ flows, plan, shots }) {
   if (catchup.length > 5 || catchup.some((t) => t.length > 220)) throw new AtlasError('catch up is short: five lines at most, of 220 characters each');
   const taken = (build, state) => shots.shots[shotKey(build, state)];
   const has = (build, state) => { const s = taken(build, state); return !!s && Object.keys(SIZES).every((size) => s[size]); };
+  // asked for and not taken is not the same as a state that build does not have
+  const asked = (build, state) => !!taken(build, state) || (shots.missed || []).some((m) => m.build === build && m.state === state);
   const order = (f) => (plan.order || []).indexOf(f.id) >>> 0;
   const shown = builds.filter((b) => b.kind !== 'option').sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
   const ids = new Set();
@@ -95,7 +99,7 @@ export function atlasData({ flows, plan, shots }) {
       if (ids.has(n.sid)) throw new AtlasError(`${n.sid} is drawn in two flows`); ids.add(n.sid);
       return {
         id: n.sid, anchor: `s-${slug(n.sid)}`, name: n.text, shows: (chart.states?.find((s) => s.id === n.sid)?.shows || '').trim(),
-        frames: shown.map((b) => ({ build: b.name, label: b.label, kind: b.kind, shot: has(b.name, n.sid) ? shotKey(b.name, n.sid) : null, nearest: !!taken(b.name, n.sid)?.nearest })),
+        frames: shown.map((b) => ({ build: b.name, label: b.label, kind: b.kind, shot: has(b.name, n.sid) ? shotKey(b.name, n.sid) : null, nearest: !!taken(b.name, n.sid)?.nearest, checked: taken(b.name, n.sid)?.checked !== false, asked: asked(b.name, n.sid) })),
         next: arrows.filter((a) => a.from === n.sid),
       };
     });
@@ -114,6 +118,7 @@ export function atlasData({ flows, plan, shots }) {
   return {
     title: plan.title, intro: plan.intro || '', source: plan.source || '', catchup, taken: shots.taken || '',
     builds, groups, cards, gaps,
+    complete: all.every((s) => has(proposed, s.id)),
     count: `${all.filter((s) => has(proposed, s.id)).length} of ${all.length} states of the flow files have a screen of the proposal at both sizes.`,
     used: [...used].sort(),
   };
@@ -121,10 +126,10 @@ export function atlasData({ flows, plan, shots }) {
 
 // ---------- the page ----------
 
-function frame(shot, label, kind, nearest) {
-  const tag = kind === 'proposed' ? 'Proposed' : kind === 'option' ? 'Option' : nearest ? 'Today, nearest screen' : 'Today';
+function frame({ shot, label, kind, nearest, checked, asked }) {
+  const tag = (kind === 'proposed' ? 'Proposed' : kind === 'option' ? 'Option' : nearest ? 'Today, nearest screen' : 'Today') + (shot && !nearest && !checked ? ', not checked' : '');
   return `<figure class="frame ${kind}"><figcaption><span class="tag ${kind}">${esc(tag)}</span> ${esc(label)}</figcaption>`
-    + (shot ? `<div class="phone"><img data-shot="${esc(shot)}" alt="${esc(`${label}: ${shot.split(' ')[1]}`)}"></div>` : `<div class="phone empty"><p>${kind === 'today' ? 'Not on today’s page.' : 'No screen was taken.'}</p></div>`)
+    + (shot ? `<div class="phone"><img data-shot="${esc(shot)}" alt="${esc(`${label}: ${shot.split(' ')[1]}`)}"></div>` : `<div class="phone empty"><p>${asked ? 'Not taken: see <a href="#gaps">what is not here</a>.' : kind === 'today' ? 'Not on today’s page.' : 'No screen was taken.'}</p></div>`)
     + '</figure>';
 }
 
@@ -156,7 +161,7 @@ ${g.entries.length ? `<p class="muted">Starts: ${g.entries.map((a) => `${esc(a.l
 ${g.states.map((s) => `<article class="screen" id="${s.anchor}">
 <h3><a class="self" href="#${s.anchor}">${esc(s.id)}</a> ${esc(s.name)}</h3>
 ${s.shows ? `<p>${ticks(s.shows)}</p>` : ''}
-<div class="frames">${s.frames.map((f) => frame(f.shot, f.label, f.kind, f.nearest)).join('')}</div>
+<div class="frames">${s.frames.map(frame).join('')}</div>
 ${s.next.length ? `<ul class="next">${s.next.map((a) => arrowLine(a, flowOf)).join('')}</ul>` : ''}
 </article>`).join('\n')}
 </section>`).join('\n');
@@ -201,7 +206,8 @@ async function main(argv) {
   fs.writeFileSync(out, renderAtlas(data, picturesIn(shotDir, shots)));
   process.stdout.write(`${out}: ${data.groups.length} flows, ${data.cards.length} decisions, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB. ${data.count}\n`);
   for (const g of data.gaps) process.stdout.write(`  not here: ${g}\n`);
-  if ((shots.missed || []).length) process.exitCode = 1;
+  // a state of the flow files without its screen fails, as a screen that was missed does
+  if ((shots.missed || []).length || !data.complete) process.exitCode = 1;
 }
 
 if (isCommand(import.meta.url)) {

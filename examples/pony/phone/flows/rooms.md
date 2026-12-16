@@ -57,9 +57,9 @@ of its own or a row under You.
 - A. Rooms, Agents and You.
 - B. Rooms and You, with Agents as a row under You.
 
-Recommend **A**. Basis: bring your own agent is the product's promise (D-26), and
-the phone chat app Max sent as a reference keeps agents in a section of the bar;
-test: in a first-time walk, taps from opening the app to the line for your agent
+Recommend **A**. Basis: our own decision that bringing your own agent is the
+product's promise (D-26), and a principle from a phone chat app for people and
+agents (Filament, on Android) that keeps agents in a section of its bar; test: in a first-time walk, taps from opening the app to the line for your agent
 (A: two, B: three).
 
 **FL-62. The bar inside a room.**
@@ -69,8 +69,9 @@ In a room the composer and the keyboard take the foot of the screen.
 - A. Hidden in a room: the back arrow returns to the list.
 - B. Shown on every screen, also in a room.
 
-Recommend **A**. Basis: the reference app hides its bar in a conversation, and on a
-360 × 640 phone the bar would take a row of the lines; test: lines in sight in
+Recommend **A**. Basis: a principle from the same phone chat app (Filament), which
+hides its bar in a conversation, and on a 360 × 640 phone the bar would take a row
+of the lines; test: lines in sight in
 `rooms.room` at 360 × 640, A against B.
 
 **FL-63. What the app opens on.**
@@ -90,7 +91,7 @@ A phone's browser asks once, and a refusal is hard to undo, so the page explains
 before it asks.
 
 - A. A card at the top of the room list until it is answered, and a row under You.
-- B. Only the row under You.
+- B. Only the row under You: the room list never shows the card.
 
 Recommend **A**. Basis: a named principle, to ask for a permission in context and
 with its reason before the system's own prompt (Apple's Human Interface Guidelines

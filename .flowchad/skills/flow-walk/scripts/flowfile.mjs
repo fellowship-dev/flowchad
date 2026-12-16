@@ -149,12 +149,13 @@ function decisions(text) {
     const decided = body.match(/^\*{0,2}Decided:\*{0,2}[ \t]*(\S.*)$/m);
     const plain = (t) => t.replace(/\s+/g, ' ').trim();
     const first = body.search(/^- [A-Z]\. /m);
+    // the words, for a page that shows the decision: what comes before the options, each option, and the basis
+    const choices = [...body.matchAll(/^- ([A-Z])\. (.*(?:\n {2,}\S.*)*)/gm)].map((m) => ({ key: m[1], text: plain(m[2]) }));
     out.push({
       id: h[1], title: h[2].replace(/\s+/g, ' ').replace(/\.$/, ''),
-      options: [...body.matchAll(/^- ([A-Z])\. /gm)].map((m) => m[1]),
-      // the words, for a page that shows the decision: what comes before the options, each option, and the basis
+      options: choices.map((c) => c.key),
       context: plain(first < 0 ? '' : body.slice(0, first)),
-      choices: [...body.matchAll(/^- ([A-Z])\. (.+(?:\n {2,}\S.*)*)/gm)].map((m) => ({ key: m[1], text: plain(m[2]) })),
+      choices,
       because: plain(body.match(/\bBasis:[ \t]*([\s\S]*?)(?:\n[ \t]*\n|$)/)?.[1] || ''),
       recommended: body.match(/Recommend(?:ed|s)?:?\s+\*\*([A-Z])\b/)?.[1] || null,
       basis: /\bBasis:/.test(body),
