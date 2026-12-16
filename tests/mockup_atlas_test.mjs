@@ -61,7 +61,9 @@ test('what was not taken is listed at the end, with why', () => {
   assert.ok(d.gaps.includes('Recording a voice note: no microphone in the build.')); assert.match(d.count, /^1 of 2/); assert.equal(d.complete, false);
   const missedToday = shotsFor([['proposed', 'demo.start'], ['proposed', 'demo.done'], ['option', 'demo.start']]); missedToday.missed = [{ build: 'today', state: 'demo.start', size: '390x844', why: 'a step went wrong' }];
   const html = renderAtlas(data({ shots: missedToday }), fake);
-  assert.match(html, /Not taken: see <a href="#gaps">/); assert.doesNotMatch(html, /Not on today’s page/, 'a screen that was asked for and missed is not one that today lacks');
+  const start = html.match(/id="s-demo-start"[\s\S]*?<\/article>/)[0]; const done = html.match(/id="s-demo-done"[\s\S]*?<\/article>/)[0];
+  assert.match(start, /Not taken: see <a href="#gaps">/); assert.doesNotMatch(start, /Not on today’s page/, 'a screen that was asked for and missed is not one that today lacks');
+  assert.match(done, /Not on today’s page/, 'today was never asked for this one');
   const unchecked = shotsFor([['proposed', 'demo.start'], ['proposed', 'demo.done'], ['option', 'demo.start']]); unchecked.shots['proposed demo.done'].checked = false;
   assert.equal((renderAtlas(data({ shots: unchecked }), fake).match(/Proposed, not checked/g) || []).length, 1);
 });
