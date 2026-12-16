@@ -1,0 +1,209 @@
+#!/usr/bin/env node
+// mockup-atlas.mjs — an atlas made of mockups instead of a deployment: the flows of
+// the flow files, each state as the screens that photograph-mockups.mjs took of
+// flow-mock builds (today, the proposal, and options of a decision), in phone frames,
+// in one HTML file that asks for nothing. Open decisions of the flow files become
+// cards: one decision each, every option a real screen, an answer to copy.
+//
+//   node mockup-atlas.mjs --flows <folder> --plan <atlas.mjs> --shots <folder> --out <file.html>
+//
+// <folder> of --shots holds shots.json and the pictures it names. The plan names the
+// builds and what they are, maps each option of an open decision to a screen, and
+// may say what a reader needs to catch up (plan.example.mjs).
+//
+// Exit: 0 written, 1 written with screens missing (listed at the end of the page),
+// 2 bad input. Node built-ins only.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { END, START, proposal, readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
+
+export class AtlasError extends Error {}
+
+// The two phones of the atlas: a large one, and a small one with a short screen.
+export const SIZES = { '390x844': { width: 390, height: 844 }, '360x640': { width: 360, height: 640 } };
+export const KINDS = ['today', 'proposed', 'option'];
+export const slug = (id) => id.replace(/[^a-z0-9]+/gi, '-');
+export const shotKey = (build, state) => `${build} ${state}`;
+export const answerOf = (id, key) => `${id}: ${key}`;
+
+const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const ticks = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
+
+// What the plan says of the builds: a label each, and whether it is today, the proposal or an option.
+export function checkBuilds(builds) {
+  const list = Object.entries(builds || {});
+  if (!list.some(([, b]) => b.kind === 'proposed')) throw new AtlasError('the plan needs `builds` with one of kind "proposed"');
+  for (const [name, b] of list) {
+    if (!KINDS.includes(b.kind)) throw new AtlasError(`build ${name}: kind is one of ${KINDS.join(', ')}`);
+    if (!b.label) throw new AtlasError(`build ${name} needs a label`);
+  }
+  if (list.filter(([, b]) => b.kind === 'today').length > 1) throw new AtlasError('one build at most is today');
+  return list.map(([name, b]) => ({ name, ...b }));
+}
+
+// Where an arrow goes: a state, another flow's state named after a comma, or the end.
+function arrow(chart, [from, to, label]) {
+  const sid = (id) => chart.nodes.get(id)?.sid || null;
+  const words = (label || '').trim();
+  if (to === END) {
+    const exit = words.match(/,\s*([a-z][a-z0-9]*\.[a-z][a-z0-9_]*)\s*$/);
+    return { from: from === START ? null : sid(from), to: exit ? exit[1] : null, label: exit ? words.slice(0, exit.index).trim() : words, ends: !exit };
+  }
+  return { from: from === START ? null : sid(from), to: sid(to), label: words, ends: false };
+}
+
+// Every open decision is a card, and each of its options shows a screen that was taken.
+export function cardsOf(flows, plan, has) {
+  const mapped = plan.cards || {}; const cards = [];
+  for (const f of flows) for (const d of f.decisions || []) {
+    if (d.decided) continue;
+    const screens = mapped[d.id];
+    if (!screens) throw new AtlasError(`${d.id} is open and has no screens: map each option to { build, state } in the plan's cards, or close it`);
+    if (d.choices.length < 2 || d.choices.length > 4) throw new AtlasError(`${d.id} has ${d.choices.length} options: a card shows two to four`);
+    if (new Set(d.choices.map((c) => c.key)).size !== d.choices.length) throw new AtlasError(`${d.id} names an option twice`);
+    for (const key of Object.keys(screens)) if (!d.choices.some((c) => c.key === key)) throw new AtlasError(`${d.id} has no option ${key}`);
+    const options = d.choices.map((c) => {
+      const at = screens[c.key];
+      if (!at?.build || !at?.state) throw new AtlasError(`${d.id} ${c.key} has no screen: give { build, state }`);
+      if (!has(at.build, at.state)) throw new AtlasError(`${d.id} ${c.key}: no screen of ${at.state} was taken in ${at.build}`);
+      return { key: c.key, text: c.text, shot: shotKey(at.build, at.state), state: at.state, build: at.build, recommended: d.recommended === c.key };
+    });
+    cards.push({ id: d.id, anchor: `card-${slug(d.id).toLowerCase()}`, title: d.title, context: d.context, because: d.because, recommended: d.recommended, flow: f.id, options });
+  }
+  const known = new Set(cards.map((c) => c.id));
+  for (const id of Object.keys(mapped)) if (!known.has(id)) throw new AtlasError(`the plan maps screens for ${id}, which is no open decision of these flow files`);
+  return cards;
+}
+
+export function atlasData({ flows, plan, shots }) {
+  if (!plan.title) throw new AtlasError('the plan needs a title');
+  const builds = checkBuilds(plan.builds);
+  for (const b of Object.keys(shots.builds || {})) if (!builds.some((x) => x.name === b)) throw new AtlasError(`the pictures are of build ${b}, which the plan does not name`);
+  const catchup = plan.catchup || [];
+  if (catchup.length > 5 || catchup.some((t) => t.length > 220)) throw new AtlasError('catch up is short: five lines at most, of 220 characters each');
+  const taken = (build, state) => shots.shots[shotKey(build, state)];
+  const has = (build, state) => { const s = taken(build, state); return !!s && Object.keys(SIZES).every((size) => s[size]); };
+  const order = (f) => (plan.order || []).indexOf(f.id) >>> 0;
+  const shown = builds.filter((b) => b.kind !== 'option').sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+  const ids = new Set();
+  const groups = [...flows].sort((a, b) => order(a) - order(b)).map((f) => {
+    const chart = proposal(f.charts); const arrows = chart.edges.map((e) => arrow(chart, e));
+    const states = [...chart.nodes.values()].filter((n) => n.sid).map((n) => {
+      if (ids.has(n.sid)) throw new AtlasError(`${n.sid} is drawn in two flows`); ids.add(n.sid);
+      return {
+        id: n.sid, anchor: `s-${slug(n.sid)}`, name: n.text, shows: (chart.states?.find((s) => s.id === n.sid)?.shows || '').trim(),
+        frames: shown.map((b) => ({ build: b.name, label: b.label, kind: b.kind, shot: has(b.name, n.sid) ? shotKey(b.name, n.sid) : null, nearest: !!taken(b.name, n.sid)?.nearest })),
+        next: arrows.filter((a) => a.from === n.sid),
+      };
+    });
+    return { id: f.id, anchor: `f-${slug(f.id)}`, name: f.name, value: (f.value_moment || '').replace(/^-?\s*\*\*Value moment:\*\*\s*/, ''), entries: arrows.filter((a) => a.from === null), states };
+  });
+  const all = groups.flatMap((g) => g.states);
+  for (const a of groups.flatMap((g) => g.states.flatMap((s) => s.next).concat(g.entries))) if (a.to && !ids.has(a.to)) a.to = null;
+  const cards = cardsOf(flows, plan, has);
+  const proposed = builds.find((b) => b.kind === 'proposed').name;
+  const gaps = [
+    ...all.filter((s) => !has(proposed, s.id)).map((s) => `${s.id}: no screen of the proposal${taken(proposed, s.id) ? ' at both sizes' : ''}.`),
+    ...(shots.missed || []).map((m) => `${m.state} in ${m.build} at ${m.size}: ${m.why}`),
+    ...(plan.gaps || []),
+  ];
+  const used = new Set([...all.flatMap((s) => s.frames.map((f) => f.shot)), ...cards.flatMap((c) => c.options.map((o) => o.shot))].filter(Boolean));
+  return {
+    title: plan.title, intro: plan.intro || '', source: plan.source || '', catchup, taken: shots.taken || '',
+    builds, groups, cards, gaps,
+    count: `${all.filter((s) => has(proposed, s.id)).length} of ${all.length} states of the flow files have a screen of the proposal at both sizes.`,
+    used: [...used].sort(),
+  };
+}
+
+// ---------- the page ----------
+
+function frame(shot, label, kind, nearest) {
+  const tag = kind === 'proposed' ? 'Proposed' : kind === 'option' ? 'Option' : nearest ? 'Today, nearest screen' : 'Today';
+  return `<figure class="frame ${kind}"><figcaption><span class="tag ${kind}">${esc(tag)}</span> ${esc(label)}</figcaption>`
+    + (shot ? `<div class="phone"><img data-shot="${esc(shot)}" alt="${esc(`${label}: ${shot.split(' ')[1]}`)}"></div>` : `<div class="phone empty"><p>${kind === 'today' ? 'Not on today’s page.' : 'No screen was taken.'}</p></div>`)
+    + '</figure>';
+}
+
+function arrowLine(a, flowOf) {
+  const where = a.to ? `<a href="#s-${slug(a.to)}">${esc(a.to)}</a>${flowOf(a.to) ? ` <span class="muted">(${esc(flowOf(a.to))})</span>` : ''}` : a.ends ? '<span class="muted">the flow ends</span>' : '<span class="muted">not drawn</span>';
+  return `<li>${a.label ? `${esc(a.label)} → ` : ''}${where}</li>`;
+}
+
+function cardHtml(c) {
+  return `<article class="card" id="${c.anchor}" data-card="${esc(c.id)}">
+<h3><span class="id">${esc(c.id)}</span> ${esc(c.title)}</h3>
+${c.context ? `<p>${ticks(c.context)}</p>` : ''}
+<div class="options">${c.options.map((o) => `<figure class="option"><div class="phone"><img data-shot="${esc(o.shot)}" alt="${esc(`Option ${o.key}: ${o.state}`)}"></div>
+<figcaption><b>${esc(o.key)}.</b> ${ticks(o.text)}${o.recommended ? ' <span class="tag rec">Recommended</span>' : ''}</figcaption>
+<button type="button" class="choose" data-answer="${esc(answerOf(c.id, o.key))}" aria-pressed="false">Choose ${esc(o.key)}</button></figure>`).join('')}</div>
+${c.recommended ? `<p class="basis">Recommend <b>${esc(c.recommended)}</b>.${c.because ? ` Basis: ${ticks(c.because)}` : ''}</p>` : ''}
+<p class="answer">Answer: <output>Choose an option</output> <button type="button" class="copy" disabled>Copy</button></p>
+</article>`;
+}
+
+export function renderAtlas(data, pictures) {
+  const flowOf = (id) => data.groups.find((g) => g.states.some((s) => s.id === id))?.name;
+  const index = data.groups.map((g) => `<li><a href="#${g.anchor}">${esc(g.name)}</a> <span class="muted">${g.states.length} screens</span>${g.value ? `<br><span class="muted">${ticks(g.value)}</span>` : ''}</li>`).join('');
+  const flows = data.groups.map((g) => `<section class="flow" id="${g.anchor}">
+<h2>${esc(g.name)}</h2>
+${g.value ? `<p class="goal">${ticks(g.value)}</p>` : ''}
+${g.entries.length ? `<p class="muted">Starts: ${g.entries.map((a) => `${esc(a.label || 'open')} → ${a.to ? `<a href="#s-${slug(a.to)}">${esc(a.to)}</a>` : ''}`).join('; ')}</p>` : ''}
+<nav class="strip" aria-label="Screens of ${esc(g.name)}">${g.states.map((s) => `<a href="#${s.anchor}">${esc(s.id)}</a>`).join('')}</nav>
+${g.states.map((s) => `<article class="screen" id="${s.anchor}">
+<h3><a class="self" href="#${s.anchor}">${esc(s.id)}</a> ${esc(s.name)}</h3>
+${s.shows ? `<p>${ticks(s.shows)}</p>` : ''}
+<div class="frames">${s.frames.map((f) => frame(f.shot, f.label, f.kind, f.nearest)).join('')}</div>
+${s.next.length ? `<ul class="next">${s.next.map((a) => arrowLine(a, flowOf)).join('')}</ul>` : ''}
+</article>`).join('\n')}
+</section>`).join('\n');
+  const body = `<header class="top">
+<h1>${esc(data.title)}</h1>
+${data.intro ? `<p>${ticks(data.intro)}</p>` : ''}
+<p class="muted">${data.builds.map((b) => `<span class="tag ${b.kind}">${esc(b.kind === 'proposed' ? 'Proposed' : b.kind === 'option' ? 'Option' : 'Today')}</span> ${esc(b.label)}`).join(' · ')}${data.taken ? ` · taken ${esc(data.taken)}` : ''}</p>
+<div class="sizes" role="group" aria-label="Phone">${Object.keys(SIZES).map((size, i) => `<button type="button" data-size="${size}" aria-pressed="${i === 0}">${size.replace('x', ' × ')}</button>`).join('')}</div>
+</header>
+${data.catchup.length ? `<section class="catchup" aria-label="Catch up"><h2>Catch up</h2><ul>${data.catchup.map((t) => `<li>${ticks(t)}</li>`).join('')}</ul></section>` : ''}
+<nav class="index" aria-label="Flows"><h2>Flows</h2><ol>${index}</ol>${data.cards.length ? `<p><a href="#decisions">${data.cards.length} decision${data.cards.length === 1 ? '' : 's'} waiting</a> · ` : '<p>'}<a href="#gaps">What is not here</a></p></nav>
+${data.cards.length ? `<section id="decisions" class="cards"><h2>Decisions</h2><p class="muted">One decision a card. Choose an option, then copy the answer and send it back where you were asked.</p>${data.cards.map(cardHtml).join('\n')}<p class="answer all">All answers: <output id="allAnswers"></output> <button type="button" class="copy" data-all>Copy all</button></p></section>` : ''}
+${flows}
+<section id="gaps" class="gaps"><h2>What is not here</h2><p class="muted">${esc(data.count)}</p>${data.gaps.length ? `<ul>${data.gaps.map((g) => `<li>${ticks(g)}</li>`).join('')}</ul>` : '<p>Nothing.</p>'}${data.source ? `<p class="muted">${ticks(data.source)}</p>` : ''}</section>`;
+  const shots = Object.fromEntries(data.used.map((key) => [key, pictures(key)]));
+  const template = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../templates/mockup-atlas.html'), 'utf8');
+  return template
+    .replace('<title></title>', () => `<title>${esc(data.title)}</title>`)
+    .replace('<!--ATLAS-->', () => body)
+    .replace('/*SHOTS*/null', () => JSON.stringify(shots).replace(/</g, '\\u003c'));
+}
+
+// The pictures of shots.json, as addresses that need nothing else.
+export function picturesIn(dir, shots) {
+  return (key) => {
+    const s = shots.shots[key];
+    return Object.fromEntries(Object.keys(SIZES).map((size) => {
+      const file = path.join(dir, s[size]);
+      return [size, `data:image/jpeg;base64,${fs.readFileSync(file).toString('base64')}`];
+    }));
+  };
+}
+
+async function main(argv) {
+  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
+  const [flowDir, planFile, shotDir, out] = ['flows', 'plan', 'shots', 'out'].map(given);
+  if (!flowDir || !planFile || !shotDir || !out) throw new AtlasError('usage: mockup-atlas.mjs --flows <folder> --plan <atlas.mjs> --shots <folder> --out <file.html>');
+  const plan = await import(pathToFileURL(path.resolve(planFile)).href);
+  const shots = JSON.parse(fs.readFileSync(path.join(shotDir, 'shots.json'), 'utf8'));
+  const data = atlasData({ flows: readFlowFiles([flowDir]), plan, shots });
+  fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+  fs.writeFileSync(out, renderAtlas(data, picturesIn(shotDir, shots)));
+  process.stdout.write(`${out}: ${data.groups.length} flows, ${data.cards.length} decisions, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB. ${data.count}\n`);
+  for (const g of data.gaps) process.stdout.write(`  not here: ${g}\n`);
+  if ((shots.missed || []).length) process.exitCode = 1;
+}
+
+if (isCommand(import.meta.url)) {
+  main(process.argv.slice(2)).catch((e) => { process.stderr.write(`mockup-atlas: ${e instanceof AtlasError || e?.name === 'MapError' ? e.message : e.stack}\n`); process.exitCode = 2; });
+}

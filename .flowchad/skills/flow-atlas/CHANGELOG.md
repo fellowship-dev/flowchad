@@ -1,5 +1,17 @@
 # Flow Atlas changes
 
+## 2026-12-16 — An atlas of mockups, with decision cards
+
+`--mockups` makes the atlas of `/flow-mock` builds: flow files for the flows, the
+app's own components for every screen, today beside the proposal on two phones
+(390 × 844 and 360 × 640) in one self-contained file. Proposed screens are allowed
+in an atlas when they are built from the product's components and labelled
+proposed; drawings stay out. Open decisions of the flow files become cards: two
+to four options, each a captured screen, and a one-line answer to copy back. New
+scripts `photograph-mockups.mjs` and `mockup-atlas.mjs`, tested in
+`tests/mockup_atlas_test.mjs` and `tests/mockup_atlas_page_test.mjs`. The flow file
+reader keeps the words of a decision (context, options, basis) for the cards.
+
 ## 2026-11-16 — Visual flows first
 
 The atlas's primary output is a visual map of an app or website organized by

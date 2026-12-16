@@ -3,7 +3,7 @@ description: Make a visual map of an app or website, organized by flows, screens
 disable-model-invocation: false
 ---
 
-Build an atlas with the flow-atlas skill for $ARGUMENTS (`--after <change>` optionally adds changed flows; `+` joins changes mapped as one build).
+Build an atlas with the flow-atlas skill for $ARGUMENTS (`--after <change>` optionally adds changed flows; `+` joins changes mapped as one build; `--mockups` maps flow-mock builds instead: today beside a proposal on two phones, with decision cards, see the skill's "From mockups").
 
 1. Discover the user flows in scope, their goals, entry points, roles, meaningful states, branches and outcomes
 2. Identify the build and environment; use local copies and stand-ins under the live-safety rules, naming every capture gap
