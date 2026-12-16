@@ -1,0 +1,75 @@
+name: pony
+
+# The Prancing Pony's chat page as it is today beside a proposed change, both built
+# from its own files around a made-up inn, and checked state by state. Half an hour or so:
+# its message box has the keyboard, so every button is pressed in every state.
+# Nothing is sent to the Pony: it is cloned and left as it is.
+on:
+  push:
+    paths:
+      - .flowchad/skills/flow-mock/**
+      - .flowchad/skills/flow-walk/scripts/flowfile.mjs
+      - .flowchad/skills/flow-diff/scripts/compare.mjs
+      - examples/pony/**
+      - .github/workflows/pony.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pony-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sides:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PONY: aa27332c59aa3736a425babae7aeb8b7abd988e8
+      MOCK: .flowchad/skills/flow-mock/scripts
+      PLAN: --flows examples/pony/flows --plan examples/pony/plan.mjs --report examples/pony/found.json
+      APP: ${{ github.workspace }}/../prancing-pony
+      ESBUILD_DIR: ${{ github.workspace }}/../tools
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../tools
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Get the Pony, the esbuild it names and a browser
+        run: |
+          git init -q "$APP"
+          git -C "$APP" fetch -q --depth 1 https://github.com/fellowship-dev/prancing-pony "$PONY" && git -C "$APP" checkout -q FETCH_HEAD
+          esbuild=$(node -p "require('$APP/package.json').devDependencies.esbuild")
+          mkdir -p "$ESBUILD_DIR" && cd "$ESBUILD_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund "esbuild@$esbuild" playwright@1
+          npx playwright install --with-deps --only-shell chromium
+      - name: Build it as it is, and with the proposal
+        run: |
+          node examples/pony/build.mjs --app "$APP" --out built/today
+          git -C "$APP" apply "$PWD/examples/pony/proposal.patch"
+          node examples/pony/build.mjs --app "$APP" --out built/proposed
+          npx --yes --package typescript@5.9.3 tsc -p "$APP/web" --pretty false
+      - name: Bring both to every state, and see what differs
+        run: node $MOCK/sides.mjs --before built/today --after built/proposed $PLAN --out out/found
+      - name: Write the page
+        if: always()
+        run: node $MOCK/page.mjs --before built/today --after built/proposed --sides out/found/sides.json $PLAN --out out/page
+      - name: Pick every state as a reader would
+        if: always()
+        run: node $MOCK/photograph-sides.mjs --page out/page --out out/pictures
+      - name: Pack it into one file without frames, and see that it shows the same
+        if: always()
+        run: |
+          node $MOCK/one-file.mjs --page out/page --out out/one-file/pony.html
+          node $MOCK/photograph-one-file.mjs --file out/one-file/pony.html --page out/page --out out/one-file/pictures
+      - name: The faults show today and are gone in the proposal, and the rest is the same
+        if: always()
+        run: node examples/pony/proposal.mjs --sides out/found/sides.json --page out/page
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pony
+          path: out

@@ -260,7 +260,7 @@ async function look(use, url, state) {
 // is over it. A press that comes to no more than that does nothing, and is lost when the
 // click never came to what was pressed. After both the mouse is taken off everything that
 // can be pressed: what it happened to lie over is no part of what the press came to.
-export const MOST_PRESSES = 200;
+export const MOST_PRESSES = 250;
 export const firstOf = (controls, most = MOST_PRESSES) => ({ keys: controls.slice(0, most), gaps: controls.length > most ? [`a press on any but the first ${most} of ${controls.length} things`] : [] });
 const hashOf = (what) => createHash('sha1').update(JSON.stringify(what)).digest('hex').slice(0, 12);
 async function press(pages, url, state, size, key, { lit, gaps }) {
@@ -356,7 +356,8 @@ function setAside(pair) {
 
 export async function lookAtBoth({ browser, before, after, states, workers = 6, out, tell = () => {} }) {
   const urls = { before, after }; for (const side of Object.keys(urls)) { fs.mkdirSync(path.join(out, side), { recursive: true }); urls[side] = pathToFileURL(path.resolve(urls[side], 'app.html')).href; }
-  const at = Date.now(); const pages = pagesOf(browser, workers, at); // one time of day for every visit
+  const at = Date.now(); let visits = 0; const opened = pagesOf(browser, workers, at); // one time of day for every visit
+  const pages = (...of) => opened(...of).finally(() => visits++);
   const looks = new Map(); const open = new Set(); let next = 0; const each = Object.entries(urls);
   const lookAt = async (s) => {
     const sizes = Object.fromEntries(await Promise.all(Object.entries(SIZES).map(async ([size, viewport]) => {
@@ -385,12 +386,14 @@ export async function lookAtBoth({ browser, before, after, states, workers = 6, 
     for (const l of all) for (const key of ['page', 'shots', 'lit', 'drawn', 'unsure', 'moves', 'varies']) delete l[key];
     looks.set(s.id, { ...verdict, path: s.path, looks: sizes }); return presses;
   };
+  // a state with many things to press takes minutes: that the count goes up tells slow from stuck
+  const alive = setInterval(() => tell(`${Math.round((Date.now() - at) / 1000)} s: ${visits} visits so far`), 60_000); alive.unref();
   await Promise.all(Array.from({ length: workers }, async () => {
     while (next < states.length) {
       const s = states[next++]; open.add(s.id); const from = Date.now(); const presses = await lookAt(s); open.delete(s.id);
       tell(`${Math.round((Date.now() - at) / 1000)} s: ${looks.size} of ${states.length} states done, the last ${s.id} in ${Math.round((Date.now() - from) / 1000)} s with ${presses} presses${open.size ? `; still at ${[...open].join(', ')}` : ''}`);
     }
-  }));
+  })).finally(() => clearInterval(alive));
   return Object.fromEntries(states.map((s) => [s.id, looks.get(s.id)]));
 }
 

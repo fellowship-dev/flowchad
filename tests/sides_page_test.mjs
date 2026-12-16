@@ -182,6 +182,14 @@ const CASES = {
   asking: ["form('<button id=\"x\">Load</button>'); $('i').focus(); $('x').onclick = () => { fetch('/more').catch(() => {}); };", 'unknown', /Not compared: a press on “Load”, after which the mockup has a gap: The page asked for \/more/],
   chance: ["form('<button id=\"x\">Roll</button>'); $('i').focus(); $('x').onclick = () => root.append(String(performance.timeOrigin));", 'unknown', /Not compared: a press on “Roll”, which does not come to the same twice \(on both sides\)/],
   opens: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) open('/site'); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
+  reloads: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) location.reload(); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
+  goes: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { if (!AFTER) location.href = '/site'; };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
+  reloads_both: ["form('<button id=\"x\">Site</button>'); $('i').focus(); $('x').onclick = () => { location.hash = ''; location.reload(); };", 'same', /./],
+  // the same address in two folders is the same, and another one is not
+  goes_both: ["form('<button id=\"x\">Next</button>'); $('i').focus(); $('x').onclick = () => { location.href = 'next.html'; };", 'same', /the same comes of a press on each of the 3 things/],
+  goes_elsewhere: ["form('<button id=\"x\">Next</button>'); $('i').focus(); $('x').onclick = () => { location.search = AFTER ? '?tab=2' : '?tab=1'; };", 'differs', /^Press “Next” with [^:]+: in the proposal something else comes of it/],
+  submits: ["root.innerHTML = m() + '<form><input id=\"i\" name=\"n\" aria-label=\"Name\"><button>Find</button></form>'; $('i').focus();", 'same', /the same comes of a press on/],
+  downloads: ["form('<button id=\"x\">Save</button>'); $('i').focus(); $('x').onclick = () => { if (AFTER) return done(); const a = document.createElement('a'); a.href = 'data:text/plain,x'; a.download = 'x.txt'; a.click(); };", 'differs', /^Press “Save” with [^:]+: today it does nothing, in the proposal it works/],
   follows: ["form('<a href=\"/site\" id=\"x\">Site</a>'); $('i').focus(); $('x').onclick = (e) => { if (AFTER) e.preventDefault(); };", 'differs', /^Press “Site” with [^:]+: today it leaves the page, in the proposal it does nothing/],
   other_state: ["const l = innerHeight < 700; form(); if (l) $('m').textContent = 'done.'; $('i').focus();", 'unknown', /Not compared: .*before which the page was not in this state again/],
 
@@ -277,6 +285,26 @@ await test('from 360 to 600 pixels one side is in sight at a time, at its full s
     for (const key of ['before', 'after']) { await host.locator(`[data-show=${key}]`).tap(); assert.equal(await host.locator(`[data-side=${key === 'before' ? 'after' : 'before'}]`).evaluate((x) => x.inert), true); assert.equal(Math.round((await side(host, key).locator('iframe').boundingBox()).width), width); }
     await app(host, 'after').getByRole('button', { name: 'Try again' }).tap(); await host.waitForFunction(() => document.querySelector('[data-side=after]').dataset.states === 'f.shown'); await page.context().close();
   }
+});
+await test('on a phone a long explanation leaves the app the screen, and all of it is one tap away', async () => {
+  const { page, host } = await openClosed(browser, url, { width: 390, height: 844 });
+  const long = 'Only the proposal shows “Try again”. '.repeat(12).trim(); await host.evaluate((text) => { states.get('f.failed').says = text; }, long);
+  const high = async () => (await side(host, 'after').locator('iframe').boundingBox()).height; const more = host.locator('#more');
+  const cut = () => host.evaluate(() => { const p = document.querySelector('#why'); return p.scrollHeight > p.clientHeight + 1; });
+  await pick(host, 'f.failed'); assert.ok(await high() >= 844 * 0.6, `the app has ${await high()} of 844 pixels`); assert.equal(await cut(), true); assert.equal(await more.innerText(), 'More');
+  assert.ok((await more.boundingBox()).height >= 44); await more.tap(); assert.equal(await cut(), false); assert.equal(await host.locator('#why').innerText(), long); assert.equal(await more.innerText(), 'Less'); assert.equal(await lit(host, 'after'), 'f.failed', 'reading it lost the state');
+  await more.tap(); assert.equal(await cut(), true);
+  for (const [text, open] of [['Only the proposal shows “quarterly_report_final_version_for_the_board_2026_and_one_more.pdf”.', false], [long.repeat(6), true]]) {
+    await host.evaluate((x) => { states.get('f.failed').says = x; }, text); await pick(host, 'f.failed'); if (open) await more.tap();
+    assert.equal(await host.evaluate(() => { const p = document.querySelector('#why'); return p.scrollWidth > p.clientWidth; }), false, 'a long word is cut at the side');
+    const foot = await host.locator('#switch').boundingBox(); assert.ok(foot.y + foot.height <= 845, 'Today and Proposed were pushed off the screen');
+  }
+  const end = () => host.evaluate(() => { const p = document.querySelector('#why'); p.scrollTop = 9999; return p.scrollTop; }); const top = () => host.evaluate(() => document.querySelector('#why').scrollTop);
+  assert.ok(await end() > 0); await more.tap(); assert.equal(await top(), 0, 'Less shows the middle of the text');
+  await more.tap(); assert.ok(await end() > 0); await pick(host, 'f.failed'); assert.equal(await top(), 0, 'the next text opens in its middle');
+  await pick(host, 'f.loading'); assert.equal(await more.isVisible(), false, 'nothing is cut there'); await page.context().close();
+  const wide = await openClosed(browser, url, { width: 1200, height: 800 }); await wide.host.evaluate((text) => { states.get('f.failed').says = text; }, long); await pick(wide.host, 'f.failed');
+  assert.equal(await wide.host.locator('#more').isVisible(), false); assert.equal(await wide.host.evaluate(() => { const p = document.querySelector('#why'); return p.scrollHeight <= p.clientHeight + 1; }), true); await wide.page.context().close();
 });
 await test('it opens from disk on the state its address names', async () => {
   const page = await browser.newPage(); await page.goto(`file://${tmp}/out/index.html#f-form`); await page.waitForFunction(() => document.body.dataset.busy === 'no');
