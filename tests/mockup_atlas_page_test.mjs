@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { WIDTHS, checkAtlas } from '../.flowchad/skills/flow-atlas/scripts/check-atlas.mjs';
 import { writeBuild, writeFixture } from './mockup_atlas_fixture.mjs';
 
 const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
@@ -49,24 +50,20 @@ await test('the atlas is one file from those pictures', () => {
 });
 
 const browser = await chromium.launch();
-for (const viewport of [{ width: 375, height: 800 }, { width: 1440, height: 900 }]) {
+await test('the check of a page finds what is wrong with one', async () => {
+  const broken = path.join(tmp, 'broken.html');
+  fs.writeFileSync(broken, '<!doctype html><meta name="viewport" content="width=device-width"><div style="width:2000px">wide</div><a href="#nowhere">x</a><img alt="lost" src="missing.png"><img alt="far" src="https://example.com/x.png">');
+  const { wrong } = await checkAtlas(browser, broken, WIDTHS[0]);
+  for (const words of [/pixels wider than the window/, /#nowhere goes nowhere/, /picture of lost does not show/, /asked for https:\/\/example\.com\/x\.png/]) assert.ok(wrong.some((w) => words.test(w)), `${words} in ${wrong.join('; ')}`);
+});
+for (const viewport of WIDTHS) {
+  await test(`${viewport.width}: it fits, asks for nothing, every picture shows and every link lands`, async () => {
+    const { wrong, links } = await checkAtlas(browser, file, viewport);
+    assert.deepEqual(wrong, []); assert.ok(links > 6, `${links} links`);
+  });
   const context = await browser.newContext({ viewport }); await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const page = await context.newPage(); const asked = []; page.on('request', (r) => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:')) asked.push(r.url()); });
-  await page.goto(pathToFileURL(file).href);
-  await test(`${viewport.width}: it fits, asks for nothing, and every picture shows`, async () => {
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the window');
-    const pictures = await page.locator('img[data-shot]').evaluateAll((all) => all.map((i) => [i.dataset.shot, i.complete && i.naturalWidth > 0]));
-    assert.equal(pictures.length, 5); for (const [shot, shown] of pictures) assert.ok(shown, `${shot} does not show`);
-    assert.deepEqual(asked, []);
-  });
-  await test(`${viewport.width}: every link to a place on the page lands on it`, async () => {
-    for (const href of await page.locator('a[href^="#"]').evaluateAll((all) => [...new Set(all.map((a) => a.getAttribute('href')))])) {
-      await page.locator(`a[href="${href}"]`).first().click();
-      assert.equal(await page.evaluate(() => location.hash), href);
-      const top = await page.evaluate((id) => document.getElementById(id).getBoundingClientRect().top, href.slice(1));
-      assert.ok(top >= -1 && top < viewport.height, `${href} is not in sight (${top})`);
-    }
-  });
+  const page = await context.newPage(); await page.goto(pathToFileURL(file).href);
+  assert.equal(await page.locator('img[data-shot]').count(), 5);
   await test(`${viewport.width}: the smaller phone shows the other pictures`, async () => {
     const src = () => page.locator('img[data-shot="proposed demo.done"]').getAttribute('src');
     const big = await src(); await page.getByRole('button', { name: '360 × 640' }).click(); assert.notEqual(await src(), big);

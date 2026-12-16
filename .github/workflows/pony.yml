@@ -3,13 +3,15 @@ name: pony
 # The Prancing Pony's chat page as it is today beside a proposed change, both built
 # from its own files around a made-up inn, and checked state by state. Half an hour or so:
 # its message box has the keyboard, so every button is pressed in every state.
-# Nothing is sent to the Pony: it is cloned and left as it is.
+# Nothing is sent to the Pony: it is cloned and left as it is. The atlas job makes the
+# Pony's first phone version (examples/pony/phone) into one page of today beside it.
 on:
   push:
     paths:
       - .flowchad/skills/flow-mock/**
       - .flowchad/skills/flow-walk/scripts/flowfile.mjs
       - .flowchad/skills/flow-diff/scripts/compare.mjs
+      - .flowchad/skills/flow-atlas/**
       - examples/pony/**
       - .github/workflows/pony.yml
 
@@ -73,3 +75,66 @@ jobs:
         with:
           name: pony
           path: out
+
+  atlas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PONY: aa27332c59aa3736a425babae7aeb8b7abd988e8
+      ATLAS: .flowchad/skills/flow-atlas/scripts
+      PHONE: examples/pony/phone
+      APP: ${{ github.workspace }}/../prancing-pony
+      ESBUILD_DIR: ${{ github.workspace }}/../tools
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../tools
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The flow files of the phone version agree with themselves
+        run: node .flowchad/skills/flow-walk/scripts/flowfile.mjs "$PHONE/flows" --check
+      - name: Get the Pony, the esbuild it names and a browser
+        run: |
+          git init -q "$APP"
+          git -C "$APP" fetch -q --depth 1 https://github.com/fellowship-dev/prancing-pony "$PONY" && git -C "$APP" checkout -q FETCH_HEAD
+          esbuild=$(node -p "require('$APP/package.json').devDependencies.esbuild")
+          mkdir -p "$ESBUILD_DIR" && cd "$ESBUILD_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund "esbuild@$esbuild" playwright@1
+          npx playwright install --with-deps --only-shell chromium
+      - name: Build it as it is, as a phone app, and with each option of a decision
+        run: |
+          node examples/pony/build.mjs --app "$APP" --out built/today
+          git -C "$APP" apply "$PWD/$PHONE/phone.patch"
+          npx --yes --package typescript@5.9.3 tsc -p "$APP/web" --pretty false
+          node examples/pony/build.mjs --app "$APP" --out built/proposed
+          for option in two-sections bar-in-room; do
+            git -C "$APP" apply "$PWD/$PHONE/$option.patch"
+            npx --yes --package typescript@5.9.3 tsc -p "$APP/web" --pretty false
+            node examples/pony/build.mjs --app "$APP" --out "built/$option"
+            git -C "$APP" apply -R "$PWD/$PHONE/$option.patch"
+          done
+      - name: Take every screen on two phones
+        run: |
+          node $ATLAS/photograph-mockups.mjs --build today=built/today --build proposed=built/proposed \
+            --build two-sections=built/two-sections --build bar-in-room=built/bar-in-room \
+            --screens "$PHONE/screens.json" --out out/shots
+      - name: Write the atlas
+        if: always()
+        run: node $ATLAS/mockup-atlas.mjs --flows "$PHONE/flows" --plan "$PHONE/plan.mjs" --shots out/shots --out out/atlas/pony-phone.html
+      - name: Read it at 375 and 1440 pixels
+        if: always()
+        run: node $ATLAS/check-atlas.mjs --file out/atlas/pony-phone.html --out out/check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pony-phone-atlas
+          path: out/atlas/pony-phone.html
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pony-phone-shots
+          path: |
+            out/shots
+            out/check

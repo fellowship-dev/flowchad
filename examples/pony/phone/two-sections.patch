@@ -1,0 +1,12 @@
+diff --git a/web/src/phone/phone.tsx b/web/src/phone/phone.tsx
+index 4f66b27..3fb3006 100644
+--- a/web/src/phone/phone.tsx
++++ b/web/src/phone/phone.tsx
+@@ -20,7 +20,6 @@ interface Tab {
+ 
+ export const TABS: Tab[] = [
+   { view: "rooms", label: "Rooms", shape: "hash" },
+-  { view: "agents", label: "Agents", shape: "agent" },
+   { view: "you", label: "You", shape: "person" },
+ ];
+ 

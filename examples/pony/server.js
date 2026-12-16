@@ -42,6 +42,10 @@ const ROOMS = [
   { name: 'releases', topic: 'What goes out next, and when' },
 ].map((room) => ({ ...room, visibility: 'public', archived: null, dm: null }));
 const TAGS = { maya: ['moderator'] };
+// The phone version (phone/) tells people from agents as the real inn does: a person's key
+// carries the `human` tag, an agent's does not.
+const HUMAN = { maya: ['moderator', 'human'], tomas: ['human'], ines: ['human'], sam: ['human'] };
+const tagsNow = () => (store.phone ? HUMAN : TAGS);
 const STATUS = { tomas: 'packing 4.2', 'tomas-codex': 'watching the test inn' };
 
 export const store = {};
@@ -100,6 +104,14 @@ export const server = {
     'moderator-hasty': begin('maya', 'releases', { menu: true, hasty: true }),
     // `up`: scrolled up to the first line that is shown
     'long-room': begin('sam', 'orders', { up: true }),
+    // The phone version (phone/). maya holds the inn's master token here, so she may make
+    // invitations, as the innkeeper may in the real inn.
+    phone: begin('maya', 'releases', { phone: true, owner: true }),
+    'phone-menu': begin('maya', 'releases', { phone: true, owner: true, menu: true }),
+    // `door`: this browser keeps no key, so the page opens on its door
+    'phone-door': begin('maya', 'releases', { phone: true, door: true }),
+    // `replying`: once the room is on screen, maya replies to the line about twenty bookings
+    'phone-replying': begin('maya', 'releases', { phone: true, owner: true, replying: 8 }),
   },
   reads: {
     getNote,
@@ -111,7 +123,7 @@ export const server = {
     info: () => ({ manifest: JSON.stringify({ inn: 'inn_mockup', name: 'Brightwater' }), signature: '', main_room: 'releases', tint: 'hall', logo: null }),
     hello: ({ name }) => ({ nick: name || store.who, as: `${name || store.who}.mockup` }),
     names: () => ({ names: [store.who] }),
-    rooms: ({ archived }) => ({ owner: false, guest: false, rooms: archived ? [] : [...ROOMS, ...store.direct], sockets: true, files: true, speech: false, accept_by: 'human', reactions: ['👍', '❤️', '😂', '🎉', '👀', '🍺'] }),
+    rooms: ({ archived }) => ({ owner: !!store.owner, guest: false, rooms: archived ? [] : [...ROOMS, ...store.direct], sockets: true, files: true, speech: false, accept_by: 'human', reactions: ['👍', '❤️', '😂', '🎉', '👀', '🍺'] }),
     friends: () => ({ friends: [{ name: store.who === 'maya' ? 'ines' : 'tomas' }], asked_you: [], you_asked: [] }),
     dms: () => ({ name: store.who, dms: 'open' }),
     openDm: ({ to }) => {
@@ -119,7 +131,7 @@ export const server = {
       if (!store.lines[name]) { store.lines[name] = []; store.direct.push({ name, topic: '', visibility: 'private', archived: null, dm: { names, speaks: names } }); }
       return { room: name };
     },
-    who: ({ room }) => ({ here: here(room).map((nick) => ({ nick, live: nick !== 'tomas', tags: TAGS[nick] || [], ...(STATUS[nick] ? { status: STATUS[nick] } : {}) })) }),
+    who: ({ room }) => ({ here: here(room).map((nick) => ({ nick, live: nick !== 'tomas', tags: tagsNow()[nick] || [], ...(STATUS[nick] ? { status: STATUS[nick] } : {}) })) }),
     messages: ({ room, after, limit }) => {
       const lines = after === null ? store.lines[room].slice(-limit) : store.lines[room].filter((l) => l.seq > after).slice(0, limit);
       return { messages: lines, last: store.lines[room].at(-1)?.seq ?? 0, events: [] };
@@ -132,7 +144,9 @@ export const server = {
     search: ({ room, q }) => ({ messages: store.lines[room].filter((l) => q.toLowerCase().split(/\s+/).every((w) => l.body.toLowerCase().includes(w))).reverse().slice(0, 50) }),
     contracts: () => ({ contracts: [] }),
     taking: ({ room }) => ({ room, one_taker: false, claim_minutes: 0, may_change: store.moderator }),
-    tags: () => ({ tags: TAGS }),
+    tags: () => ({ tags: tagsNow() }),
+    // One code a time, as the real inn makes them; the link is the inn's own.
+    invite: ({ label }) => ({ link: `https://brightwater.example/join/${label || 'guest'}-7k2p9qxm`, code: `${label || 'guest'}-7k2p9qxm` }),
     leave: () => ({ left: true }),
   },
 };

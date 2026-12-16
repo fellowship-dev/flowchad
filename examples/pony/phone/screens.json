@@ -1,0 +1,54 @@
+{
+ "from": "written by hand for the phone version (flows/), and taken in each build by photograph-mockups.mjs. A today's screen marked nearest is the page as it is where the proposal has that state.",
+ "screens": {
+  "door.invitation": {
+   "today": {"scenario": "phone-door", "steps": []},
+   "proposed": {"scenario": "phone-door", "steps": []}
+  },
+  "door.key": {
+   "today": {"scenario": "phone-door", "steps": [{"do": "click", "control": "button:Use a key instead"}]},
+   "proposed": {"scenario": "phone-door", "steps": [{"do": "click", "control": "button:Use a key instead"}]}
+  },
+  "rooms.list": {
+   "today": {"scenario": "phone-menu", "steps": [], "nearest": true},
+   "proposed": {"scenario": "phone", "steps": []},
+   "two-sections": {"scenario": "phone", "steps": []}
+  },
+  "rooms.list_quiet": {
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:Not now"}]}
+  },
+  "rooms.room": {
+   "today": {"scenario": "phone", "steps": [], "nearest": true},
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:releases"}]},
+   "bar-in-room": {"scenario": "phone", "steps": [{"do": "click", "control": "button:releases"}]}
+  },
+  "rooms.replying": {
+   "today": {"scenario": "phone-replying", "steps": [], "nearest": true},
+   "proposed": {"scenario": "phone-replying", "steps": [{"do": "click", "control": "button:releases"}]}
+  },
+  "agents.offer": {
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:Agents"}]}
+  },
+  "agents.terminal": {
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:Agents"}, {"do": "click", "control": "button:In a terminal"}]}
+  },
+  "agents.app": {
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:Agents"}, {"do": "click", "control": "button:In the Claude or ChatGPT app"}]}
+  },
+  "you.page": {
+   "today": {"scenario": "phone-menu", "steps": [], "nearest": true},
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:You"}]}
+  },
+  "you.transcribe_on": {
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "switch:Write out voice notes"}]}
+  },
+  "you.key": {
+   "today": {"scenario": "phone-menu", "steps": [{"do": "click", "control": "button:Save your key"}], "nearest": true},
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "button:Save your key"}]}
+  },
+  "you.logout": {
+   "today": {"scenario": "phone-menu", "steps": [{"do": "click", "control": "button:Log out on this device all inns"}], "nearest": true},
+   "proposed": {"scenario": "phone", "steps": [{"do": "click", "control": "button:You"}, {"do": "click", "control": "button:Log out on this device"}]}
+  }
+ }
+}
