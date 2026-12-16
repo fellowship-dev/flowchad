@@ -56,10 +56,10 @@ index 2c89940..0958b8f 100644
 +@import "phone.css";
 diff --git a/web/css/phone.css b/web/css/phone.css
 new file mode 100644
-index 0000000..b6791c9
+index 0000000..e4571b6
 --- /dev/null
 +++ b/web/css/phone.css
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,44 @@
 +/* The page as a phone app (web/src/phone/phone.tsx): one screen at a time and a bar of sections at the foot. */
 +#tabs, .phonePage, #pushAsk, #roomsBtn .back { display: none; }
 +@media (max-width: 760px) {
@@ -72,6 +72,7 @@ index 0000000..b6791c9
 +  #app[data-view="room"] main { display: flex; flex: 1; min-height: 0; }
 +  #app[data-view="agents"] #agentsPage, #app[data-view="you"] #youPage { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--surface-sidebar); }
 +  #app[data-view="rooms"] #pushAsk { display: block; }
++  #app[data-view] #inns { order: -1; }
 +  #app[data-view] #roomsBtn .back { display: block; }
 +  #app[data-view] #roomsBtn .menu { display: none; }
 +
@@ -94,7 +95,7 @@ index 0000000..b6791c9
 +.offer p strong { color: var(--text); }
 +.offer .primary + .primary { margin-top: var(--space-2); }
 +.offer .acts { display: flex; gap: var(--space-2); }
-+.offer .acts button { flex: 1; height: var(--row-h); border-radius: var(--radius-md); border: var(--line-hair) solid var(--border); font-weight: var(--weight-semibold); }
++.offer .acts button { flex: 1; text-align: center; height: var(--row-h); border-radius: var(--radius-md); border: var(--line-hair) solid var(--border); font-weight: var(--weight-semibold); }
 +.offer .acts .go { background: var(--accent); color: var(--text-on-accent); border-color: var(--accent); }
 +.offer .copy { height: auto; padding: var(--space-2) var(--space-3); font-family: var(--font-mono); font-size: var(--text-sm); resize: none; }
 +.offer .quiet { display: block; }
@@ -149,7 +150,7 @@ index b57af2d..3f85fc1 100644
  
 diff --git a/web/src/phone/phone.tsx b/web/src/phone/phone.tsx
 new file mode 100644
-index 0000000..4f66b27
+index 0000000..6d2b624
 --- /dev/null
 +++ b/web/src/phone/phone.tsx
 @@ -0,0 +1,216 @@
@@ -252,7 +253,7 @@ index 0000000..4f66b27
 +function Copyable({ label, text }: { label: string; text: string }) {
 +  return (
 +    <>
-+      <textarea class="field copy" readOnly rows={3} aria-label={label} value={text} />
++      <textarea class="field copy" readOnly rows={5} aria-label={label} value={text} />
 +      <button type="button" class="primary" onClick={async () => { if (await copyOut(text)) copied.value = text; }}>{copied.value === text ? "Copied" : "Copy"}</button>
 +    </>
 +  );

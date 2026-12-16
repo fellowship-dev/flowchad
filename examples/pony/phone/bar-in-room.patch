@@ -1,8 +1,8 @@
 diff --git a/web/css/phone.css b/web/css/phone.css
-index b6791c9..111000f 100644
+index e4571b6..ce701ec 100644
 --- a/web/css/phone.css
 +++ b/web/css/phone.css
-@@ -15,7 +15,6 @@
+@@ -16,7 +16,6 @@
  
    #tabs { gap: var(--space-1); padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom)); border-top: var(--line-hair) solid var(--border); background: var(--surface-sidebar); }
    #app[data-view] #tabs { display: flex; }

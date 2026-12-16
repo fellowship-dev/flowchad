@@ -59,7 +59,7 @@ await test('the check of a page finds what is wrong with one', async () => {
 for (const viewport of WIDTHS) {
   await test(`${viewport.width}: it fits, asks for nothing, every picture shows and every link lands`, async () => {
     const { wrong, links } = await checkAtlas(browser, file, viewport);
-    assert.deepEqual(wrong, []); assert.ok(links > 6, `${links} links`);
+    assert.deepEqual(wrong, []); assert.equal(links, 5, 'the flow, its two screens, the decisions and what is not here');
   });
   const context = await browser.newContext({ viewport }); await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await context.newPage(); await page.goto(pathToFileURL(file).href);
