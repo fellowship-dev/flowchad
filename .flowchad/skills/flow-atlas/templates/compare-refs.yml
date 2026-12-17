@@ -17,7 +17,6 @@ on:
       refs:
         description: Branches, tags or commits, by spaces; the flow files are held to the last
         required: true
-        default: main
 
 permissions:
   contents: read
@@ -63,7 +62,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            echo "REFS=$BASE $(printf %s "$HEAD_REF" | tr -c 'A-Za-z0-9._-' '-')=$HEAD_SHA" >> "$GITHUB_ENV"
+            echo "REFS=$BASE head-$(printf %s "$HEAD_REF" | tr -c 'A-Za-z0-9._-' '-')=$HEAD_SHA" >> "$GITHUB_ENV"
           else
             echo "REFS=$(printf %s "$GIVEN" | tr -s ' \n' '  ')" >> "$GITHUB_ENV"
           fi

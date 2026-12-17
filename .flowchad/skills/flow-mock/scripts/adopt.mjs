@@ -33,12 +33,13 @@ export function repoint(text, depth = 0) {
 
 const TEXT = /\.(m?js|json|md|txt|patch)$/;
 
-// What goes where: every file of the example, flows and licences with it; patches, outputs and folders of builds stay out.
+// What goes where: every file of the example, flows and licences with it; its own proposal
+// (proposal.mjs and its patches), outputs and folders of builds stay out.
 export function plan(from) {
   const files = [];
   for (const rel of fs.readdirSync(from, { recursive: true }).map(String).sort()) {
     const file = path.join(from, rel);
-    if (!fs.statSync(file).isFile() || /(^|\/)(node_modules|built|out)\//.test(rel) || rel.endsWith('.patch')) continue;
+    if (!fs.statSync(file).isFile() || /(^|\/)(node_modules|built|out)\//.test(rel) || rel.endsWith('.patch') || /(^|\/)proposal\.mjs$/.test(rel)) continue;
     files.push(rel.split(path.sep).join('/'));
   }
   if (!files.includes('build.mjs')) throw new AdoptError(`${from} has no build.mjs: copy from a mockup (examples/* in flowchad, or an app's .flowchad/mock)`);
@@ -48,6 +49,24 @@ export function plan(from) {
 export function workflow(sha) {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new AdoptError(`${sha} is not a whole commit id of flowchad`);
   return fs.readFileSync(path.join(skills, 'flow-atlas/templates/compare-refs.yml'), 'utf8').replace('__FLOWCHAD_SHA__', sha);
+}
+
+// The atlas's plan for refs: every ref is a build by its name, so it names none.
+export function atlasPlan() {
+  return `// The words of the atlas of this app's mockup (flowchad's flow-atlas, --mockups). The
+// builds are the git refs compare-refs.sh is given, each by its name; the plan names none.
+export const title = 'ADAPT: the app, on a phone';
+export const intro = 'Each screen is the app’s own components at the ref named above it, around made-up data.';
+export const source = 'ADAPT: whose parts these are, under which licence, and where the source is.';
+// Flows by the names of their files in ../flows, without .md; any not named come last.
+export const order = [];
+// Up to five lines a reader needs to catch up: where it stands, what was decided, what is asked.
+export const catchup = [];
+// The screen of each option of each open decision: { 'D-1': { A: { build: '<ref name>', state: '<id>' }, B: { … } } }.
+export const cards = {};
+// What the page does not show, and why.
+export const gaps = [];
+`;
 }
 
 export function screens() {
@@ -64,7 +83,7 @@ export function adopt({ from, app, sha, log = () => {} }) {
     const source = path.join(from, rel); const raw = fs.readFileSync(source);
     put(path.join(mock, rel), TEXT.test(rel) ? repoint(raw.toString('utf8'), rel.split('/').length - 1) : raw);
   }
-  put(path.join(mock, 'atlas/plan.mjs'), fs.readFileSync(path.join(skills, 'flow-atlas/templates/mockup-plan.example.mjs'), 'utf8'));
+  put(path.join(mock, 'atlas/plan.mjs'), atlasPlan());
   put(path.join(mock, 'atlas/screens.json'), screens());
   put(path.join(app, '.github/workflows/flowchad.yml'), workflow(sha));
   const ignore = path.join(app, '.gitignore'); const has = fs.existsSync(ignore) ? fs.readFileSync(ignore, 'utf8') : '';

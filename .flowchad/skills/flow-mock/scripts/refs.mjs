@@ -60,6 +60,7 @@ export function buildRefs({ app, build, out, refs, log = () => {} }) {
     let tree = null;
     try {
       one.sha = resolve(app, ref);
+      fs.rmSync(dir, { recursive: true, force: true });
       tree = fs.mkdtempSync(path.join(os.tmpdir(), `flowchad-ref-${name}-`));
       git(app, ['worktree', 'add', '--detach', '--quiet', tree, one.sha]);
       const run = spawnSync(process.execPath, [build, '--app', tree, '--out', dir], { encoding: 'utf8', env: process.env });

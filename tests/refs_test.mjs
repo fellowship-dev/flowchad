@@ -7,15 +7,16 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RefError, buildRefs, parseRef, parseRefs } from '../.flowchad/skills/flow-mock/scripts/refs.mjs';
-import { adopt, repoint, workflow } from '../.flowchad/skills/flow-mock/scripts/adopt.mjs';
+import { adopt, atlasPlan, repoint, workflow } from '../.flowchad/skills/flow-mock/scripts/adopt.mjs';
 import { wanted } from '../.flowchad/skills/flow-atlas/scripts/photograph-mockups.mjs';
 import { atlasData, renderAtlas } from '../.flowchad/skills/flow-atlas/scripts/mockup-atlas.mjs';
 import { readFlowFiles } from '../.flowchad/skills/flow-walk/scripts/flowfile.mjs';
 import { FLOWS, shotsFor } from './mockup_atlas_fixture.mjs';
 
-let failures = 0; const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
+let failures = 0; let pending = Promise.resolve();
+const test = (name, fn) => { const run = async () => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } }; pending = pending.then(run); };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'refs-'));
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { encoding: 'utf8' }).trim();
 
@@ -105,13 +106,23 @@ test('adopt: the example copied in, its imports of flowchad pointed at the pinne
   const { wrote, kept } = adopt({ from, app: target, sha: mainSha.padEnd(40, '0').slice(0, 40), log: (t) => { said += t; } });
   assert.deepEqual(kept, ['.flowchad/mock/server.js']); assert.equal(fs.readFileSync(path.join(target, '.flowchad/mock/server.js'), 'utf8'), 'mine\n');
   for (const f of ['.flowchad/mock/build.mjs', '.flowchad/mock/flows/delete-account.md', '.flowchad/mock/atlas/plan.mjs', '.flowchad/mock/atlas/screens.json', '.github/workflows/flowchad.yml', '.gitignore']) assert.ok(wrote.includes(f), f);
-  assert.ok(!wrote.some((f) => f.endsWith('.patch')), 'a proposal patch is the example\'s, not the app\'s');
+  assert.ok(!wrote.some((f) => f.endsWith('.patch') || f.endsWith('proposal.mjs')), 'the example\'s proposal is its own, not the app\'s');
+  assert.equal(fs.readFileSync(path.join(target, '.flowchad/mock/atlas/plan.mjs'), 'utf8'), atlasPlan());
+  assert.doesNotMatch(fs.readFileSync(path.join(target, '.github/workflows/flowchad.yml'), 'utf8'), /default: main/, 'one ref is no comparison');
   const mock = fs.readFileSync(path.join(target, '.flowchad/mock/mock.js'), 'utf8');
   assert.match(mock, /from '\.\.\/flowchad\/\.flowchad\/skills\/flow-mock\/runtime\/mock\.js'/); assert.doesNotMatch(mock, /\.\.\/\.\.\/\.flowchad/);
   assert.match(fs.readFileSync(path.join(target, '.github/workflows/flowchad.yml'), 'utf8'), new RegExp(`FLOWCHAD: ${mainSha.slice(0, 7)}`));
   assert.equal(fs.readFileSync(path.join(target, '.gitignore'), 'utf8'), 'node_modules/\n.flowchad/flowchad/\n');
   assert.match(said, /ADAPT|adapt/); assert.match(said, /compare-refs\.sh --app \. --mock \.flowchad\/mock --out out main HEAD/);
 });
+
+test('the plan adopt writes takes pictures of refs as they come, held to the last ref', async () => {
+  const file = path.join(tmp, 'adopted-plan.mjs'); fs.writeFileSync(file, atlasPlan());
+  const plan = await import(pathToFileURL(file).href);
+  const d = atlasData({ flows: flows().map((f) => ({ ...f, decisions: [] })), plan, shots: refShots() });
+  assert.equal(d.proposed, 'head'); assert.equal(d.complete, true); assert.deepEqual(d.gaps, ['v1: not built: v1 is not in app']);
+});
+await pending;
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures) { console.log(`${failures} failed`); process.exit(1); }

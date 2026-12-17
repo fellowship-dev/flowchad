@@ -100,6 +100,7 @@ export function atlasData({ flows, plan, shots }) {
   // asked for and not taken is not the same as a state that build does not have
   const asked = (build, state) => !!taken(build, state) || (shots.missed || []).some((m) => m.build === build && m.state === state);
   const order = (f) => (plan.order || []).indexOf(f.id) >>> 0;
+  const proposed = (builds.find((b) => b.kind === 'proposed') || builds.filter((b) => b.kind === 'ref').pop()).name;
   const shown = builds.filter((b) => b.kind !== 'option').sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
   const ids = new Set();
   const groups = [...flows].sort((a, b) => order(a) - order(b)).map((f) => {
@@ -108,7 +109,7 @@ export function atlasData({ flows, plan, shots }) {
       if (ids.has(n.sid)) throw new AtlasError(`${n.sid} is drawn in two flows`); ids.add(n.sid);
       return {
         id: n.sid, anchor: `s-${slug(n.sid)}`, name: n.text, shows: (chart.states?.find((s) => s.id === n.sid)?.shows || '').trim(),
-        frames: shown.map((b) => ({ build: b.name, label: b.label, sha: b.sha || '', kind: b.kind, absent: !!(shots.absent || []).some((a) => a.build === b.name && a.state === n.sid), shot: has(b.name, n.sid) ? shotKey(b.name, n.sid) : null, nearest: !!taken(b.name, n.sid)?.nearest, checked: taken(b.name, n.sid)?.checked !== false, asked: asked(b.name, n.sid) })),
+        frames: shown.map((b) => ({ build: b.name, label: b.label, sha: b.sha || '', kind: b.kind, absent: b.name !== proposed && !!(shots.absent || []).some((a) => a.build === b.name && a.state === n.sid), shot: has(b.name, n.sid) ? shotKey(b.name, n.sid) : null, nearest: !!taken(b.name, n.sid)?.nearest, checked: taken(b.name, n.sid)?.checked !== false, asked: asked(b.name, n.sid) })),
         next: arrows.filter((a) => a.from === n.sid),
       };
     });
@@ -117,7 +118,6 @@ export function atlasData({ flows, plan, shots }) {
   const all = groups.flatMap((g) => g.states);
   for (const a of groups.flatMap((g) => g.states.flatMap((s) => s.next).concat(g.entries))) if (a.to && !ids.has(a.to)) a.to = null;
   const cards = cardsOf(flows, plan, has);
-  const proposed = (builds.find((b) => b.kind === 'proposed') || builds.filter((b) => b.kind === 'ref').pop()).name;
   const of = builds.find((b) => b.name === proposed).kind === 'ref' ? `of ${builds.find((b) => b.name === proposed).label}` : 'of the proposal';
   const gaps = [
     ...(shots.refs || []).filter((r) => !r.built).map((r) => `${r.ref}: not built: ${r.why}`),
