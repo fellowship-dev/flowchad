@@ -15,14 +15,14 @@ on:
   workflow_dispatch:
     inputs:
       refs:
-        description: Branches, tags or commits, by spaces; the flow files are held to the last
+        description: Two or more branches, tags or commits, by spaces (main HEAD); the flow files are held to the last
         required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: flowchad-${{ github.ref }}
+  group: flowchad-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
