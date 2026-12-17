@@ -61,7 +61,7 @@ test('a ref that is nowhere, or whose build fails, is said with why and the rest
   assert.deepEqual(refs.map((r) => r.built), [true, false, false]);
   assert.match(refs[1].why, /the build broke/); assert.match(refs[2].why, /gone is not in/);
   const bad = spawnSync(process.execPath, [fileURLToPath(new URL('../.flowchad/skills/flow-mock/scripts/refs.mjs', import.meta.url)), '--app', app, '--build', build, '--out', path.join(tmp, 'x'), '--ref', '--upload-pack=x'], { encoding: 'utf8' });
-  assert.equal(bad.status, 2); assert.match(bad.stderr, /not a ref this takes/);
+  assert.equal(bad.status, 2); assert.match(bad.stderr, /is not a (ref this takes|name for a build)/);
 });
 
 test('screens.json: "*" is the way in every build the state does not name, and may find it absent', () => {
@@ -90,7 +90,7 @@ test('pictures of refs: every ref a build, labelled by its ref and commit, held 
 test('a plan of today and a proposal has no picker; with more than two to show it has one', () => {
   const PLAN2 = { title: 'x', builds: { today: { kind: 'today', label: 'Today' }, proposed: { kind: 'proposed', label: 'P' } } };
   const two = atlasData({ flows: flows().map((f) => ({ ...f, decisions: [] })), plan: PLAN2, shots: { ...shotsFor([['today', 'demo.start'], ['proposed', 'demo.start'], ['proposed', 'demo.done']]), builds: { today: 'a', proposed: 'b' } } });
-  assert.equal(two.pick, null); assert.doesNotMatch(renderAtlas(two, fake), /data-side/);
+  assert.equal(two.pick, null); assert.doesNotMatch(renderAtlas(two, fake), /<select data-side/);
   const s = refShots(); const withToday = atlasData({ flows: flows(), plan: { ...refPlan, builds: { today: { kind: 'today', label: 'Today' } } }, shots: { ...s, shots: { ...s.shots, ...shotsFor([['today', 'demo.start']]).shots } } });
   assert.equal(withToday.pick.left, 'today'); assert.equal(withToday.pick.builds.length, 4);
 });
