@@ -10,7 +10,7 @@ const ROOM = '/api/rooms/([^/]+)';
 const DOORS = [
   ['GET', '/api/info', 'info'], ['POST', '/api/hello', 'hello'], ['GET', '/api/names', 'names'],
   ['GET', '/api/rooms', 'rooms', (m, q) => ({ archived: q.get('archived') === '1' })],
-  ['GET', '/api/friends', 'friends'], ['GET', '/api/dm/setting', 'dms'], ['POST', '/api/dm', 'openDm'], ['GET', '/api/tags', 'tags'],
+  ['GET', '/api/friends', 'friends'], ['POST', '/api/invites', 'invite'], ['GET', '/api/dm/setting', 'dms'], ['POST', '/api/dm', 'openDm'], ['GET', '/api/tags', 'tags'],
   ['GET', `${ROOM}/note`, 'getNote'], ['POST', `${ROOM}/note`, 'saveNote'],
   ['GET', `${ROOM}/who`, 'who'], ['GET', `${ROOM}/contracts`, 'contracts'], ['GET', `${ROOM}/taking`, 'taking'],
   ['GET', `${ROOM}/search`, 'search', (m, q) => ({ q: q.get('q') || '' })],
@@ -52,5 +52,5 @@ export function openInn(mock) {
     [`name.${ID}`]: store.who, [`room.${ID}`]: store.room,
     [`seen.${ID}`]: JSON.stringify(Object.fromEntries(Object.entries(store.lines).map(([room, lines]) => [room, lines.at(-1).seq - (room === 'ops' ? 1 : 0)]))),
   };
-  for (const [name, value] of Object.entries(kept)) localStorage.setItem(`pony.${name}`, value);
+  if (!store.door) for (const [name, value] of Object.entries(kept)) localStorage.setItem(`pony.${name}`, value);
 }

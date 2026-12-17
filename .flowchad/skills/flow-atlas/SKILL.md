@@ -1,6 +1,6 @@
 ---
 name: flow-atlas
-description: Make a visual map of an app or website, organized by user flows, with screenshots, entry points, transitions, branches and outcomes. Usage /flow-atlas [--after <ref>...]
+description: Make a visual map of an app or website, organized by user flows, with screenshots, entry points, transitions, branches and outcomes; or of flow-mock builds, today beside a proposal on two phones, with decision cards. Usage /flow-atlas [--after <ref>...] [--mockups]
 user_invocable: true
 ---
 
@@ -11,7 +11,10 @@ answers: where can someone start, which screens and states do they encounter,
 what choices lead elsewhere, and where does each path end? It is useful for
 understanding, discussing and reviewing a product even when everything works.
 
-Map what exists on a named build. Keep proposed designs separate. Bugs and
+Map what exists on a named build. A proposed design belongs in an atlas only
+when it is built from the product's own components and every screen of it is
+labelled proposed: that is the mockup mode below. A drawing or a picture made
+by hand is not a screen of the product and stays out. Bugs and
 confusing behavior may surface while mapping; they are optional annotations,
 not the atlas's purpose or its organizing structure. `/flow-walk` and
 `/flow-gate` own systematic UX checks and acceptance. An atlas is not a pass
@@ -23,6 +26,7 @@ for either, and it does not require a code-health audit.
 /flow-atlas                                   # map the deployed build
 /flow-atlas --after 412                       # also map the changed flows
 /flow-atlas --after 412+415 --after 418       # one integrated build, one separate build
+/flow-atlas --mockups                         # flow-mock builds: today, a proposal, options
 ```
 
 A `--after` value is a pull request number, branch or `+`-joined set mapped as
@@ -154,6 +158,69 @@ belong to their selected review/workflow and may be linked when requested.
 When a previous atlas exists, show changed flows/screens/branches and relevant
 capture gaps. Compare like builds, roles and scope. Label-count changes alone
 do not establish an improvement or a regression.
+
+## From mockups (`--mockups`)
+
+Before a change is built, the atlas can be made of `/flow-mock` builds instead of
+a deployment: the app's own components around a made-up server, as it is today,
+with a proposal applied, and with the options of a decision applied. Every screen
+is a real rendering of those components; none is drawn by hand.
+
+1. **Flow files** ([flow-files.md](../flow-walk/references/flow-files.md)) for the
+   proposal: one per flow, the chart of how it is meant to work, each state's id
+   first in its label. Their open decisions become the cards.
+2. **Builds:** today's and the proposal's at least, built as `/flow-mock` builds
+   them (`app.html` that reads `{ scenario, steps }` after the "?"). An option of a
+   decision is one more build: the proposal plus a small patch.
+3. **`screens.json`:** for each state, the way to it in each build, as flow-mock's
+   `found.json` writes one: a scenario and steps. A today's screen that is only the
+   nearest to a proposed state says `"nearest": true`; it is labelled so.
+4. **The plan** (`templates/mockup-plan.example.mjs`): title, the builds with a label
+   and a kind (`today`, `proposed`, `option`), the flows' order, up to five lines to
+   catch up, the screen of each option of each open decision, and known gaps.
+5. Take the screens, then write the page:
+
+```bash
+PLAYWRIGHT_DIR=<dir> node scripts/photograph-mockups.mjs --build today=<dir> --build proposed=<dir> \
+    [--build <option>=<dir>]... --screens screens.json --out shots
+node scripts/mockup-atlas.mjs --flows <folder> --plan plan.mjs --shots shots --out atlas.html
+PLAYWRIGHT_DIR=<dir> node scripts/check-atlas.mjs --file atlas.html --out check
+```
+
+Each state is taken on two phones, 390 × 844 and 360 × 640, with touch, the page's
+time standing still. A build must land in the state it was sent to wherever its
+`states.js` can tell, or the screen is not taken and the command fails; a screen no
+rule can tell is said to be unchecked. The page is one file with every picture in
+it: a flow index, a section per flow with its value moment, one anchor per screen,
+today and the proposal side by side and labelled, each arrow of the chart a link to
+the screen it leads to, a switch between the two phones, and at the end what is not
+there and why. Proposed screens are framed and tagged **Proposed** (", not checked"
+when no rule could tell the state); a state today's page does not have says so, and
+one that was asked for and not taken points to the list at the end. `mockup-atlas.mjs`
+fails when a screen was missed or a state of the flow files has no screen of the
+proposal. `check-atlas.mjs` reads the page at 375 and 1440 pixels: no horizontal
+overflow, every picture shows, every link to a place on the page lands there, nothing
+is asked of the network; it fails otherwise and keeps a picture of the top.
+
+### Decision cards
+
+Three habits of a design loop: one decision a card, the answer goes back to the
+agent who asked, and a reader can catch up without the history.
+
+- Every open decision of the flow files is a card, with two to four options. Each
+  option shows a real screen: a state of the proposal or of an option build. A
+  decision with no screen for an option stops the page; map it or close it
+  (`Decided:`).
+- The card shows the words of the flow file: what is at stake, each option, the
+  recommendation and its basis. Choosing an option gives one line to copy, such as
+  `FL-61: B`, and the page collects all of them in one more line. The page keeps
+  and sends nothing: the reader pastes the line where they were asked, and the agent
+  who asked records it in the flow file.
+- **Catch up** is a few lines at the top: where the work stands, what was decided
+  since the reader last looked, what is asked now.
+
+The page is a proposal, never acceptance: what the cards and screens show is only
+what the builds render, and the made-up server's answers are the example's own.
 
 ## Output
 

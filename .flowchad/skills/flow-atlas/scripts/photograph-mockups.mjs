@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+// photograph-mockups.mjs — take the screens of an atlas from flow-mock builds: each
+// state of screens.json in each build it names, on two phones, by the way written
+// there (a scenario and steps, as flow-mock's found.json has them). A build must land
+// in the state it was sent to wherever its states.js can tell; a screen that only
+// stands nearest to a state (today's page has no such state) says so, and is not checked.
+//
+//   PLAYWRIGHT_DIR=<folder with playwright> node photograph-mockups.mjs \
+//       --build <name>=<built folder>... --screens <screens.json> --out <folder>
+//
+// screens.json: { "screens": { "<state id>": { "<build>": { "scenario": "...",
+//   "steps": [...], "nearest": true? } } } }. A build that is not given is skipped.
+// Writes <out>/shots.json and one JPEG per screen and phone.
+// Exit: 0 every screen taken, 1 some missed (listed in shots.json), 2 bad input.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { buildId } from '../../flow-mock/scripts/page.mjs';
+import { serve } from '../../flow-mock/scripts/photograph.mjs';
+import { SIZES, shotKey, slug } from './mockup-atlas.mjs';
+
+export class ShotError extends Error {}
+
+// What screens.json asks for, of the builds that were given.
+export function wanted(screens, builds) {
+  if (!screens || typeof screens.screens !== 'object') throw new ShotError('screens.json needs "screens": { "<state id>": { "<build>": { scenario, steps } } }');
+  const list = [];
+  for (const [state, by] of Object.entries(screens.screens)) for (const [build, way] of Object.entries(by)) {
+    if (!/^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$/.test(state)) throw new ShotError(`"${state}" is not a state id`);
+    if (typeof way?.scenario !== 'string' || !Array.isArray(way.steps)) throw new ShotError(`${state} in ${build} needs a scenario and steps`);
+    if (builds[build]) list.push({ state, build, scenario: way.scenario, steps: way.steps, nearest: !!way.nearest });
+  }
+  return list;
+}
+
+// One visit, still, at one size: where it landed, and the picture.
+async function visit(browser, url, one, size, file) {
+  const context = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: 2, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage(); const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message.split('\n')[0]));
+  try {
+    await page.goto(`${url}app.html?${encodeURIComponent(JSON.stringify({ scenario: one.scenario, steps: one.steps, still: true }))}`);
+    const ready = await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 20000 }).then(() => true, () => false);
+    if (!ready) return { why: 'the page never came to rest' };
+    await page.evaluate(() => globalThis.flowMock.settled());
+    await page.waitForTimeout(250);
+    const at = await page.evaluate((id) => {
+      const m = globalThis.flowMock; const lit = Object.values(m.states()).flat();
+      return { trouble: m.trouble, lit, known: Object.values(m.config.regions || {}).some((r) => id in r), loud: [...(m.loud || [])] };
+    }, one.state);
+    if (at.trouble) return { why: `a step went wrong: ${at.trouble}` };
+    if (!one.nearest && at.known && !at.lit.includes(one.state)) return { why: `landed in ${at.lit.join(', ') || 'no known state'}` };
+    await page.screenshot({ path: file, type: 'jpeg', quality: 70 });
+    return { checked: !one.nearest && at.known, notes: [...new Set([...at.loud, ...errors])] };
+  } finally { await context.close(); }
+}
+
+async function main(argv) {
+  const builds = {}; let screensFile = null; let out = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--build') { const [name, dir] = (argv[++i] || '').split(/=(.*)/s); if (!name || !dir) throw new ShotError('--build <name>=<folder>'); builds[name] = path.resolve(dir); }
+    else if (argv[i] === '--screens') screensFile = argv[++i];
+    else if (argv[i] === '--out') out = argv[++i];
+    else throw new ShotError(`unknown option ${argv[i]}`);
+  }
+  if (!Object.keys(builds).length || !screensFile || !out) throw new ShotError('usage: photograph-mockups.mjs --build <name>=<folder>... --screens <screens.json> --out <folder>');
+  for (const [name, dir] of Object.entries(builds)) if (!fs.existsSync(path.join(dir, 'app.html'))) throw new ShotError(`build ${name}: ${dir} has no app.html`);
+  const list = wanted(JSON.parse(fs.readFileSync(screensFile, 'utf8')), builds);
+  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
+  fs.mkdirSync(out, { recursive: true });
+  const browser = await chromium.launch(); const shots = {}; const missed = [];
+  const served = Object.fromEntries(await Promise.all(Object.entries(builds).map(async ([name, dir]) => [name, await serve(dir)])));
+  for (const one of list) {
+    const entry = { nearest: one.nearest, checked: true, notes: [] };
+    for (const size of Object.keys(SIZES)) {
+      const file = `${one.build}-${slug(one.state)}-${size}.jpg`;
+      const got = await visit(browser, served[one.build].url, one, size, path.join(out, file)).catch((e) => ({ why: e.message.split('\n')[0] }));
+      if (got.why) { missed.push({ build: one.build, state: one.state, size, why: got.why }); process.stdout.write(`  ! ${one.build}, ${size}: ${one.state}: ${got.why}\n`); continue; }
+      entry[size] = file; entry.checked &&= got.checked; entry.notes.push(...got.notes.filter((n) => !entry.notes.includes(n)));
+    }
+    shots[shotKey(one.build, one.state)] = entry;
+    process.stdout.write(`${one.build}: ${one.state}${one.nearest ? ' (nearest)' : entry.checked ? '' : ' (not checked: no rule tells it)'}${entry.notes.length ? `; ${entry.notes.join('; ')}` : ''}\n`);
+  }
+  for (const s of Object.values(served)) s.close();
+  await browser.close();
+  fs.writeFileSync(path.join(out, 'shots.json'), `${JSON.stringify({ taken: new Date().toISOString().slice(0, 10), builds: Object.fromEntries(Object.entries(builds).map(([n, d]) => [n, buildId(d)])), shots, missed }, null, 1)}\n`);
+  process.stdout.write(`${Object.keys(shots).length} screens in ${Object.keys(builds).length} builds at ${Object.keys(SIZES).length} sizes, ${missed.length} missed\n`);
+  if (missed.length) process.exitCode = 1;
+}
+
+if (isCommand(import.meta.url)) {
+  main(process.argv.slice(2)).catch((e) => { process.stderr.write(`photograph-mockups: ${e instanceof ShotError ? e.message : e.stack}\n`); process.exitCode = 2; });
+}

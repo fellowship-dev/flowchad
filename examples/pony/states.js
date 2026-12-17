@@ -26,7 +26,30 @@ const changing = (is) => (see) => store.moderator && change(see) === is;
 const earlier = (see) => (store.room !== 'orders' ? null : see.waiting('getEarlier') ? 'asking' : { failed: 'failed', answered: 'shown' }[see.outcome('getEarlier')] || (see.all('#earlier').length ? 'offered' : null));
 const looking = (is) => (see) => earlier(see) === is;
 
+// The phone version (phone/flows): which section is on screen, and what is open in it.
+const on = (is) => (see) => see.sees(`#app[data-view="${is}"]`);
+const phone = (rules) => Object.fromEntries(Object.entries(rules).map(([id, rule]) => [id, (see) => !!store.phone && rule(see)]));
+const titled = (see, words) => see.sees('#sheet h3', words);
+const asked = (see) => see.sees('#pushAsk .offer'); const replying = (see) => see.sees('#replying');
+const transcribing = (see) => see.sees('#youPage [aria-checked="true"]');
+
 export const regions = {
+  door: phone({ 'door.invitation': (see) => see.sees('#invite'), 'door.key': (see) => see.sees('#keyFields') }),
+  rooms: phone({
+    'rooms.list': (see) => on('rooms')(see) && asked(see), 'rooms.list_quiet': (see) => on('rooms')(see) && !asked(see),
+    'rooms.room': (see) => on('room')(see) && !replying(see), 'rooms.replying': (see) => on('room')(see) && replying(see),
+  }),
+  agents: phone({
+    'agents.offer': (see) => on('agents')(see) && see.sees('#agentsPage .choices'),
+    'agents.terminal': (see) => on('agents')(see) && see.sees('#agentsPage .line'),
+    'agents.app': (see) => on('agents')(see) && see.sees('#agentsPage .address'),
+  }),
+  you: phone({
+    'you.page': (see) => on('you')(see) && !see.sees('#sheet') && !transcribing(see),
+    'you.transcribe_on': (see) => on('you')(see) && !see.sees('#sheet') && transcribing(see),
+    'you.key': (see) => on('you')(see) && titled(see, 'Save your key'),
+    'you.logout': (see) => on('you')(see) && titled(see, 'Log out'),
+  }),
   note: {
     ...Object.fromEntries(['loading', 'shown', 'none', 'failed'].map((is) => [`note.${is}`, (see) => reading(see, is)])),
     'note.reading': (see) => !store.moderator && sheet(see) && !see.sees(FIELD),
