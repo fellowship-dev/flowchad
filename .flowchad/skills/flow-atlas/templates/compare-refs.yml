@@ -37,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -57,12 +58,15 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           GIVEN: ${{ inputs.refs }}
-          BASE: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_REF: ${{ github.head_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            echo "REFS=$BASE head-$(printf %s "$HEAD_REF" | tr -c 'A-Za-z0-9._-' '-')=$HEAD_SHA" >> "$GITHUB_ENV"
+            base_label=$(printf %s "$BASE_REF" | tr -c 'A-Za-z0-9._-' '-')
+            head_label=$(printf %s "$HEAD_REF" | tr -c 'A-Za-z0-9._-' '-')
+            echo "REFS=base-$base_label=$BASE_SHA head-$head_label=$HEAD_SHA" >> "$GITHUB_ENV"
           else
             echo "REFS=$(printf %s "$GIVEN" | tr -s ' \n' '  ')" >> "$GITHUB_ENV"
           fi
