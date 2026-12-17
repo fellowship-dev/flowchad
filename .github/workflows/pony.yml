@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      PONY: aa27332c59aa3736a425babae7aeb8b7abd988e8
+      PONY: 013ab15f3eef5b8afc173148a67f4e9d512268cc
       MOCK: .flowchad/skills/flow-mock/scripts
       PLAN: --flows examples/pony/flows --plan examples/pony/plan.mjs --report examples/pony/found.json
       APP: ${{ github.workspace }}/../prancing-pony
@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      PONY: aa27332c59aa3736a425babae7aeb8b7abd988e8
+      PONY: 013ab15f3eef5b8afc173148a67f4e9d512268cc
       ATLAS: .flowchad/skills/flow-atlas/scripts
       PHONE: examples/pony/phone
       APP: ${{ github.workspace }}/../prancing-pony
