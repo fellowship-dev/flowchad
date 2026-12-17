@@ -31,6 +31,10 @@ button { font: inherit; color: inherit; background: var(--panel); border: 1px so
 button[aria-pressed="true"] { border-color: var(--proposed); box-shadow: inset 0 0 0 1px var(--proposed); font-weight: 600; }
 button:disabled { opacity: .5; cursor: default; }
 .sizes { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.pick { display: flex; gap: 8px 16px; flex-wrap: wrap; margin: 8px 0; }
+.pick label { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.pick select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-height: 40px; min-width: 0; max-width: 100%; }
+.frame[hidden] { display: none; }
 .catchup, .index, .card, .screen, .gaps { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
 .catchup h2, .index h2, .gaps h2 { margin-top: 0; font-size: 17px; }
 .catchup ul, .gaps ul { margin: 0; padding-left: 20px; }
@@ -73,6 +77,19 @@ function wear(size) {
 }
 for (const b of document.querySelectorAll('button[data-size]')) b.addEventListener('click', () => wear(b.dataset.size));
 wear('390x844');
+
+// Two builds side by side, the reader's pick: every build's pictures are in the file.
+const sides = { left: document.querySelector('select[data-side="left"]'), right: document.querySelector('select[data-side="right"]') };
+function pickSides() {
+  if (!sides.left || !sides.right) return;
+  const left = sides.left.value; const right = sides.right.value;
+  for (const f of document.querySelectorAll('.frames > .frame[data-build]')) {
+    f.hidden = f.dataset.build !== left && f.dataset.build !== right;
+    f.style.order = f.dataset.build === left ? '0' : '1';
+  }
+}
+for (const s of Object.values(sides)) if (s) s.addEventListener('change', pickSides);
+pickSides();
 
 // An answer is one line to copy and send back: the page keeps nothing and sends nothing.
 async function copy(text, button) {

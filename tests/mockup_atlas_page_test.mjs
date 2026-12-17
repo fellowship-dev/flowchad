@@ -3,14 +3,14 @@
 // picture shows, and a card gives its one-line answer. Needs Playwright:
 //   PLAYWRIGHT_DIR=<dir with playwright> node tests/mockup_atlas_page_test.mjs
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WIDTHS, checkAtlas } from '../.flowchad/skills/flow-atlas/scripts/check-atlas.mjs';
-import { writeBuild, writeFixture } from './mockup_atlas_fixture.mjs';
+import { FLOWS, writeBuild, writeFixture } from './mockup_atlas_fixture.mjs';
 
 const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
 let failures = 0; const test = async (name, fn) => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
@@ -81,6 +81,40 @@ for (const viewport of WIDTHS) {
   });
   await context.close();
 }
+// Any refs side by side with the one command a workflow or a hook runs: main, whose page
+// never gets to Done, beside a branch that does.
+const app = path.join(tmp, 'app'); fs.mkdirSync(app);
+const git = (...args) => execFileSync('git', ['-C', app, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { encoding: 'utf8' });
+git('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(app, 'words.txt'), 'wrong'); git('add', '.'); git('commit', '-q', '-m', 'today');
+git('checkout', '-q', '-b', 'nob/phone'); fs.writeFileSync(path.join(app, 'words.txt'), 'right'); git('commit', '-q', '-am', 'proposed'); git('checkout', '-q', 'main');
+const mock = path.join(tmp, 'mock');
+for (const [name, text] of Object.entries({
+  'build.mjs': `import fs from 'node:fs'; import path from 'node:path'; import { writeBuild } from ${JSON.stringify(new URL('./mockup_atlas_fixture.mjs', import.meta.url).href)};
+const at = (n) => process.argv[process.argv.indexOf('--' + n) + 1];
+writeBuild(at('out'), { wrong: fs.readFileSync(path.join(at('app'), 'words.txt'), 'utf8') === 'wrong' });\n`,
+  'flows/demo.md': FLOWS['demo.md'],
+  'atlas/plan.mjs': `export const title = 'Any refs'; export const cards = { 'DM-1': { A: { build: 'nob-phone', state: 'demo.start' }, B: { build: 'main', state: 'demo.start' } } };\n`,
+  'atlas/screens.json': JSON.stringify({ screens: { 'demo.start': { '*': { scenario: 'any', steps: [] } }, 'demo.done': { '*': { scenario: 'any', steps: [{ do: 'click', control: 'button:Go' }] } } } }),
+})) { fs.mkdirSync(path.dirname(path.join(mock, name)), { recursive: true }); fs.writeFileSync(path.join(mock, name), text); }
+const compared = path.join(tmp, 'compared');
+await test('compare-refs.sh: two refs built, every screen taken, the page written and read; a state a ref lacks is said, not failed', () => {
+  const run = spawnSync('bash', [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/compare-refs.sh', import.meta.url)), '--app', app, '--mock', mock, '--out', compared, 'main', 'nob/phone'], { encoding: 'utf8', env: process.env });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const shots = JSON.parse(fs.readFileSync(path.join(compared, 'shots/shots.json'), 'utf8'));
+  assert.deepEqual(shots.refs.map((r) => [r.name, r.built]), [['main', true], ['nob-phone', true]]);
+  assert.deepEqual(shots.absent.map((a) => [a.build, a.state]), [['main', 'demo.done']]); assert.deepEqual(shots.missed, []);
+  const bad = spawnSync('bash', [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/compare-refs.sh', import.meta.url)), '--app', app, '--mock', mock, '--out', compared, 'main'], { encoding: 'utf8' });
+  assert.equal(bad.status, 2, 'one ref is no comparison'); assert.match(bad.stderr, /usage/);
+});
+await test('the picker shows any two of the refs side by side', async () => {
+  const page = await browser.newPage({ viewport: WIDTHS[0] }); await page.goto(pathToFileURL(path.join(compared, 'atlas.html')).href);
+  const shown = () => page.locator('#s-demo-done .frame:not([hidden])').evaluateAll((all) => all.map((f) => f.dataset.build));
+  assert.deepEqual(await shown(), ['main', 'nob-phone']); assert.match(await page.locator('#s-demo-done .frame[data-build="main"]').textContent(), /Not in main\./);
+  await page.locator('select[data-side="left"]').selectOption('nob-phone'); assert.deepEqual(await shown(), ['nob-phone']);
+  await page.locator('select[data-side="right"]').selectOption('main'); assert.deepEqual(await shown(), ['main', 'nob-phone']);
+  assert.equal(await page.locator('#s-demo-done .frame[data-build="nob-phone"]').evaluate((f) => getComputedStyle(f).order), '0', 'the left pick comes first');
+  await page.close();
+});
 await browser.close();
 
 fs.rmSync(tmp, { recursive: true, force: true });

@@ -55,8 +55,12 @@ Two builds of the mockup in one page: the app as it is and with a change, the sa
 list of states for both, either side to be clicked in. On a phone they take turns
 under a Today / Proposed switch, and both keep their state.
 
-1. Build the app twice, as it is and with the change. A source patch is enough.
-   `states.js` is shared: it has to read both.
+1. Build the app twice, as it is and with the change. Each side is a git ref of the
+   app, any branch, tag or commit: `scripts/refs.mjs --app <checkout> --build build.mjs
+   --out built --ref main --ref my-branch` builds one folder per ref from a worktree of
+   its own, with the same `build.mjs`, and lists them in `built/refs.json`. A source
+   patch applied before a second build still works. `states.js` is shared: it has to
+   read both.
 2. `scripts/sides.mjs --before <dir> --after <dir>` brings both to every state at 390
    and 1200 pixels and says what differs: everything that is rendered, with its
    attributes and values (`scripts/read.mjs` lists the few that are left out), where the

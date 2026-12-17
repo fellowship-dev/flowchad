@@ -1,5 +1,5 @@
-// The plan of an atlas of mockups (scripts/mockup-atlas.mjs). examples/pony/phone/plan.mjs
-// in flowchad's repository is a whole one.
+// The plan of an atlas of mockups (scripts/mockup-atlas.mjs). The Prancing Pony's
+// .flowchad/mock/atlas/plan.mjs, in fellowship-dev/prancing-pony, is a whole one.
 
 export const title = 'Booking, as a phone app';
 export const intro = 'Today’s page beside the proposal, made of the app’s own components around a made-up server.';
@@ -7,7 +7,8 @@ export const intro = 'Today’s page beside the proposal, made of the app’s ow
 export const source = 'Made from the app’s own components (its licence) around made-up data.';
 
 // Each build that photograph-mockups.mjs took: `today` (at most one), `proposed` (one),
-// and an `option` for each option of a decision that needs a build of its own.
+// and an `option` for each option of a decision that needs a build of its own. Left
+// out when the builds are git refs (compare-refs.sh): each ref is then a build by its name.
 export const builds = {
   today: { kind: 'today', label: 'Today' },
   proposed: { kind: 'proposed', label: 'Proposed' },

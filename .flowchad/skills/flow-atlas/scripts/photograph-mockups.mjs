@@ -6,12 +6,16 @@
 // stands nearest to a state (today's page has no such state) says so, and is not checked.
 //
 //   PLAYWRIGHT_DIR=<folder with playwright> node photograph-mockups.mjs \
-//       --build <name>=<built folder>... --screens <screens.json> --out <folder>
+//       [--build <name>=<built folder>]... [--refs <refs.json>] --screens <screens.json> --out <folder>
 //
+// --refs takes the builds that flow-mock's refs.mjs made, one for each git ref, named as
+// there; shots.json then keeps which ref and commit each one is.
 // screens.json: { "screens": { "<state id>": { "<build>": { "scenario": "...",
-//   "steps": [...], "nearest": true? } } } }. A build that is not given is skipped.
+//   "steps": [...], "nearest": true? } } } }. A build that is not given is skipped. The
+// build "*" is the way for every build the state does not name: a build that does not
+// get there by it does not have that state, which is said (absent), not a fault.
 // Writes <out>/shots.json and one JPEG per screen and phone.
-// Exit: 0 every screen taken, 1 some missed (listed in shots.json), 2 bad input.
+// Exit: 0 every screen asked of a build by name taken, 1 some missed (listed in shots.json), 2 bad input.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,16 +27,29 @@ import { SIZES, shotKey, slug } from './mockup-atlas.mjs';
 
 export class ShotError extends Error {}
 
-// What screens.json asks for, of the builds that were given.
+export const ANY = '*';
+
+// What screens.json asks for, of the builds that were given. A way under "*" is tried in
+// every given build the state does not name, and may find the state absent there.
 export function wanted(screens, builds) {
   if (!screens || typeof screens.screens !== 'object') throw new ShotError('screens.json needs "screens": { "<state id>": { "<build>": { scenario, steps } } }');
   const list = [];
-  for (const [state, by] of Object.entries(screens.screens)) for (const [build, way] of Object.entries(by)) {
+  for (const [state, by] of Object.entries(screens.screens)) {
     if (!/^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$/.test(state)) throw new ShotError(`"${state}" is not a state id`);
-    if (typeof way?.scenario !== 'string' || !Array.isArray(way.steps)) throw new ShotError(`${state} in ${build} needs a scenario and steps`);
-    if (builds[build]) list.push({ state, build, scenario: way.scenario, steps: way.steps, nearest: !!way.nearest });
+    for (const [build, way] of Object.entries(by)) if (typeof way?.scenario !== 'string' || !Array.isArray(way.steps)) throw new ShotError(`${state} in ${build} needs a scenario and steps`);
+    for (const build of Object.keys(builds)) {
+      const way = by[build] || by[ANY];
+      if (way) list.push({ state, build, scenario: way.scenario, steps: way.steps, nearest: !!way.nearest, ...(by[build] ? {} : { any: true }) });
+    }
   }
   return list;
+}
+
+// The builds refs.mjs made: those that were built, by name, and what each ref was.
+export function buildsOfRefs(file) {
+  const { refs } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!Array.isArray(refs)) throw new ShotError(`${file} has no refs: make it with flow-mock's refs.mjs`);
+  return { dirs: Object.fromEntries(refs.filter((r) => r.built).map((r) => [r.name, path.resolve(path.dirname(file), r.dir)])), refs: refs.map(({ name, ref, sha, built, why }) => ({ name, ref, sha, built, ...(why ? { why } : {}) })) };
 }
 
 // One visit, still, at one size: where it landed, and the picture.
@@ -58,35 +75,38 @@ async function visit(browser, url, one, size, file) {
 }
 
 async function main(argv) {
-  const builds = {}; let screensFile = null; let out = null;
+  const builds = {}; let screensFile = null; let out = null; let refs = null;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--build') { const [name, dir] = (argv[++i] || '').split(/=(.*)/s); if (!name || !dir) throw new ShotError('--build <name>=<folder>'); builds[name] = path.resolve(dir); }
+    else if (argv[i] === '--refs') { const made = buildsOfRefs(argv[++i]); Object.assign(builds, made.dirs); refs = made.refs; }
     else if (argv[i] === '--screens') screensFile = argv[++i];
     else if (argv[i] === '--out') out = argv[++i];
     else throw new ShotError(`unknown option ${argv[i]}`);
   }
-  if (!Object.keys(builds).length || !screensFile || !out) throw new ShotError('usage: photograph-mockups.mjs --build <name>=<folder>... --screens <screens.json> --out <folder>');
+  if (!Object.keys(builds).length || !screensFile || !out) throw new ShotError('usage: photograph-mockups.mjs [--build <name>=<folder>]... [--refs <refs.json>] --screens <screens.json> --out <folder>');
   for (const [name, dir] of Object.entries(builds)) if (!fs.existsSync(path.join(dir, 'app.html'))) throw new ShotError(`build ${name}: ${dir} has no app.html`);
   const list = wanted(JSON.parse(fs.readFileSync(screensFile, 'utf8')), builds);
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
   fs.mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch(); const shots = {}; const missed = [];
+  const browser = await chromium.launch(); const shots = {}; const missed = []; const absent = [];
   const served = Object.fromEntries(await Promise.all(Object.entries(builds).map(async ([name, dir]) => [name, await serve(dir)])));
   for (const one of list) {
     const entry = { nearest: one.nearest, checked: true, notes: [] };
     for (const size of Object.keys(SIZES)) {
       const file = `${one.build}-${slug(one.state)}-${size}.jpg`;
       const got = await visit(browser, served[one.build].url, one, size, path.join(out, file)).catch((e) => ({ why: e.message.split('\n')[0] }));
+      if (got.why && one.any) { absent.push({ build: one.build, state: one.state, why: got.why }); break; }
       if (got.why) { missed.push({ build: one.build, state: one.state, size, why: got.why }); process.stdout.write(`  ! ${one.build}, ${size}: ${one.state}: ${got.why}\n`); continue; }
       entry[size] = file; entry.checked &&= got.checked; entry.notes.push(...got.notes.filter((n) => !entry.notes.includes(n)));
     }
+    if (absent.some((a) => a.build === one.build && a.state === one.state)) { for (const size of Object.keys(SIZES)) fs.rmSync(path.join(out, entry[size] || '.none'), { force: true }); process.stdout.write(`${one.build}: ${one.state} is not in this build\n`); continue; }
     shots[shotKey(one.build, one.state)] = entry;
     process.stdout.write(`${one.build}: ${one.state}${one.nearest ? ' (nearest)' : entry.checked ? '' : ' (not checked: no rule tells it)'}${entry.notes.length ? `; ${entry.notes.join('; ')}` : ''}\n`);
   }
   for (const s of Object.values(served)) s.close();
   await browser.close();
-  fs.writeFileSync(path.join(out, 'shots.json'), `${JSON.stringify({ taken: new Date().toISOString().slice(0, 10), builds: Object.fromEntries(Object.entries(builds).map(([n, d]) => [n, buildId(d)])), shots, missed }, null, 1)}\n`);
-  process.stdout.write(`${Object.keys(shots).length} screens in ${Object.keys(builds).length} builds at ${Object.keys(SIZES).length} sizes, ${missed.length} missed\n`);
+  fs.writeFileSync(path.join(out, 'shots.json'), `${JSON.stringify({ taken: new Date().toISOString().slice(0, 10), builds: Object.fromEntries(Object.entries(builds).map(([n, d]) => [n, buildId(d)])), ...(refs ? { refs } : {}), shots, missed, absent }, null, 1)}\n`);
+  process.stdout.write(`${Object.keys(shots).length} screens in ${Object.keys(builds).length} builds at ${Object.keys(SIZES).length} sizes, ${missed.length} missed, ${absent.length} not in their build\n`);
   if (missed.length) process.exitCode = 1;
 }
 

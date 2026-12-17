@@ -293,6 +293,14 @@ If PostHog detected:
 }
 ```
 
+### Previews of any refs (if the app has screens to compare)
+
+When the team wants a side by side of the app at any two branches, or on every pull
+request, give the app its own mockup: follow `flow-mock/references/setup.md`, "In the
+app's repository". `flow-mock/scripts/adopt.mjs --from <the nearest example> --app .`
+copies a working mockup in, pins flowchad, writes `.github/workflows/flowchad.yml`, and
+lists the lines to adapt. Builds run in CI or a devbox, not necessarily here.
+
 ## Phase 4: Summary
 
 Print what was created:

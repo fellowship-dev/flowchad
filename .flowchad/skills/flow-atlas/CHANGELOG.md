@@ -1,5 +1,18 @@
 # Flow Atlas changes
 
+## 2026-12-17 — Any refs side by side, and the app keeps its own mockup
+
+Every build of an atlas of mockups can be a git ref of the app: any branch, tag or
+commit, two or more, built by flow-mock's new `refs.mjs` from worktrees of their own.
+The page gets a picker of which two to show side by side; decision cards are as they
+were. `screens.json` takes `"*"`, the way in every build the state does not name, and a
+ref that does not reach a state by it is said not to have it rather than failing.
+`compare-refs.sh` is the one command for a workflow, a hook or an agent; flow-mock's
+`adopt.mjs` starts an app's own `.flowchad/mock/` from an example, with the workflow
+(`templates/compare-refs.yml`) that builds a pull request's base beside its head. The
+Prancing Pony's mockup moved from `examples/pony` into its own repository. Tested in
+`tests/refs_test.mjs` and `tests/mockup_atlas_page_test.mjs`.
+
 ## 2026-12-16 — An atlas of mockups, with decision cards
 
 `--mockups` makes the atlas of `/flow-mock` builds: flow files for the flows, the
