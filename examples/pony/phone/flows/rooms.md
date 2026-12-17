@@ -59,7 +59,7 @@ of its own or a row under You.
 
 Recommend **A**. Basis: our own decision that bringing your own agent is the
 product's promise (D-26), and a principle from a phone chat app for people and
-agents (Filament, on Android) that keeps agents in a section of its bar; test: in a first-time walk, taps from opening the app to the line for your agent
+agents that keeps agents in a section of its bar; test: in a first-time walk, taps from opening the app to the line for your agent
 (A: two, B: three).
 
 **FL-62. The bar inside a room.**
@@ -69,7 +69,7 @@ In a room the composer and the keyboard take the foot of the screen.
 - A. Hidden in a room: the back arrow returns to the list.
 - B. Shown on every screen, also in a room.
 
-Recommend **A**. Basis: a principle from the same phone chat app (Filament), which
+Recommend **A**. Basis: a principle from the same phone chat app, which
 hides its bar in a conversation, and on a 360 × 640 phone the bar would take a row
 of the lines; test: lines in sight in
 `rooms.room` at 360 × 640, A against B.
