@@ -1,6 +1,6 @@
 ---
 name: flow-atlas
-description: Make a visual map of an app or website, organized by user flows, with screenshots, entry points, transitions, branches and outcomes; or of flow-mock builds, today beside a proposal on two phones, with decision cards. Usage /flow-atlas [--after <ref>...] [--mockups]
+description: Make a visual map of an app or website, organized by user flows, with screenshots, entry points, transitions, branches and outcomes; or of flow-mock builds of any git refs or of today beside a proposal, on two phones, with decision cards. Usage /flow-atlas [--after <ref>...] [--mockups [<ref>...]]
 user_invocable: true
 ---
 
@@ -27,6 +27,7 @@ for either, and it does not require a code-health audit.
 /flow-atlas --after 412                       # also map the changed flows
 /flow-atlas --after 412+415 --after 418       # one integrated build, one separate build
 /flow-atlas --mockups                         # flow-mock builds: today, a proposal, options
+/flow-atlas --mockups main develop my-branch  # flow-mock builds of any git refs, side by side
 ```
 
 A `--after` value is a pull request number, branch or `+`-joined set mapped as
@@ -201,6 +202,30 @@ fails when a screen was missed or a state of the flow files has no screen of the
 proposal. `check-atlas.mjs` reads the page at 375 and 1440 pixels: no horizontal
 overflow, every picture shows, every link to a place on the page lands there, nothing
 is asked of the network; it fails otherwise and keeps a picture of the top.
+
+### Any refs side by side
+
+Each build can be a git ref of the app: any branch, tag or commit, two or more. One
+command builds each ref with the app's own `build.mjs`, takes every screen, writes the
+page and reads it; a pull request's workflow, a hook and an agent all run it:
+
+```bash
+PLAYWRIGHT_DIR=<dir> bash scripts/compare-refs.sh --app <checkout> --mock .flowchad/mock --out out main my-branch
+```
+
+`--mock` is the app's folder (flow-mock `references/setup.md`, "In the app's
+repository"): `build.mjs`, `flows/`, `atlas/plan.mjs` and `atlas/screens.json`. A ref
+may be named, `head=<sha>`; the name is the build's in `screens.json` and the plan's
+cards. Each ref is a build of its own, labelled by its ref and commit, and the page has
+a picker of which two to show side by side. The flow files are held to the last ref:
+each of their states needs its screen there. In `screens.json` a way under `"*"` is
+tried in every ref the state does not name; a ref that does not get there by it has not
+got that state, and the page says "Not in" it instead of failing. A way under a ref's
+own name must land, as before. A ref that does not build is listed at the end, with why.
+The plan needs no `builds` then; `cards` name refs' builds.
+
+`adopt.mjs` in flow-mock writes the app's workflow (`templates/compare-refs.yml`): base
+beside head on a pull request, any refs when run by hand, the one file kept with the run.
 
 ### Decision cards
 

@@ -126,6 +126,50 @@ people, and the report lists them: name the control where there is one.
 
 The report adds the bounds that hold for every app. `bounds` is for this one's.
 
+## In the app's repository
+
+The mockup belongs to the app, so it changes with the app's screens and cannot drift
+from them. Its folder is `.flowchad/mock/`:
+
+| Path | Holds |
+|---|---|
+| `build.mjs`, `entry.js`, `mock.js`, `server.js`, `states.js`, `plan.mjs` | As above |
+| `flows/*.md` | The flow files: the chart of each flow, its states and open decisions |
+| `atlas/plan.mjs`, `atlas/screens.json` | The atlas's words and cards, and the way to each state (flow-atlas, `--mockups`) |
+
+flowchad itself is not copied in. The app pins one commit of it, and CI fetches that
+commit into `.flowchad/flowchad/` (git-ignored); the mockup's files import from
+`../flowchad/.flowchad/skills/`. Moving to a newer flowchad is a one-line change of
+that commit.
+
+Start from a mockup that works, not from nothing:
+
+```bash
+node <flowchad>/.flowchad/skills/flow-mock/scripts/adopt.mjs --from <flowchad>/examples/openseo --app <the app's checkout>
+```
+
+`--from` is the example nearest the app (`examples/openseo` for a Vite app with a
+server of its own, `examples/ready-set-mail` for one that calls `fetch()`), or another
+app's `.flowchad/mock/`; The Prancing Pony's, in `fellowship-dev/prancing-pony`, is a
+plain page with an import map built by esbuild. It copies the files in with their imports
+pointed at the pinned copy, adds `atlas/plan.mjs` and `atlas/screens.json`, writes
+`.github/workflows/flowchad.yml` pinned to the commit it ran from, and keeps any file
+the app already has. It then lists what to adapt, in order: `build.mjs` to the app's
+build, `server.js` and `states.js` to its calls and screens, the flow files, the ways to
+each state, and the workflow's `ADAPT` lines (the paths of the screens, and what
+`build.mjs` needs installed).
+
+The workflow builds the atlas of a pull request's base beside its head, and of any refs
+given when it is run by hand (`gh workflow run flowchad.yml -f refs="main develop
+my-branch"`), and keeps the one file with the run (`gh run download <run> -n
+flowchad-atlas`). Each side is built by the head's `build.mjs`, so a base from before
+the mockup existed is built too. A hook, or an agent asked for a side by side, runs the
+same script where builds may run, with flowchad at the pinned commit:
+
+```bash
+bash .flowchad/flowchad/.flowchad/skills/flow-atlas/scripts/compare-refs.sh --app . --mock .flowchad/mock --out out main HEAD
+```
+
 ## Running it
 
 ```bash
