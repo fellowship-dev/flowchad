@@ -7,7 +7,7 @@
 #   PLAYWRIGHT_DIR=<dir> bash compare-refs.sh --app <git checkout> --mock <folder> --out <folder> <ref>...
 #
 # <folder> of --mock is the app's own (flow-mock/references/setup.md, "In the app's
-# repository"): build.mjs, and atlas/ with flows/, plan.mjs and screens.json. A ref is
+# repository"): build.mjs, flows/, and atlas/ with plan.mjs and screens.json. A ref is
 # [<name>=]<branch, tag or commit>; give two or more. The flow files are held to the last.
 # Writes <out>/built/refs.json, <out>/shots, <out>/atlas.html and <out>/check.
 # Exit: 0 all done and true; 1 the page was written with something missing or wrong (it
@@ -31,17 +31,17 @@ if [ -z "$app" ] || [ -z "$mock" ] || [ -z "$out" ] || [ "${#refs[@]}" -lt 4 ]; 
   echo "usage: compare-refs.sh --app <git checkout> --mock <folder> --out <folder> <ref> <ref>..." >&2
   exit 2
 fi
-for need in build.mjs atlas/plan.mjs atlas/screens.json atlas/flows; do
+for need in build.mjs flows atlas/plan.mjs atlas/screens.json; do
   [ -e "$mock/$need" ] || { echo "compare-refs: $mock/$need is not there (flow-mock/references/setup.md)" >&2; exit 2; }
 done
 
 status=0
-node "$skills/flow-walk/scripts/flowfile.mjs" "$mock/atlas/flows" --check || exit 2
+node "$skills/flow-walk/scripts/flowfile.mjs" "$mock/flows" --check || exit 2
 node "$skills/flow-mock/scripts/refs.mjs" --app "$app" --build "$mock/build.mjs" --out "$out/built" "${refs[@]}"
 case $? in 0) ;; 1) status=1 ;; *) exit 2 ;; esac
 node "$skills/flow-atlas/scripts/photograph-mockups.mjs" --refs "$out/built/refs.json" --screens "$mock/atlas/screens.json" --out "$out/shots"
 case $? in 0) ;; 1) status=1 ;; *) exit 2 ;; esac
-node "$skills/flow-atlas/scripts/mockup-atlas.mjs" --flows "$mock/atlas/flows" --plan "$mock/atlas/plan.mjs" --shots "$out/shots" --out "$out/atlas.html"
+node "$skills/flow-atlas/scripts/mockup-atlas.mjs" --flows "$mock/flows" --plan "$mock/atlas/plan.mjs" --shots "$out/shots" --out "$out/atlas.html"
 case $? in 0) ;; 1) status=1 ;; *) exit 2 ;; esac
 node "$skills/flow-atlas/scripts/check-atlas.mjs" --file "$out/atlas.html" --out "$out/check" || status=1
 echo "compare-refs: $out/atlas.html"
