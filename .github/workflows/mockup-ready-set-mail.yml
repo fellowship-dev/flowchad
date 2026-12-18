@@ -31,7 +31,7 @@ jobs:
       MINE: examples/ready-set-mail
       PLAN: --flows examples/ready-set-mail/flows --plan examples/ready-set-mail/plan.mjs --report examples/ready-set-mail/found.json
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
