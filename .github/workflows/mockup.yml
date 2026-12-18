@@ -54,7 +54,7 @@ jobs:
         run: |
           git -C "$APP" apply "$PWD/examples/openseo/proposal.patch"
           node examples/openseo/build.mjs --app "$APP" --out out/proposed
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: built
           path: out
@@ -98,7 +98,7 @@ jobs:
       - name: The two faults show today and are gone in the proposal, and the rest is the same
         if: always()
         run: node examples/openseo/proposal.mjs --sides out/found/sides.json --page out/page
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: sides
@@ -143,7 +143,7 @@ jobs:
           status=0
           node $MOCK/explore.mjs --page out/${{ matrix.which }} --plan ${{ matrix.plan }} --flows $flows --out report/${{ matrix.which }} --minutes ${{ matrix.minutes }} || status=$?
           if [ ${{ matrix.which }} = planted ]; then [ $status = 1 ]; else exit $status; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: report-${{ matrix.which }}
@@ -181,7 +181,7 @@ jobs:
       - name: The planted faults are caught, and the real page raises no false one
         if: always()
         run: node examples/openseo/planted.mjs --judge got/report-planted/planted/report.json --real got/report-real/real/report.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mockup
