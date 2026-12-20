@@ -75,7 +75,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: built, path: built }
       - name: Get a browser
         run: |
@@ -124,7 +124,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: built, path: out }
       - name: Get a browser
         run: |
@@ -163,7 +163,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { path: got }
       - name: Get a browser
         run: |
