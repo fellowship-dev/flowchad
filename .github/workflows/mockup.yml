@@ -36,7 +36,7 @@ jobs:
       APP: ${{ github.workspace }}/../open-seo
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -69,7 +69,7 @@ jobs:
       # longer leads there fails here.
       PLAN: --flows examples/openseo/flows --plan examples/openseo/proposal.mjs --report examples/openseo/found.json
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -118,7 +118,7 @@ jobs:
     env:
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -157,7 +157,7 @@ jobs:
     env:
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../playwright
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
