@@ -30,7 +30,7 @@ test('only the states that are not the same are listed, and a difference passes'
   assert.match(comment, /1 of 3 states differs/);
   assert.match(comment, /`base` at 1111111 beside `head` at 2222222/);
   assert.match(comment, /\(https:\/\/g\/1\)/);
-  assert.deepEqual(status, { state: 'success', description: '1 of 3 states differs, 2 are the same.', context: context('shop') });
+  assert.deepEqual(status, { state: 'success', description: '1 of 3 states differs, 2 are the same.', context: context('shop'), sha: '2222222bbbb' });
 });
 
 test('nothing changed says so, and passes', () => {
