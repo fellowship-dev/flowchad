@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { dataIn, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { asTheFix } from './one-file.mjs';
+import { storyOf } from './gallery.mjs';
 import { SIZES, serve } from './photograph.mjs';
 import { POLICY, openClosed } from './photograph-sides.mjs';
 
@@ -78,7 +79,7 @@ function apart(a, b) {
 
 // The build in a closed frame of its own, as high as the app's screen is in the one file.
 async function framed(page, url, key, state, height) {
-  const { width, height: whole } = page.viewportSize(); const asked = state.path ? { scenario: state.path.scenario, steps: state.path.steps } : {};
+  const { width, height: whole } = page.viewportSize(); const asked = state.path ? storyOf(state.path) : {};
   await page.evaluate(([src, name, w, h]) => {
     globalThis.said = null; globalThis.onmessage = (e) => { if (e.source === document.querySelector('iframe')?.contentWindow && e.data?.flowMock === 'now' && !e.data.busy) globalThis.said = e.data; };
     const f = document.createElement('iframe'); f.sandbox = 'allow-scripts'; f.name = name; f.style.cssText = `width:${w}px;height:${h}px`; f.src = src; document.querySelector('iframe').replaceWith(f);

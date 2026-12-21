@@ -171,7 +171,7 @@ is a real rendering of those components; none is drawn by hand.
    proposal: one per flow, the chart of how it is meant to work, each state's id
    first in its label. Their open decisions become the cards.
 2. **Builds:** today's and the proposal's at least, built as `/flow-mock` builds
-   them (`app.html` that reads `{ scenario, steps }` after the "?"). An option of a
+   them (`app.html` whose `window.mount({ story, props })` opens a state). An option of a
    decision is one more build: the proposal plus a small patch.
 3. **`screens.json`:** for each state, the way to it in each build, as flow-mock's
    `found.json` writes one: a scenario and steps. A today's screen that is only the

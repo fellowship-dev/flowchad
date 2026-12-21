@@ -112,7 +112,7 @@ export function atlasData({ flows, plan, shots }) {
       if (ids.has(n.sid)) throw new AtlasError(`${n.sid} is drawn in two flows`); ids.add(n.sid);
       return {
         id: n.sid, anchor: `s-${slug(n.sid)}`, name: n.text, shows: (chart.states?.find((s) => s.id === n.sid)?.shows || '').trim(),
-        frames: shown.map((b) => ({ build: b.name, label: b.label, sha: b.sha || '', kind: b.kind, absent: b.name !== proposed && !!(shots.absent || []).some((a) => a.build === b.name && a.state === n.sid), shot: has(b.name, n.sid) ? shotKey(b.name, n.sid) : null, nearest: !!taken(b.name, n.sid)?.nearest, checked: taken(b.name, n.sid)?.checked !== false, asked: asked(b.name, n.sid) })),
+        frames: shown.map((b) => ({ build: b.name, label: b.label, sha: b.sha || '', kind: b.kind, absent: b.name !== proposed && !!(shots.absent || []).some((a) => a.build === b.name && a.state === n.sid), apart: !!(shots.apart || []).some((a) => a.build === b.name), shot: has(b.name, n.sid) ? shotKey(b.name, n.sid) : null, nearest: !!taken(b.name, n.sid)?.nearest, checked: taken(b.name, n.sid)?.checked !== false, asked: asked(b.name, n.sid) })),
         next: arrows.filter((a) => a.from === n.sid),
       };
     });
@@ -124,6 +124,7 @@ export function atlasData({ flows, plan, shots }) {
   const of = builds.find((b) => b.name === proposed).kind === 'ref' ? `of ${builds.find((b) => b.name === proposed).label}` : 'of the proposal';
   const gaps = [
     ...(shots.refs || []).filter((r) => !r.built).map((r) => `${r.ref}: not built: ${r.why}`),
+    ...(shots.apart || []).map((a) => `${builds.find((b) => b.name === a.build)?.label || a.build}: not comparable: ${a.why}`),
     ...all.filter((s) => !has(proposed, s.id)).map((s) => `${s.id}: no screen ${of}${taken(proposed, s.id) ? ' at both sizes' : ''}.`),
     ...(shots.missed || []).map((m) => `${m.state} in ${m.build} at ${m.size}: ${m.why}`),
     ...(plan.gaps || []),
@@ -141,12 +142,12 @@ export function atlasData({ flows, plan, shots }) {
 
 // ---------- the page ----------
 
-function frame({ build, shot, label, sha, kind, nearest, checked, asked, absent }) {
+function frame({ build, shot, label, sha, kind, nearest, checked, asked, absent, apart }) {
   const unchecked = shot && !nearest && !checked ? ', not checked' : '';
   const caption = kind === 'ref'
     ? `<b>${esc(label)}</b>${sha ? ` <code>${esc(sha)}</code>` : ''}${nearest ? ' <span class="muted">nearest screen</span>' : ''}${esc(unchecked)}`
     : `<span class="tag ${kind}">${esc((kind === 'proposed' ? 'Proposed' : kind === 'option' ? 'Option' : nearest ? 'Today, nearest screen' : 'Today') + unchecked)}</span> ${esc(label)}`;
-  const empty = absent ? `Not in ${esc(label)}.` : asked ? 'Not taken: see <a href="#gaps">what is not here</a>.' : kind === 'today' ? 'Not on today’s page.' : 'No screen was taken.';
+  const empty = apart ? 'Not comparable: see <a href="#gaps">what is not here</a>.' : absent ? `Not in ${esc(label)}.` : asked ? 'Not taken: see <a href="#gaps">what is not here</a>.' : kind === 'today' ? 'Not on today’s page.' : 'No screen was taken.';
   return `<figure class="frame ${kind}" data-build="${esc(build)}"><figcaption>${caption}</figcaption>`
     + (shot ? `<div class="phone"><img data-shot="${esc(shot)}" alt="${esc(`${label}: ${shot.split(' ')[1]}`)}"></div>` : `<div class="phone empty"><p>${empty}</p></div>`)
     + '</figure>';

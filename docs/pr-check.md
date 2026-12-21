@@ -14,6 +14,8 @@ The status fails when a ref was not built, when the head's charts and tables dis
 
 A state whose way in `atlas/screens.json` is not one way for every build, under `"*"`, is **not comparable**: a way under a build's own name, or a `nearest`, means the builds get there differently, so one way cannot bring both sides to it. The comment lists it as "Not comparable" and the status does not fail on it. The atlas still shows it in each build.
 
+Two refs whose builds come from flowchad releases on either side of the mount contract (flow-mock's `references/setup.md`) are **not comparable** at all: a pull request that moves flowchad's pin builds its base with the older runtime, which has no `window.mount`. The comment and the status say so, with that reason, and the check does not fail; the atlas still shows the head, and marks each screen of the base "Not comparable". Only the base can be not comparable: a head that does not mount (its entry throws, or never calls `mock.gallery`) fails the check as "the proposal does not mount", with what it threw, and the atlas lists each of its screens as missed.
+
 An open decision in the flow files (a **D-n** under Decisions) that `atlas/plan.mjs` maps no screens for does not fail the check either: it was there before the pull request. The atlas lists it under Decisions as a card of words, its ID and question, marked "No screens yet", with nothing to choose. Map each option to `{ build, state }` in the plan's `cards` to give it screens; a card that is mapped must have a screen for every option, or the atlas is not written and the check fails. An atlas of builds rather than refs (flow-atlas `--mockups` with a plan's `builds`) still refuses an open decision without screens.
 
 ## What it needs

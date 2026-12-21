@@ -58,9 +58,46 @@ that needs one of those is worth a look: a person cannot tell it either.
 ## entry.js
 
 Import the file that calls `installMock` first, so that storage, time and the
-network are in place before the app's code runs. Start the app in memory (no
-address bar), then call `mock.start()`. When the app retries failed calls with a
-wait, skip the wait while `mock.hurry()` is true; keep the number of tries.
+network are in place before the app's code runs. Set the app up in memory (no
+address bar), but do not show it: hand `mock.gallery()` how to.
+
+```js
+let root;
+mock.gallery({
+  render: () => { root = createRoot(document.getElementById('root')); root.render(createElement(App)); },
+  unmount: () => root?.unmount(),
+});
+```
+
+The build is then a gallery as Playwright's component testing has it (1.62 on):
+`window.mount({ story, props })` sets the store up with the scenario `story`, calls
+`render`, walks `props.steps` and resolves at the state. `props` may also have `still`
+(time stands still, for a check or a picture) and `auto: false` (the server waits
+to be told). It rejects on an unknown story, a `render` that throws, a step that
+went wrong, and a second mount in one visit: go to the page again for another
+state, so Playwright's `update()` is refused. Do in `render` what depends on the
+scenario, such as the address to open. An app that renders the whole document has
+no `#root`; the document's own element gets the id.
+
+Every script opens a state this way, through `scripts/gallery.mjs`:
+`await mountStory(page, 'file:///…/app.html', { story, props })` resolves with `''`
+or why not. A host page cannot call into its sandboxed frame: it puts the same
+`{ story, props }` in the frame's name, and the build mounts that itself. A test of
+the app may use the build with Playwright's own fixture, with `baseURL` at its
+`app.html`: `await mount('usual', { steps, still: true })`. `tests/gallery.spec.mjs`
+in flowchad's repository does that for every state in a report.
+
+A build made by a flowchad from before this contract has no `window.mount`, so no
+state can be asked of it: a pull request's base, say, when the pull request moves
+flowchad's pin. `sides.mjs` and the atlas then say the two are **not comparable**,
+with that reason, and do not fail; build both refs with one flowchad to compare them.
+Only the base may be not comparable. The proposal (the head, or any `--build`) is
+built by this flowchad and must mount: one that does not, because its entry throws
+or never calls `mock.gallery`, fails as **the proposal does not mount**, with what
+it threw.
+
+When the app retries failed calls with a wait, skip the wait while `mock.hurry()`
+is true; keep the number of tries.
 
 ### What no screen shows
 
@@ -197,5 +234,6 @@ The time is the search's own: give it enough to finish, or it proves nothing.
 OpenSEO's one page takes about 45 minutes with eight pages at once.
 
 `out/mockup/index.html` opens from disk, and `index.html#archived-failed` on the state
-`archived.failed`: dots and underscores become hyphens. `out/pictures` is a side for
+`archived.failed`: dots and underscores become hyphens. `out/mockup/app.html` alone
+shows nothing until `window.mount({ story: 'usual' })` is called, in the console too. `out/pictures` is a side for
 `/flow-diff --builds`.

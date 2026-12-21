@@ -10,6 +10,7 @@ on:
       - .flowchad/skills/flow-walk/scripts/flowfile.mjs
       - .flowchad/skills/flow-diff/scripts/compare.mjs
       - examples/ready-set-mail/**
+      - tests/gallery.*
       - .github/workflows/mockup-ready-set-mail.yml
 
 permissions:
@@ -55,8 +56,10 @@ jobs:
       - name: Get a browser
         run: |
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
-          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 @playwright/test@1
           npx playwright install --with-deps --only-shell chromium
+      - name: Playwright's own mount fixture opens the build at every state
+        run: GALLERY=built/today FOUND=$MINE/found.json "$PLAYWRIGHT_DIR/node_modules/.bin/playwright" test -c tests/gallery.config.mjs
       - name: Bring both to every state, and see what differs
         run: node $MOCK/sides.mjs --before built/today --after built/proposed $PLAN --out out/found
       - name: Write the page

@@ -73,15 +73,14 @@ export function writeFixture(dir) {
   return { flows: path.join(dir, 'flows'), plan: path.join(dir, 'plan.mjs'), shots: path.join(dir, 'shots') };
 }
 
-// A build as flow-mock makes one: app.html reads { scenario, steps } after the "?",
-// does the steps, and says which state it is in. `wrong` lands elsewhere.
+// A build as flow-mock makes one: a gallery whose window.mount({ story, props }) does the
+// steps, and says which state it is in. `wrong` lands elsewhere.
 export function writeBuild(dir, { colour = '#2d6a4f', wrong = false } = {}) {
   return write(dir, {
     'app.html': '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="app.css"></head><body><h1 id="title">Demo</h1><button id="go">Go</button><p id="done" hidden>Done</p><script src="app.js"></script></body></html>',
     'app.css': `body { margin: 0; font: 20px sans-serif; background: ${colour}; color: #fff; height: 100vh; } button { font: inherit; padding: 12px; }`,
     'NOTICES.txt': 'made up',
     'app.js': `(() => {
-  const asked = JSON.parse(decodeURIComponent(location.search.slice(1)) || '{}');
   const $ = (id) => document.getElementById(id);
   $('go').onclick = () => { $('done').hidden = ${wrong ? 'true' : 'false'}; $('go').hidden = true; };
   globalThis.flowMock = {
@@ -90,8 +89,11 @@ export function writeBuild(dir, { colour = '#2d6a4f', wrong = false } = {}) {
     settled: () => new Promise((done) => requestAnimationFrame(() => done(true))),
     states: () => ({ demo: !$('done').hidden ? ['demo.done'] : !$('go').hidden ? ['demo.start'] : [] }),
   };
-  for (const step of asked.steps || []) if (step.do === 'click') $('go').click(); else globalThis.flowMock.trouble = 'unknown step ' + step.do;
-  globalThis.flowMock.ready = true;
+  window.mount = async ({ props = {} } = {}) => {
+    for (const step of props.steps || []) if (step.do === 'click') $('go').click(); else globalThis.flowMock.trouble = 'unknown step ' + step.do;
+    globalThis.flowMock.ready = true;
+    if (globalThis.flowMock.trouble) throw new Error(globalThis.flowMock.trouble);
+  };
 })();`,
   });
 }

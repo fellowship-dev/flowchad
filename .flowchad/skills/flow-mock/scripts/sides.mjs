@@ -11,8 +11,11 @@
 //       --plan <plan.mjs> --flows <folder> --report <report.json> --out <folder> [--workers 6]
 //
 // The report is explore.mjs's, or any file with its `paths`. Writes sides.json, for
-// page.mjs, and before/ and after/, two sides that flow-diff can read. Exit: 0 both
-// were compared in every state, 1 in one they could not be, 2 bad input.
+// page.mjs, and before/ and after/, two sides that flow-diff can read. A side that cannot
+// be mounted (gallery.mjs) leaves sides.json with `apart`, the reason, `side`, and no
+// states: today's page built before the mount contract is not comparable; a proposal that
+// does not mount is a fault. Exit: 0 both were compared in every state, or today's page is
+// not comparable, 1 in one they could not be or the proposal does not mount, 2 bad input.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +28,7 @@ import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { buildId, pageData, sumOf } from './page.mjs';
 import { clock } from './clock.mjs';
 import { eyes } from './read.mjs';
+import { mountStory, proposalFails, unmountable } from './gallery.mjs';
 import { PRESSED_AT, SIZES } from './photograph.mjs';
 
 const quoted = (list) => { const cut = list.slice(0, 3).map((t) => `“${t.length > 60 ? `${t.slice(0, 60).replace(/\W+\w*$/, '')}…` : t}”`); if (list.length > 3) cut.push(`${list.length - 3} more`); return cut.length < 2 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut.at(-1)}`; };
@@ -190,8 +194,9 @@ export function pagesOf(browser, most, at) {
   };
 }
 const visit = async (page, url, { path: way }) => {
-  await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario: way.scenario, steps: way.steps, still: true }))}`, { waitUntil: 'commit' });
-  if (!await page.evaluate(() => globalThis.flowTime.started(() => globalThis.flowMock?.ready))) throw new Error('the page did not start');
+  // A step that went wrong is read with the page (flowMock.trouble); anything else stops here.
+  const said = await mountStory(page, url, { story: way.scenario, props: { steps: way.steps, still: true } });
+  if (said && !await page.evaluate(() => globalThis.flowMock?.ready)) throw new Error(said);
 };
 const litIn = (c) => Object.values(c.states).flat().join(' ');
 
@@ -354,6 +359,20 @@ function setAside(pair) {
   for (const l of both) l.page = l.page.filter((n, i) => !(level ? all.has(i) : l.varies.includes(i)));
 }
 
+// Why the two sides cannot be compared at all, or null: a side that cannot be mounted.
+// Only today's page (the base) may be apart; a proposal that does not mount is a fault
+// ({ side: 'after', why: 'the proposal does not mount: …' }), said before the base's.
+export async function notComparable(browser, sides) {
+  const why = {};
+  for (const [side, dir] of Object.entries(sides)) {
+    const page = await browser.newPage();
+    try { why[side] = await unmountable(page, pathToFileURL(path.resolve(dir, 'app.html')).href, { proposal: side === 'after' }); } finally { await page.close(); }
+  }
+  if (why.after) return { side: 'after', why: proposalFails(why.after) };
+  if (why.before) return { side: 'before', why: `Today’s page: ${why.before}` };
+  return null;
+}
+
 export async function lookAtBoth({ browser, before, after, states, workers = 6, out, tell = () => {} }) {
   const urls = { before, after }; for (const side of Object.keys(urls)) { fs.mkdirSync(path.join(out, side), { recursive: true }); urls[side] = pathToFileURL(path.resolve(urls[side], 'app.html')).href; }
   const at = Date.now(); let visits = 0; const opened = pagesOf(browser, workers, at); // one time of day for every visit
@@ -405,8 +424,16 @@ async function main(argv) {
   const states = pageData(readFlowFiles([flowDir]), plan, { findings: [], ...JSON.parse(fs.readFileSync(reportFile, 'utf8')) }).groups.flatMap((g) => g.states);
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
   // what changed is drawn with all that is around it, as on a page that had it from the start
-  const browser = await chromium.launch({ args: ['--disable-partial-raster'] }); const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out, tell: (line) => process.stderr.write(`${line}\n`) }); await browser.close();
+  const browser = await chromium.launch({ args: ['--disable-partial-raster'] });
   const builds = { before: buildId(before), after: buildId(after) };
+  const apart = await notComparable(browser, { before, after });
+  if (apart) {
+    await browser.close(); fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, apart: apart.why, side: apart.side, states: {} }, null, 1)}\n`);
+    if (apart.side === 'after') { process.stdout.write(`${apart.why}\n`); process.exitCode = 1; } else process.stdout.write(`Not comparable: ${apart.why}\n`);
+    return;
+  }
+  const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out, tell: (line) => process.stderr.write(`${line}\n`) }); await browser.close();
   fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, states: found }, null, 1)}\n`);
   for (const [side, name] of [['before', 'Today'], ['after', 'Proposed']]) fs.writeFileSync(path.join(out, side, 'side.json'), `${JSON.stringify({ name, states: states.map(({ id }) => ({ id, shots: Object.fromEntries(Object.keys(SIZES).map((z) => [z, `${id}-${z}.png`]).filter(([, f]) => fs.existsSync(path.join(out, side, f)))), notes: {} })) }, null, 1)}\n`);
   for (const [id, { verdict, says }] of Object.entries(found)) process.stdout.write(`${verdict.padEnd(8)} ${id}${verdict === 'same' ? '' : `: ${says}`}\n`);

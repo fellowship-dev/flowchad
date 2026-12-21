@@ -247,7 +247,7 @@ export function apart({ data: DATA, html: HTML, files: FILES, contents: CONTENTS
       // `new URL('<a file of the build>', …)`, as one-file.mjs rewrote it
       File: function (name) { const text = fileOf(name); this.href = /\.css$/i.test(name) ? FILE + name : text; this.toString = () => this.href; } };
     const { path } = states.get(state);
-    Object.defineProperty(window, 'name', { value: JSON.stringify(path ? { scenario: path.scenario, steps: path.steps } : {}), writable: true, configurable: true });
+    Object.defineProperty(window, 'name', { value: JSON.stringify(path ? { story: path.scenario, props: { steps: path.steps } } : {}), writable: true, configurable: true });
     const broken = (e) => { reportError(e); if (!r.heard && alive(r)) $('#says').replaceChildren(say('say bad', `${NAMES[key]} stopped before it showed a state. ${e?.message ?? e}`)); };
     try { APP[key].call(window, hands, place, around, around); } catch (e) { broken(e); }
     if (alive(r)) { document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true })); window.dispatchEvent(new Event('load')); }
