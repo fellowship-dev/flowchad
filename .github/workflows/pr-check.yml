@@ -1,0 +1,57 @@
+name: pr check
+
+# The repository's own action (action.yml) on its own pull requests: Ready Set Mail's mockup
+# as the base of the pull request has it beside the head's in one atlas kept with the run, one
+# comment with the states that changed, and the status flowchad/ready-set-mail.
+# Here the mockup changes and the app stays at one commit, so each side is built by
+# examples/ready-set-mail/build-ref.mjs; an app passes its own .flowchad/mock/build.mjs.
+on:
+  pull_request:
+    paths:
+      - action.yml
+      - .flowchad/skills/flow-mock/**
+      - .flowchad/skills/flow-atlas/**
+      - .flowchad/skills/flow-walk/scripts/flowfile.mjs
+      - .flowchad/skills/flow-diff/scripts/compare.mjs
+      - examples/ready-set-mail/**
+      - .github/workflows/pr-check.yml
+
+# A pull request from a fork gets a token that cannot write and no secrets: the action then
+# leaves the comment in the run's summary. Never pull_request_target (docs/pr-check.md).
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ready-set-mail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      READY_SET_MAIL_SHA: 880d9f93d1ae17962cd08e9beb5cf41c57738e11
+      READY_SET_MAIL: ${{ github.workspace }}/../ready-set-mail
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Get Ready Set Mail and its packages
+        run: |
+          git init -q "$READY_SET_MAIL" && cd "$READY_SET_MAIL"
+          git fetch -q --depth 1 https://github.com/fellowship-dev/ready-set-mail "$READY_SET_MAIL_SHA" && git checkout -q FETCH_HEAD
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build -w @ready-set-mail/ui
+      - uses: ./
+        with:
+          mock: examples/ready-set-mail
+          build: examples/ready-set-mail/build-ref.mjs
+          name: ready-set-mail
+          workers: '12'

@@ -34,12 +34,13 @@ export function repoint(text, depth = 0) {
 const TEXT = /\.(m?js|json|md|txt|patch)$/;
 
 // What goes where: every file of the example, flows and licences with it; its own proposal
-// (proposal.mjs and its patches), outputs and folders of builds stay out.
+// (proposal.mjs and its patches), its atlas, outputs and folders of builds stay out: the app
+// starts from the atlas files below.
 export function plan(from) {
   const files = [];
   for (const rel of fs.readdirSync(from, { recursive: true }).map(String).sort()) {
     const file = path.join(from, rel);
-    if (!fs.statSync(file).isFile() || /(^|\/)(node_modules|built|out)\//.test(rel) || rel.endsWith('.patch') || /(^|\/)proposal\.mjs$/.test(rel)) continue;
+    if (!fs.statSync(file).isFile() || /(^|\/)(node_modules|built|out|atlas)\//.test(rel) || rel.endsWith('.patch') || /(^|\/)proposal\.mjs$/.test(rel)) continue;
     files.push(rel.split(path.sep).join('/'));
   }
   if (!files.includes('build.mjs')) throw new AdoptError(`${from} has no build.mjs: copy from a mockup (examples/* in flowchad, or an app's .flowchad/mock)`);
@@ -48,7 +49,7 @@ export function plan(from) {
 
 export function workflow(sha) {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new AdoptError(`${sha} is not a whole commit id of flowchad`);
-  return fs.readFileSync(path.join(skills, 'flow-atlas/templates/compare-refs.yml'), 'utf8').replace('__FLOWCHAD_SHA__', sha);
+  return fs.readFileSync(path.join(skills, 'flow-atlas/templates/compare-refs.yml'), 'utf8').replaceAll('__FLOWCHAD_SHA__', sha);
 }
 
 // The atlas's plan for refs: every ref is a build by its name, so it names none.
@@ -97,6 +98,7 @@ Now adapt, in this order (flow-mock/references/setup.md, "In the app's repositor
   3. .flowchad/mock/flows/: one flow file per flow, each state's id first in its label.
   4. .flowchad/mock/atlas/screens.json: the way to each state; atlas/plan.mjs: title, order, catch up, cards, gaps.
   5. .github/workflows/flowchad.yml: the ADAPT lines, the paths of the screens and what build.mjs needs installed.
+     It runs flowchad's action: the atlas, one comment with the states that changed, and the status flowchad/atlas.
 Try it where builds may run (CI, a devbox), with flowchad at the pinned commit in ${PINNED}/:
   bash ${PINNED}/.flowchad/skills/flow-atlas/scripts/compare-refs.sh --app . --mock .flowchad/mock --out out main HEAD
 `);

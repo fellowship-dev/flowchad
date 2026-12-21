@@ -120,6 +120,14 @@ come from the check of today's page, so a state that only the proposal has is no
 in the list, and the proposal is not searched for faults of its own: run
 `explore.mjs` on it for that.
 
+### On every pull request
+
+`action.yml` at the root of flowchad's repository runs flow-atlas's `compare-refs.sh` for
+a pull request's base and head, then `sides.mjs` by the `"*"` ways of `atlas/screens.json`;
+it keeps the atlas with the run, writes one comment listing only the states that are not
+the same, edits it on each push, and sets a commit status (`docs/pr-check.md`). The
+workflow `adopt.mjs` writes runs it. `scripts/pr-check.mjs` writes the comment and the status.
+
 ### As one file without frames
 
 For a host that shows one file and allows no frames:

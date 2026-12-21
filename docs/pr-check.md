@@ -1,0 +1,131 @@
+# The pull request check
+
+`action.yml` at the root of this repository is a GitHub Action, and the one way flowchad checks a pull request. The workflow that flow-mock's `adopt.mjs` writes (`.github/workflows/flowchad.yml`, from `flow-atlas/templates/compare-refs.yml`) runs it. On a pull request it:
+
+1. builds the app's mockup at the pull request's base and at its head, each from a worktree of its own, takes every state of the flow files in each and writes one atlas of both (flow-atlas's `compare-refs.sh`);
+2. brings the base and the head to every state by the ways of `atlas/screens.json` and says what differs (flow-mock's `sides.mjs`);
+3. keeps the atlas, every picture, its check and what differs with the run, as the artifact `flowchad-<name>`;
+4. sets the commit status `flowchad/<name>` on the head that was built;
+5. writes one comment on the pull request that lists only the states that are not the same, and edits that same comment on every later push. Only a comment written by the token's own login (`author`) is edited: anyone can paste the marker into a comment of theirs, and that one is left alone.
+
+Run by hand (`workflow_dispatch`) with `refs`, it puts any two or more refs in the atlas and compares the first with the last; there is no pull request, so the comment is in the run's summary only.
+
+The status fails when a ref was not built, when the head's charts and tables disagree (`flowfile.mjs --check`), when the atlas could not be written or misses a screen (`check-atlas.mjs`), or when a state could not be compared. A state that differs never fails it: showing the difference is the point. The same reasons fail the step, so the job is red too.
+
+A state whose way in `atlas/screens.json` is not one way for every build, under `"*"`, is **not comparable**: a way under a build's own name, or a `nearest`, means the builds get there differently, so one way cannot bring both sides to it. The comment lists it as "Not comparable" and the status does not fail on it. The atlas still shows it in each build.
+
+An open decision in the flow files (a **D-n** under Decisions) that `atlas/plan.mjs` maps no screens for does not fail the check either: it was there before the pull request. The atlas lists it under Decisions as a card of words, its ID and question, marked "No screens yet", with nothing to choose. Map each option to `{ build, state }` in the plan's `cards` to give it screens; a card that is mapped must have a screen for every option, or the atlas is not written and the check fails. An atlas of builds rather than refs (flow-atlas `--mockups` with a plan's `builds`) still refuses an open decision without screens.
+
+## What it needs
+
+The mockup in `.flowchad/mock/`, as `adopt.mjs` writes it and `flow-mock/references/setup.md` says how to adapt it:
+
+- `build.mjs`, run as `node build.mjs --app <worktree of the ref> --out <folder>`. Each ref is built by the head's `build.mjs`.
+- `flows/`, the flow files.
+- `atlas/plan.mjs`, the atlas's words.
+- `atlas/screens.json`, the way to each state, under `"*"` for every build.
+
+And flowchad at the same commit in `.flowchad/flowchad`, because the mockup imports its runtime from there. Node 20 or later.
+
+## Add it to an app
+
+Run `adopt.mjs` (`flow-mock/references/setup.md`): it writes `.github/workflows/flowchad.yml` with flowchad pinned to one commit. Adapt its lines marked ADAPT. It is this, with that commit in place of `<sha>`:
+
+```yaml
+name: flowchad
+
+on:
+  pull_request:
+    paths:
+      # ADAPT: the files the screens are made of, and the mockup itself.
+      - src/**
+      - .flowchad/mock/**
+      - .github/workflows/flowchad.yml
+  workflow_dispatch:
+    inputs:
+      refs:
+        description: Two or more branches, tags or commits, by spaces (main HEAD); the flow files are held to the last
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+concurrency:
+  group: flowchad-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  atlas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FLOWCHAD: <sha>
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../tools
+      ESBUILD_DIR: ${{ github.workspace }}/../tools
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Get flowchad at the commit this app pins
+        run: |
+          git init -q .flowchad/flowchad
+          git -C .flowchad/flowchad fetch -q --depth 1 https://github.com/fellowship-dev/flowchad "$FLOWCHAD"
+          git -C .flowchad/flowchad checkout -q FETCH_HEAD
+      # ADAPT: what the mockup's build.mjs needs, and a browser. Installed outside the checkout.
+      - name: Get the build tool and a browser
+        run: |
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npx playwright install --with-deps --only-shell chromium
+      - uses: fellowship-dev/flowchad@<sha>
+        with:
+          mock: .flowchad/mock
+          refs: ${{ inputs.refs }}
+          playwright-dir: ${{ env.PLAYWRIGHT_DIR }}
+```
+
+Inputs, all optional:
+
+| Input | Default | |
+|---|---|---|
+| `mock` | `.flowchad/mock` | the mockup's folder: `build.mjs`, `flows/`, `atlas/plan.mjs`, `atlas/screens.json` |
+| `build` | `build.mjs` in `mock` | the build of each ref |
+| `app` | `.` | the checkout whose refs are built |
+| `refs` | the pull request's base and head commits | two or more `[name=]<branch, tag or commit>` by spaces; the first is compared with the last |
+| `name` | `atlas` | names the comment, the status and the artifact: one per mockup |
+| `workers` | `6` | pages open at once while comparing |
+| `playwright-dir` | empty | a folder with playwright installed; empty installs `playwright@1` and Chromium |
+| `comment` | `true` | `false` leaves the comment and status out; the run's summary has the comment |
+| `token` | `github.token` | writes the comment and the status |
+| `author` | `github-actions[bot]` | the token's login: only a comment by it is edited. With an app's token, `<app>[bot]` |
+
+Outputs: `state` (`success` or `failure`), `comment-url`, `gallery-url`.
+
+Two mockups in one app are two steps with different `mock` and `name`: each has its own comment, status and artifact.
+
+## Forks and `pull_request_target`
+
+Use `pull_request`. On a pull request from a fork GitHub gives that event a token that can only read and no secrets, so the head's code, which the check runs, can reach nothing. The action sees the fork and leaves the comment in the run's summary instead of on the pull request.
+
+Do not switch to `pull_request_target` to get the comment on forks. That event runs with a token that can write and with the repository's secrets, and this check builds and runs the head's code: a fork could change `build.mjs` and take both. The action itself needs no secret, and it refuses to run on `pull_request_target`: it stops at its first step with an error, before it checks out or builds anything.
+
+Dependabot's pull requests get a token that can only read, as forks do, and GitHub answers 403 to a comment or a status. The action skips both on a run by `dependabot[bot]`; the run's summary has the comment.
+
+The permissions above are all it needs: `contents: read` to check out, `pull-requests: write` for the comment, `statuses: write` for the status.
+
+## In this repository
+
+`.github/workflows/pr-check.yml` runs the action (`uses: ./`) on pull requests that touch it, `flow-mock`, `flow-atlas` or `examples/ready-set-mail`. Here the mockup changes and the app stays at one commit, so each side is built by `examples/ready-set-mail/build-ref.mjs`: that ref's mockup around Ready Set Mail at the pinned commit. Its atlas files are `examples/ready-set-mail/atlas/`. `tests/pr_check_test.mjs` covers the comment, the status and the edit in place against a local stand-in for GitHub.
+
+## What it is not
+
+It compares two builds of a mockup, not the app's real server: see what `sides.mjs` leaves out in `flow-mock/SKILL.md`. It does not run `flow-gate`, which judges a walk against the rules and needs a walker's judgements. The gallery is an artifact of the run: download it (`gh run download <run> -n flowchad-atlas`) and open `atlas.html`.
+
+Not done yet (issue #27): a pass or fail for each flow, pictures of the differences in the comment, runs against the app's dev server, blocking a merge on a difference when a repository asks for it, and building only when the changed files touch the screens.

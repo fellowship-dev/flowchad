@@ -1,0 +1,220 @@
+name: Flowchad PR check
+description: An app's mockup at a pull request's base and head, side by side in one atlas kept with the run, one comment with the states that changed, and a commit status.
+author: Fellowship
+branding:
+  icon: layers
+  color: purple
+
+# One pipeline: flow-atlas's compare-refs.sh builds each ref with the app's own mockup
+# (.flowchad/mock, as flow-mock's adopt.mjs writes it), takes every state of its flow files and
+# writes the atlas; sides.mjs then brings the first and the last ref to every state by the ways
+# of atlas/screens.json and says what differs. Nothing is deployed.
+# The head's code is run: use it on `pull_request`, never on `pull_request_target`
+# (docs/pr-check.md says why). Needs Node 20 or later on the runner, `actions/checkout` with
+# `fetch-depth: 0`, and flowchad at the same commit in .flowchad/flowchad (the mockup imports it).
+
+inputs:
+  mock:
+    description: 'The mockup''s folder in the checkout: build.mjs, flows/, atlas/plan.mjs and atlas/screens.json'
+    default: .flowchad/mock
+  build:
+    description: The build each ref is made with, run as `node <build> --app <worktree of the ref> --out <folder>` (default <mock>/build.mjs)
+    default: ''
+  app:
+    description: The git checkout whose refs are built
+    default: .
+  refs:
+    description: Two or more refs by spaces, each [name=]<branch, tag or commit>; the first is compared with the last (default the pull request's base and head)
+    default: ''
+  name:
+    description: Names the comment, the commit status (flowchad/<name>) and the artifact (flowchad-<name>); one per mockup
+    default: atlas
+  workers:
+    description: Pages open at once while comparing
+    default: '6'
+  playwright-dir:
+    description: A folder where playwright is already installed; left empty, playwright@1 and Chromium are installed in the runner's temporary folder
+    default: ''
+  comment:
+    description: Write the comment and the commit status on the pull request (needs pull-requests and statuses write). Skipped by itself outside a pull request, and on one from a fork or by Dependabot, whose token cannot write
+    default: 'true'
+  token:
+    description: The token that writes the comment and the status
+    default: ${{ github.token }}
+  author:
+    description: The login of the token; only a comment by it is edited, so a marker someone else writes is left alone. Change it with the token (an app's token writes as <app>[bot])
+    default: github-actions[bot]
+
+outputs:
+  state:
+    description: success or failure, as the commit status says
+    value: ${{ steps.summary.outputs.state }}
+  comment-url:
+    description: The comment's address, when it was written
+    value: ${{ steps.post.outputs.url }}
+  gallery-url:
+    description: The artifact with the atlas of every ref
+    value: ${{ steps.gallery.outputs.artifact-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: What to compare
+      id: setup
+      shell: bash
+      env:
+        MOCK: ${{ inputs.mock }}
+        BUILD: ${{ inputs.build }}
+        NAME: ${{ inputs.name }}
+        GIVEN: ${{ inputs.refs }}
+        BASE_REF: ${{ github.base_ref }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_REF: ${{ github.head_ref }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        OUT: ${{ runner.temp }}/flowchad-pr-check
+      run: |
+        set -eu
+        # It builds and runs the head's code: never with the write token and secrets of pull_request_target.
+        [ "$GITHUB_EVENT_NAME" = pull_request_target ] && { echo "::error::flowchad: never run on pull_request_target: it would build the head's code with a token that writes and the repository's secrets; use pull_request (docs/pr-check.md)"; exit 2; }
+        case "$NAME" in ''|*[!A-Za-z0-9._-]*) echo "::error::flowchad: \"$NAME\" is not a name: letters, digits, dots, dashes and underscores"; exit 2 ;; esac
+        build="${BUILD:-$MOCK/build.mjs}"
+        for need in "$build" "$MOCK/flows" "$MOCK/atlas/plan.mjs" "$MOCK/atlas/screens.json"; do
+          [ -e "$need" ] || { echo "::error::flowchad: $need is not there (.flowchad/skills/flow-mock/references/setup.md)"; exit 2; }
+        done
+        if [ -n "$GIVEN" ]; then
+          refs=$(printf %s "$GIVEN" | tr -s ' \n' '  ')
+        elif [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+          refs="base-$(printf %s "$BASE_REF" | tr -c 'A-Za-z0-9._-' '-')=$BASE_SHA head-$(printf %s "$HEAD_REF" | tr -c 'A-Za-z0-9._-' '-')=$HEAD_SHA"
+        else
+          echo "::error::flowchad: no refs: run it on pull_request, or give refs"; exit 2
+        fi
+        rm -rf "$OUT" && mkdir -p "$OUT"
+        { echo "name=$NAME"; echo "build=$build"; echo "refs=$refs"; echo "out=$OUT"; } >> "$GITHUB_OUTPUT"
+
+    - name: Get a browser
+      id: browser
+      shell: bash
+      env:
+        GIVEN: ${{ inputs.playwright-dir }}
+        DIR: ${{ runner.temp }}/flowchad-playwright
+      run: |
+        set -eu
+        if [ -n "$GIVEN" ]; then echo "dir=$GIVEN" >> "$GITHUB_OUTPUT"; exit 0; fi
+        mkdir -p "$DIR" && cd "$DIR"
+        npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+        npx playwright install --with-deps --only-shell chromium
+        echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+    - name: The head's charts agree with their tables
+      id: charts
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        FLOWS: ${{ inputs.mock }}/flows
+      run: |
+        if node "$SKILLS/flow-walk/scripts/flowfile.mjs" "$FLOWS" --check; then charts=ok; else charts=disagree; fi
+        echo "charts=$charts" >> "$GITHUB_OUTPUT"
+
+    # compare-refs.sh checks each ref before git sees it (refs.mjs); the words are split, never globbed.
+    - name: Build each ref, take every screen, write the atlas and read it
+      id: atlas
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        PLAYWRIGHT_DIR: ${{ steps.browser.outputs.dir }}
+        APP: ${{ inputs.app }}
+        MOCK: ${{ inputs.mock }}
+        BUILD: ${{ steps.setup.outputs.build }}
+        REFS: ${{ steps.setup.outputs.refs }}
+        OUT: ${{ steps.setup.outputs.out }}
+      run: |
+        set +e -f
+        bash "$SKILLS/flow-atlas/scripts/compare-refs.sh" --app "$APP" --mock "$MOCK" --build "$BUILD" --out "$OUT" $REFS
+        case $? in 0) atlas=ok ;; 1) atlas=missing ;; *) atlas=none ;; esac
+        [ -f "$OUT/atlas.html" ] || atlas=none
+        echo "atlas=$atlas" >> "$GITHUB_OUTPUT"
+
+    - name: Bring the first and the last ref to every state, and see what differs
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        PLAYWRIGHT_DIR: ${{ steps.browser.outputs.dir }}
+        MOCK: ${{ inputs.mock }}
+        WORKERS: ${{ inputs.workers }}
+        OUT: ${{ steps.setup.outputs.out }}
+      run: |
+        node "$SKILLS/flow-mock/scripts/pr-check.mjs" ways --screens "$MOCK/atlas/screens.json" --out "$OUT/ways.json" || exit 0
+        [ -f "$OUT/built/refs.json" ] || { echo "No ref was built: nothing to compare"; exit 0; }
+        first=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).refs; process.stdout.write(r[0].dir)' "$OUT/built/refs.json")
+        last=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).refs; process.stdout.write(r[r.length - 1].dir)' "$OUT/built/refs.json")
+        [ -f "$first/app.html" ] && [ -f "$last/app.html" ] || { echo "A side was not built: nothing to compare"; exit 0; }
+        node "$SKILLS/flow-mock/scripts/sides.mjs" --before "$first" --after "$last" --plan "$MOCK/atlas/plan.mjs" --flows "$MOCK/flows" \
+          --report "$OUT/ways.json" --out "$OUT/found" --workers "$WORKERS" || true
+
+    - name: Keep the atlas with the run
+      id: gallery
+      uses: actions/upload-artifact@v7
+      with:
+        name: flowchad-${{ steps.setup.outputs.name }}
+        path: |
+          ${{ steps.setup.outputs.out }}/atlas.html
+          ${{ steps.setup.outputs.out }}/shots
+          ${{ steps.setup.outputs.out }}/check
+          ${{ steps.setup.outputs.out }}/found
+          ${{ steps.setup.outputs.out }}/ways.json
+          ${{ steps.setup.outputs.out }}/built/refs.json
+        if-no-files-found: warn
+
+    - name: What the check says
+      id: summary
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        NAME: ${{ steps.setup.outputs.name }}
+        OUT: ${{ steps.setup.outputs.out }}
+        CHARTS: ${{ steps.charts.outputs.charts }}
+        ATLAS: ${{ steps.atlas.outputs.atlas }}
+        GALLERY: ${{ steps.gallery.outputs.artifact-url }}
+        RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        set -eu
+        node "$SKILLS/flow-mock/scripts/pr-check.mjs" summary --name "$NAME" --refs "$OUT/built/refs.json" --sides "$OUT/found/sides.json" \
+          --ways "$OUT/ways.json" --charts "$CHARTS" --atlas "$ATLAS" --gallery "$GALLERY" --run "$RUN" --out "$OUT"
+        cat "$OUT/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        echo "state=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).state)' "$OUT/status.json")" >> "$GITHUB_OUTPUT"
+
+    - name: Write the commit status and the comment
+      id: post
+      if: inputs.comment == 'true' && github.event.pull_request.number
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        NAME: ${{ steps.setup.outputs.name }}
+        OUT: ${{ steps.setup.outputs.out }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        COMMENT_AUTHOR: ${{ inputs.author }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        FROM: ${{ github.event.pull_request.head.repo.full_name }}
+        ACTOR: ${{ github.actor }}
+      run: |
+        set -eu
+        if [ "$FROM" != "$GITHUB_REPOSITORY" ]; then
+          echo "A pull request from a fork: its token cannot write, so the comment is in the run's summary only."
+          exit 0
+        fi
+        if [ "$ACTOR" = "dependabot[bot]" ]; then
+          echo "A run of Dependabot: its token cannot write, so the comment is in the run's summary only."
+          exit 0
+        fi
+        # The status goes on the last ref as built (status.json's sha); HEAD_SHA only when none was resolved.
+        said=$(node "$SKILLS/flow-mock/scripts/pr-check.mjs" post --name "$NAME" --comment "$OUT/comment.md" --status "$OUT/status.json")
+        echo "$said"
+        echo "url=${said#* }" >> "$GITHUB_OUTPUT"
+
+    - name: Fail with the status
+      if: steps.summary.outputs.state != 'success'
+      shell: bash
+      run: |
+        echo "::error::flowchad: the check fails; the comment and the run's summary say why"
+        exit 1

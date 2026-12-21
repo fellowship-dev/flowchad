@@ -103,6 +103,13 @@ test('the command writes the file from a folder of pictures, and says what is no
   assert.equal(bad.status, 2); assert.match(bad.stderr, /usage/);
 });
 
+test('a gallery of builds still refuses an open decision without screens: exit 2, as before', () => {
+  const at = writeFixture(path.join(tmp, 'nocards'));
+  fs.writeFileSync(at.plan, fs.readFileSync(at.plan, 'utf8').replace(/^export const cards = .*$/m, 'export const cards = {};'));
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/mockup-atlas.mjs', import.meta.url)), '--flows', at.flows, '--plan', at.plan, '--shots', at.shots, '--out', path.join(tmp, 'nocards', 'atlas.html')], { encoding: 'utf8' });
+  assert.equal(run.status, 2, run.stdout + run.stderr); assert.match(run.stderr, /DM-1 is open and has no screens/);
+});
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures) { console.log(`${failures} failed`); process.exit(1); }
 console.log('all passed');
