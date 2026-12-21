@@ -11,8 +11,10 @@
 //       --plan <plan.mjs> --flows <folder> --report <report.json> --out <folder> [--workers 6]
 //
 // The report is explore.mjs's, or any file with its `paths`. Writes sides.json, for
-// page.mjs, and before/ and after/, two sides that flow-diff can read. Exit: 0 both
-// were compared in every state, 1 in one they could not be, 2 bad input.
+// page.mjs, and before/ and after/, two sides that flow-diff can read. A side built before
+// the mount contract (gallery.mjs) is not comparable: sides.json then has `apart`, the
+// reason, and no states. Exit: 0 both were compared in every state, or are not comparable,
+// 1 in one they could not be, 2 bad input.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,7 +27,7 @@ import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { buildId, pageData, sumOf } from './page.mjs';
 import { clock } from './clock.mjs';
 import { eyes } from './read.mjs';
-import { mountStory } from './gallery.mjs';
+import { UNMOUNTABLE, canMount, mountStory } from './gallery.mjs';
 import { PRESSED_AT, SIZES } from './photograph.mjs';
 
 const quoted = (list) => { const cut = list.slice(0, 3).map((t) => `“${t.length > 60 ? `${t.slice(0, 60).replace(/\W+\w*$/, '')}…` : t}”`); if (list.length > 3) cut.push(`${list.length - 3} more`); return cut.length < 2 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut.at(-1)}`; };
@@ -356,6 +358,15 @@ function setAside(pair) {
   for (const l of both) l.page = l.page.filter((n, i) => !(level ? all.has(i) : l.varies.includes(i)));
 }
 
+// Why the two sides are not comparable at all, or null: a side that cannot be mounted.
+export async function notComparable(browser, sides) {
+  for (const [side, dir] of Object.entries(sides)) {
+    const page = await browser.newPage();
+    try { if (!await canMount(page, pathToFileURL(path.resolve(dir, 'app.html')).href)) return `${side === 'before' ? 'Today’s page' : 'The proposal'}: ${UNMOUNTABLE}`; } finally { await page.close(); }
+  }
+  return null;
+}
+
 export async function lookAtBoth({ browser, before, after, states, workers = 6, out, tell = () => {} }) {
   const urls = { before, after }; for (const side of Object.keys(urls)) { fs.mkdirSync(path.join(out, side), { recursive: true }); urls[side] = pathToFileURL(path.resolve(urls[side], 'app.html')).href; }
   const at = Date.now(); let visits = 0; const opened = pagesOf(browser, workers, at); // one time of day for every visit
@@ -407,8 +418,15 @@ async function main(argv) {
   const states = pageData(readFlowFiles([flowDir]), plan, { findings: [], ...JSON.parse(fs.readFileSync(reportFile, 'utf8')) }).groups.flatMap((g) => g.states);
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
   // what changed is drawn with all that is around it, as on a page that had it from the start
-  const browser = await chromium.launch({ args: ['--disable-partial-raster'] }); const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out, tell: (line) => process.stderr.write(`${line}\n`) }); await browser.close();
+  const browser = await chromium.launch({ args: ['--disable-partial-raster'] });
   const builds = { before: buildId(before), after: buildId(after) };
+  const apart = await notComparable(browser, { before, after });
+  if (apart) {
+    await browser.close(); fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, apart, states: {} }, null, 1)}\n`);
+    process.stdout.write(`Not comparable: ${apart}\n`); return;
+  }
+  const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out, tell: (line) => process.stderr.write(`${line}\n`) }); await browser.close();
   fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, states: found }, null, 1)}\n`);
   for (const [side, name] of [['before', 'Today'], ['after', 'Proposed']]) fs.writeFileSync(path.join(out, side, 'side.json'), `${JSON.stringify({ name, states: states.map(({ id }) => ({ id, shots: Object.fromEntries(Object.keys(SIZES).map((z) => [z, `${id}-${z}.png`]).filter(([, f]) => fs.existsSync(path.join(out, side, f)))), notes: {} })) }, null, 1)}\n`);
   for (const [id, { verdict, says }] of Object.entries(found)) process.stdout.write(`${verdict.padEnd(8)} ${id}${verdict === 'same' ? '' : `: ${says}`}\n`);

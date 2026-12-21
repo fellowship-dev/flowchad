@@ -1,6 +1,7 @@
 // gallery_test.mjs — a page built on runtime/mock.js is a Playwright gallery: nothing shows
 // until window.mount({ story, props }), which resolves at the state, refuses what it cannot
 // do, and is what mountStory (scripts/gallery.mjs) and Playwright's own `mount` fixture use.
+// A build from before that contract is not comparable, in sides.mjs and in the atlas, never a fault.
 //
 //   PLAYWRIGHT_DIR=<folder with playwright and @playwright/test> node tests/gallery_test.mjs
 import assert from 'node:assert/strict';
@@ -10,7 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { mountStory } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
+import { UNMOUNTABLE, canMount, mountStory } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
+import { notComparable } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
 
 const PW = process.env.PLAYWRIGHT_DIR || process.cwd();
 const { chromium } = createRequire(path.join(PW, 'noop.js'))('playwright');
@@ -40,6 +42,10 @@ const answer = { do: 'answer', call: 'load' };
 const found = { paths: { 'f.loading': { scenario: 'usual', steps: [] }, 'f.shown': { scenario: 'usual', steps: [answer] }, 'f.none': { scenario: 'empty', steps: [answer] }, 'f.failed': { scenario: 'usual', steps: [{ do: 'fail', call: 'load' }] } } };
 fs.writeFileSync(path.join(tmp, 'found.json'), JSON.stringify(found));
 const url = pathToFileURL(path.join(tmp, 'app.html')).href;
+// A build of an older flowchad: it shows its first story by itself, and has no window.mount.
+const old = path.join(tmp, 'old'); fs.mkdirSync(old);
+fs.writeFileSync(path.join(old, 'app.html'), '<!doctype html><body><div id="root"><ul><li>An item</li></ul></div><script>globalThis.flowMock = { ready: true };</script></body>');
+const now = path.join(tmp, 'now'); fs.mkdirSync(now); fs.copyFileSync(path.join(tmp, 'app.html'), path.join(now, 'app.html'));
 
 const browser = await chromium.launch();
 const fresh = async () => (await browser.newContext()).newPage();
@@ -73,7 +79,25 @@ try {
     const frame = await (await page.waitForSelector('iframe')).contentFrame(); await frame.waitForFunction(() => globalThis.flowMock?.ready);
     assert.equal(await lit(frame), 'f.none');
   });
+  await test('a build from before the mount contract is not comparable, with the reason', async () => {
+    assert.equal(await canMount(await fresh(), url), true);
+    assert.equal(await canMount(await fresh(), pathToFileURL(path.join(old, 'app.html')).href), false);
+    assert.equal(await mountStory(await fresh(), pathToFileURL(path.join(old, 'app.html')).href, { story: 'usual' }), UNMOUNTABLE);
+    assert.equal(await notComparable(browser, { before: old, after: now }), `Today’s page: ${UNMOUNTABLE}`);
+    assert.equal(await notComparable(browser, { before: now, after: now }), null);
+  });
 } finally { await browser.close(); }
+
+await test('the atlas takes no screen of such a build, misses none, and says why', () => {
+  const screens = path.join(tmp, 'screens.json'); const shots = path.join(tmp, 'shots');
+  fs.writeFileSync(screens, JSON.stringify({ screens: { 'f.shown': { '*': { scenario: 'usual', steps: [answer] } } } }));
+  const r = spawnSync(process.execPath, [path.join(here, '../.flowchad/skills/flow-atlas/scripts/photograph-mockups.mjs'), '--build', `base=${old}`, '--build', `head=${now}`, '--screens', screens, '--out', shots], { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_DIR: PW } });
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  const got = JSON.parse(fs.readFileSync(path.join(shots, 'shots.json'), 'utf8'));
+  assert.deepEqual(got.apart, [{ build: 'base', why: UNMOUNTABLE }]); assert.deepEqual(got.missed, []);
+  assert.deepEqual(Object.keys(got.shots), ['head f.shown']); assert.match(r.stdout, /1 not comparable/);
+});
+
 
 await test('Playwright\'s own mount fixture opens every state', () => {
   const r = spawnSync(path.join(PW, 'node_modules/.bin/playwright'), ['test', '-c', path.join(here, 'gallery.config.mjs')], { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_DIR: PW, GALLERY: tmp, FOUND: path.join(tmp, 'found.json') } });

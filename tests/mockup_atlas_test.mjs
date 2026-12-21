@@ -67,6 +67,13 @@ test('what was not taken is listed at the end, with why', () => {
   const unchecked = shotsFor([['proposed', 'demo.start'], ['proposed', 'demo.done'], ['option', 'demo.start']]); unchecked.shots['proposed demo.done'].checked = false;
   assert.equal((renderAtlas(data({ shots: unchecked }), fake).match(/Proposed, not checked/g) || []).length, 1);
 });
+test('a build from before the mount contract is not comparable: said in each frame and at the end, the proposal still complete', () => {
+  const base = shotsFor([['proposed', 'demo.start'], ['proposed', 'demo.done'], ['option', 'demo.start']]); base.apart = [{ build: 'today', why: 'it was built before flowchad’s mount contract' }];
+  const d = data({ shots: base }); assert.equal(d.complete, true);
+  assert.ok(d.gaps.includes('As it is: not comparable: it was built before flowchad’s mount contract'));
+  const html = renderAtlas(d, fake);
+  for (const id of ['start', 'done']) assert.match(html.match(new RegExp(`id="s-demo-${id}"[\\s\\S]*?</article>`))[0], /data-build="today"><figcaption>[^]*?Not comparable: see <a href="#gaps">/);
+});
 test('the page: one file, every anchor it links to is on it, proposed screens labelled, each picture once', () => {
   const d = data(); const html = renderAtlas(d, fake);
   assert.doesNotMatch(html.replace(/<script>[\s\S]*?<\/script>/g, ''), /\ssrc=|<link|<iframe|@import|url\(/);

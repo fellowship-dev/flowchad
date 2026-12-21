@@ -13,7 +13,9 @@
 // screens.json: { "screens": { "<state id>": { "<build>": { "scenario": "...",
 //   "steps": [...], "nearest": true? } } } }. A build that is not given is skipped. The
 // build "*" is the way for every build the state does not name: a build that does not
-// get there by it does not have that state, which is said (absent), not a fault.
+// get there by it does not have that state, which is said (absent), not a fault. A build
+// made before flowchad's mount contract cannot be brought to any state: it is not
+// comparable (apart, with the reason), and none of its screens is taken or missed.
 // Writes <out>/shots.json and one JPEG per screen and phone.
 // Exit: 0 every screen asked of a build by name taken, 1 some missed (listed in shots.json), 2 bad input.
 
@@ -23,7 +25,7 @@ import { createRequire } from 'node:module';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { buildId } from '../../flow-mock/scripts/page.mjs';
 import { serve } from '../../flow-mock/scripts/photograph.mjs';
-import { mountStory } from '../../flow-mock/scripts/gallery.mjs';
+import { UNMOUNTABLE, canMount, mountStory } from '../../flow-mock/scripts/gallery.mjs';
 import { SIZES, shotKey, slug } from './mockup-atlas.mjs';
 
 export class ShotError extends Error {}
@@ -90,7 +92,12 @@ async function main(argv) {
   fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch(); const shots = {}; const missed = []; const absent = [];
   const served = Object.fromEntries(await Promise.all(Object.entries(builds).map(async ([name, dir]) => [name, await serve(dir)])));
-  for (const one of list) {
+  const apart = [];
+  for (const [name, { url }] of Object.entries(served)) {
+    const page = await browser.newPage();
+    try { if (!await canMount(page, `${url}app.html`)) { apart.push({ build: name, why: UNMOUNTABLE }); process.stdout.write(`${name}: not comparable: ${UNMOUNTABLE}\n`); } } finally { await page.close(); }
+  }
+  for (const one of list.filter((o) => !apart.some((a) => a.build === o.build))) {
     const entry = { nearest: one.nearest, checked: true, notes: [] };
     for (const size of Object.keys(SIZES)) {
       const file = `${one.build}-${slug(one.state)}-${size}.jpg`;
@@ -105,8 +112,8 @@ async function main(argv) {
   }
   for (const s of Object.values(served)) s.close();
   await browser.close();
-  fs.writeFileSync(path.join(out, 'shots.json'), `${JSON.stringify({ taken: new Date().toISOString().slice(0, 10), builds: Object.fromEntries(Object.entries(builds).map(([n, d]) => [n, buildId(d)])), ...(refs ? { refs } : {}), shots, missed, absent }, null, 1)}\n`);
-  process.stdout.write(`${Object.keys(shots).length} screens in ${Object.keys(builds).length} builds at ${Object.keys(SIZES).length} sizes, ${missed.length} missed, ${absent.length} not in their build\n`);
+  fs.writeFileSync(path.join(out, 'shots.json'), `${JSON.stringify({ taken: new Date().toISOString().slice(0, 10), builds: Object.fromEntries(Object.entries(builds).map(([n, d]) => [n, buildId(d)])), ...(refs ? { refs } : {}), shots, missed, absent, apart }, null, 1)}\n`);
+  process.stdout.write(`${Object.keys(shots).length} screens in ${Object.keys(builds).length} builds at ${Object.keys(SIZES).length} sizes, ${missed.length} missed, ${absent.length} not in their build${apart.length ? `, ${apart.length} not comparable` : ''}\n`);
   if (missed.length) process.exitCode = 1;
 }
 

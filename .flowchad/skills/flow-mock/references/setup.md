@@ -87,6 +87,11 @@ the app may use the build with Playwright's own fixture, with `baseURL` at its
 `app.html`: `await mount('usual', { steps, still: true })`. `tests/gallery.spec.mjs`
 in flowchad's repository does that for every state in a report.
 
+A build made by a flowchad from before this contract has no `window.mount`, so no
+state can be asked of it: a pull request's base, say, when the pull request moves
+flowchad's pin. `sides.mjs` and the atlas then say the two are **not comparable**,
+with that reason, and do not fail; build both refs with one flowchad to compare them.
+
 When the app retries failed calls with a wait, skip the wait while `mock.hurry()`
 is true; keep the number of tries.
 
