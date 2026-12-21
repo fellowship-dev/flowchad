@@ -10,7 +10,7 @@ name: pr check
 on:
   # No paths: every commit of main has its gallery (docs/pr-check.md, how far a gallery lags).
   push:
-    branches: [main, nob/gallery-push]
+    branches: [main]
   pull_request:
     paths:
       - action.yml
