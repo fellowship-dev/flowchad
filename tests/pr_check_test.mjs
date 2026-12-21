@@ -100,6 +100,25 @@ test('an atlas that was not written, or misses a screen, fails it; with more ref
   assert.equal(status.sha, '2222222bbbb');
 });
 
+test('one ref is a gallery: it names the commit it was built from, compares nothing, and passes when built', () => {
+  const one = { refs: [{ name: 'main', ref: SHA, sha: SHA, dir: '/x/main', built: true }] };
+  const { comment, status } = summarize({ name: 'shop', refs: one, gallery: 'https://g/1', run: 'https://r/1' });
+  assert.ok(comment.startsWith(marker('shop')));
+  assert.match(comment, new RegExp(`The gallery of \`main\`, built from commit \`${SHA}\``));
+  assert.match(comment, /\(https:\/\/g\/1\)/); assert.doesNotMatch(comment, /beside|nothing was compared|No state differs/);
+  assert.deepEqual(status, { state: 'success', description: 'Gallery of main at aaaaaaa.', context: context('shop'), sha: SHA });
+});
+
+test('a gallery fails when its ref was not built, its charts disagree, or its atlas misses a screen, and still names the commit', () => {
+  const one = (built) => ({ refs: [{ name: 'main', ref: SHA, sha: SHA, dir: '/x/main', built, ...(built ? {} : { why: 'its build failed: no vite' }) }] });
+  const a = summarize({ name: 'shop', refs: one(false) });
+  assert.equal(a.status.state, 'failure'); assert.equal(a.status.description, 'Gallery of main at aaaaaaa: main was not built: its build failed: no vite');
+  assert.match(a.comment, /The gallery fails:\n\n- main was not built/);
+  assert.match(summarize({ name: 'shop', refs: one(true), charts: 'disagree' }).status.description, /its charts and tables disagree/);
+  assert.match(summarize({ name: 'shop', refs: one(true), atlas: 'missing' }).status.description, /misses a screen/);
+  assert.throws(() => summarize({ name: 'shop', refs: { refs: [] } }), CheckError);
+});
+
 test('a name that could break the marker is refused', () => {
   assert.throws(() => summarize({ name: 'a b-->', refs: refs() }), CheckError);
 });
@@ -169,6 +188,18 @@ test('the status is set on the head that was built', () => {
   assert.equal(summarize({ name: 'shop', refs: refs(), sides: sides({ 'a.b': SAME }) }).status.sha, '2222222bbbb');
 });
 
+test('on a push there is no pull request: the status is set on the commit and no comment is read or written', async () => {
+  const { server, state, api } = await fakeGitHub();
+  try {
+    const before = state.comments.length;
+    const s = summarize({ name: 'shop', refs: { refs: [{ name: 'main', ref: SHA, sha: SHA, dir: '/x/main', built: true }] } });
+    assert.deepEqual(await post({ api, token: 't0k', repo: 'o/r', pr: '', sha: SHA, name: 'shop', ...s }), { url: null, edited: false });
+    assert.deepEqual(state.calls, [`POST /repos/o/r/statuses/${SHA}`]);
+    assert.deepEqual(state.statuses.map((x) => [x.state, x.context, x.description]), [['success', 'flowchad/shop', 'Gallery of main at aaaaaaa.']]);
+    assert.equal(state.comments.length, before);
+  } finally { server.close(); }
+});
+
 test('GitHub refusing is an error, and bad input never reaches it', async () => {
   const { server, api } = await fakeGitHub();
   try {
@@ -193,9 +224,18 @@ test('action.yml runs the scripts it names, pins playwright and its actions, and
     const f = path.relative(root, file); const text = fs.readFileSync(file, 'utf8');
     // in any form: `pull_request_target:`, `on: pull_request_target` or `on: [push, pull_request_target]`
     assert.doesNotMatch(text.replace(/(^|\s)#.*$/gm, ''), /\bpull_request_target\b/, `${f} runs on pull_request_target`);
-    // each package on an install line: playwright and @playwright/test, both at @1
-    for (const [line] of text.matchAll(/npm install[^\n]*/g)) for (const m of line.matchAll(/(?<=\s)(@playwright\/test|playwright)(@\S*)?(?=\s|$)/g)) assert.equal(m[2], '@1', `${f} installs ${m[1]} without @1`);
+    // each package on an install line: playwright and @playwright/test, at @1 or one exact 1.x.y;
+    // the mockup workflows at one exact version, the same for both, so a new release cannot move them
+    const exact = /^mockup(-[\w-]+)?\.yml$/.test(path.basename(f)); const versions = new Set();
+    for (const [line] of text.matchAll(/npm install[^\n]*/g)) {
+      for (const m of line.matchAll(/(?<=\s)(@playwright\/test|playwright)(@\S*)?(?=\s|$)/g)) {
+        assert.match(m[2] || '', exact ? /^@1\.\d+\.\d+$/ : /^@1(\.\d+\.\d+)?$/, `${f} installs ${m[1]} at ${m[2] || 'no version'}, not ${exact ? 'one exact 1.x.y' : '@1 or an exact 1.x.y'}`);
+        versions.add(m[2]);
+      }
+    }
+    if (exact) assert.equal(versions.size, 1, `${f} installs playwright at ${[...versions].join(' and ') || 'no version'}: one exact version`);
   }
+  for (const f of ['mockup.yml', 'mockup-ready-set-mail.yml']) assert.ok(fs.existsSync(path.join(workflows, f)), `${f}: the workflow whose playwright is pinned is not there`);
 });
 
 test('action.yml stops on pull_request_target before it builds anything', () => {
@@ -208,6 +248,26 @@ test('action.yml stops on pull_request_target before it builds anything', () => 
   assert.equal(target.status, 2); assert.match(target.stdout, /never run on pull_request_target/);
   const pr = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...env, GITHUB_EVENT_NAME: 'pull_request' } });
   assert.doesNotMatch(pr.stdout, /pull_request_target/, 'pull_request goes on to its own checks');
+});
+
+test('action.yml on a push builds the one commit pushed, as its gallery, named after its branch', () => {
+  const action = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
+  const setup = action.slice(action.indexOf('id: setup'));
+  const lines = setup.slice(setup.indexOf('run: |\n') + 'run: |\n'.length).split('\n');
+  const script = lines.slice(0, lines.findIndex((l) => l.trim() && !l.startsWith('        '))).map((l) => l.slice(8)).join('\n');
+  const mock = fs.mkdtempSync(path.join(os.tmpdir(), 'flowchad-push-'));
+  for (const f of ['build.mjs', 'atlas/plan.mjs', 'atlas/screens.json']) { fs.mkdirSync(path.dirname(path.join(mock, f)), { recursive: true }); fs.writeFileSync(path.join(mock, f), ''); }
+  fs.mkdirSync(path.join(mock, 'flows'));
+  const run = (extra) => { const out = path.join(mock, `out-${Math.random()}`); const r = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, MOCK: mock, BUILD: '', NAME: 'atlas', GIVEN: '', BASE_SHA: '', HEAD_SHA: '', PUSHED: '', PUSHED_REF: '', OUT: path.join(mock, 'o'), GITHUB_OUTPUT: out, ...extra } }); return { ...r, said: fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : '' }; };
+  const push = run({ GITHUB_EVENT_NAME: 'push', PUSHED: SHA, PUSHED_REF: 'main' });
+  assert.equal(push.status, 0, push.stdout + push.stderr);
+  assert.match(push.said, new RegExp(`^refs=main=${SHA}$`, 'm')); assert.match(push.said, /^mode=gallery$/m);
+  assert.match(run({ GITHUB_EVENT_NAME: 'push', PUSHED: SHA, PUSHED_REF: 'release/1 x' }).said, new RegExp(`^refs=release-1-x=${SHA}$`, 'm'), 'a branch name is made safe as the ref\'s name');
+  assert.match(run({ GITHUB_EVENT_NAME: 'pull_request', BASE_SHA: SHA, HEAD_SHA: SHA, BASE_REF: 'main', HEAD_REF: 'b' }).said, /^mode=compare$/m);
+  assert.match(run({ GITHUB_EVENT_NAME: 'workflow_dispatch', GIVEN: 'main' }).said, /^mode=gallery$/m, 'one ref given is its gallery');
+  const none = run({ GITHUB_EVENT_NAME: 'workflow_dispatch' });
+  assert.equal(none.status, 2); assert.match(none.stdout, /no refs/);
+  assert.match(action, /if: steps\.setup\.outputs\.mode == 'compare'/, 'a gallery skips sides.mjs: nothing to compare');
 });
 
 await pending;

@@ -1,5 +1,13 @@
 # Flow Atlas changes
 
+## 2026-12-21 — One ref is its gallery, on every push to main
+
+`compare-refs.sh` takes one ref: the atlas is that build's gallery, every state with its
+ref and commit and no picker. The workflow `adopt.mjs` writes runs on every push to main
+too: the action builds the commit pushed, keeps its gallery as the artifact
+`flowchad-atlas`, and sets the status `flowchad/atlas` naming the commit (no comment). An
+app that adopted before pins a new commit and adds `push: branches: [main]` to get it.
+
 ## 2026-12-20 — The workflow runs flowchad's PR check
 
 The workflow `adopt.mjs` writes (`templates/compare-refs.yml`) now runs flowchad's action

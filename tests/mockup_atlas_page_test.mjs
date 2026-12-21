@@ -103,8 +103,23 @@ await test('compare-refs.sh: two refs built, every screen taken, the page writte
   const shots = JSON.parse(fs.readFileSync(path.join(compared, 'shots/shots.json'), 'utf8'));
   assert.deepEqual(shots.refs.map((r) => [r.name, r.built]), [['main', true], ['nob-phone', true]]);
   assert.deepEqual(shots.absent.map((a) => [a.build, a.state]), [['main', 'demo.done']]); assert.deepEqual(shots.missed, []);
-  const bad = spawnSync('bash', [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/compare-refs.sh', import.meta.url)), '--app', app, '--mock', mock, '--out', compared, 'main'], { encoding: 'utf8' });
-  assert.equal(bad.status, 2, 'one ref is no comparison'); assert.match(bad.stderr, /usage/);
+  const bad = spawnSync('bash', [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/compare-refs.sh', import.meta.url)), '--app', app, '--mock', mock, '--out', compared], { encoding: 'utf8' });
+  assert.equal(bad.status, 2, 'no ref'); assert.match(bad.stderr, /usage/);
+});
+// One ref is that ref's gallery, as a push to main publishes it. Its plan maps no card, so the
+// open decision waits; a card mapped to a build that is not there would fail it.
+const galleryMock = path.join(tmp, 'gallery-mock'); fs.cpSync(mock, galleryMock, { recursive: true });
+fs.writeFileSync(path.join(galleryMock, 'atlas/plan.mjs'), "export const title = 'One ref';\n");
+const gallery = path.join(tmp, 'gallery');
+await test('compare-refs.sh: one ref is its gallery, every screen of that build, with no picker', async () => {
+  const run = spawnSync('bash', [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/compare-refs.sh', import.meta.url)), '--app', app, '--mock', galleryMock, '--out', gallery, 'nob/phone'], { encoding: 'utf8', env: process.env });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const shots = JSON.parse(fs.readFileSync(path.join(gallery, 'shots/shots.json'), 'utf8'));
+  assert.deepEqual(shots.refs.map((r) => [r.name, r.built]), [['nob-phone', true]]); assert.deepEqual(shots.missed, []);
+  const page = await browser.newPage({ viewport: WIDTHS[0] }); await page.goto(pathToFileURL(path.join(gallery, 'atlas.html')).href);
+  assert.equal(await page.locator('select[data-side]').count(), 0);
+  assert.deepEqual(await page.locator('#s-demo-done .frame:not([hidden])').evaluateAll((all) => all.map((f) => f.dataset.build)), ['nob-phone']);
+  await page.close();
 });
 await test('the picker shows any two of the refs side by side', async () => {
   const page = await browser.newPage({ viewport: WIDTHS[0] }); await page.goto(pathToFileURL(path.join(compared, 'atlas.html')).href);

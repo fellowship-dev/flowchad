@@ -95,6 +95,14 @@ test('a plan of today and a proposal has no picker; with more than two to show i
   const s = refShots(); const withToday = atlasData({ flows: flows(), plan: { ...refPlan, builds: { today: { kind: 'today', label: 'Today' } } }, shots: { ...s, shots: { ...s.shots, ...shotsFor([['today', 'demo.start']]).shots } } });
   assert.equal(withToday.pick.left, 'today'); assert.equal(withToday.pick.builds.length, 4);
 });
+test('one ref is its gallery: every state of that build, labelled by its ref and commit, and no picker', () => {
+  const one = { ...shotsFor([['main', 'demo.start'], ['main', 'demo.done']]), builds: { main: 'a' }, refs: [{ name: 'main', ref: 'main', sha: mainSha, built: true }] };
+  const d = atlasData({ flows: flows(), plan: { title: 'Gallery' }, shots: one });
+  assert.equal(d.proposed, 'main'); assert.equal(d.complete, true); assert.equal(d.pick, null);
+  assert.deepEqual(d.groups[0].states.map((s) => s.frames.map((f) => [f.build, !!f.shot])), [[['main', true]], [['main', true]]]);
+  const html = renderAtlas(d, fake);
+  assert.doesNotMatch(html, /<select data-side/); assert.match(html, new RegExp(`<b>main</b> <code>${mainSha.slice(0, 7)}</code>`));
+});
 
 test('adopt: the example copied in, its imports of flowchad pointed at the pinned copy, nothing of the app overwritten', () => {
   assert.equal(repoint("import { x } from '../../.flowchad/skills/flow-mock/runtime/mock.js';"), "import { x } from '../flowchad/.flowchad/skills/flow-mock/runtime/mock.js';");
@@ -108,7 +116,10 @@ test('adopt: the example copied in, its imports of flowchad pointed at the pinne
   for (const f of ['.flowchad/mock/build.mjs', '.flowchad/mock/flows/delete-account.md', '.flowchad/mock/atlas/plan.mjs', '.flowchad/mock/atlas/screens.json', '.github/workflows/flowchad.yml', '.gitignore']) assert.ok(wrote.includes(f), f);
   assert.ok(!wrote.some((f) => f.endsWith('.patch') || f.endsWith('proposal.mjs')), 'the example\'s proposal is its own, not the app\'s');
   assert.equal(fs.readFileSync(path.join(target, '.flowchad/mock/atlas/plan.mjs'), 'utf8'), atlasPlan());
-  assert.doesNotMatch(fs.readFileSync(path.join(target, '.github/workflows/flowchad.yml'), 'utf8'), /default: main/, 'one ref is no comparison');
+  const flow = fs.readFileSync(path.join(target, '.github/workflows/flowchad.yml'), 'utf8');
+  assert.doesNotMatch(flow, /default: main/, 'a manual run names its refs');
+  assert.match(flow, /\n {2}push:\n {4}branches: \[main\]/, 'every push to main publishes its gallery');
+  assert.doesNotMatch(flow.slice(flow.indexOf('  push:'), flow.indexOf('  pull_request:')), /paths:/, 'no paths on push: the gallery is of the latest commit of main');
   const mock = fs.readFileSync(path.join(target, '.flowchad/mock/mock.js'), 'utf8');
   assert.match(mock, /from '\.\.\/flowchad\/\.flowchad\/skills\/flow-mock\/runtime\/mock\.js'/); assert.doesNotMatch(mock, /\.\.\/\.\.\/\.flowchad/);
   assert.match(fs.readFileSync(path.join(target, '.github/workflows/flowchad.yml'), 'utf8'), new RegExp(`FLOWCHAD: ${mainSha.slice(0, 7)}`));

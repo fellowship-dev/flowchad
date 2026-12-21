@@ -81,7 +81,7 @@ jobs:
       - name: Get a browser
         run: |
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
-          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 @playwright/test@1
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.66.1 @playwright/test@1.66.1
           npx playwright install --with-deps --only-shell chromium
       - name: Playwright's own mount fixture opens the build at every state
         run: GALLERY=built/real FOUND=examples/openseo/found.json "$PLAYWRIGHT_DIR/node_modules/.bin/playwright" test -c tests/gallery.config.mjs
@@ -132,7 +132,7 @@ jobs:
       - name: Get a browser
         run: |
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
-          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.66.1
           npx playwright install --with-deps --only-shell chromium
       - name: Two moments that look alike are told apart
         if: matrix.which == 'real'
@@ -171,7 +171,7 @@ jobs:
       - name: Get a browser
         run: |
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
-          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.66.1
           npx playwright install --with-deps --only-shell chromium
       - name: The template both pages are filled from still makes flow-diff's
         run: node tests/compare_page_test.mjs

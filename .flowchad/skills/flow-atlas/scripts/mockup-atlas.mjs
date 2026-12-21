@@ -13,6 +13,7 @@
 // taken of git refs (photograph-mockups.mjs --refs), every ref is a build of its own,
 // named and labelled by its ref, and the page has a picker of the two to show side by
 // side; the flow files are held to the last ref given, unless the plan names a proposal.
+// Of one ref there is no picker: the page is that ref's gallery.
 //
 // Exit: 0 written, 1 written with a screen missed or a state of the flow files without a
 // screen of the proposal at both sizes (both listed at the end of the page),
@@ -133,7 +134,8 @@ export function atlasData({ flows, plan, shots }) {
   return {
     title: plan.title, intro: plan.intro || '', source: plan.source || '', catchup, taken: shots.taken || '',
     builds, groups, cards, waiting, gaps, proposed,
-    pick: shown.length > 2 || shown.some((b) => b.kind === 'ref') ? { left: shown[0].name, right: shown.length > 1 && shown[0].name === proposed ? shown[1].name : proposed, builds: shown.map((b) => ({ name: b.name, label: b.label, sha: b.sha || '' })) } : null,
+    // One build (a ref's gallery) has nothing to put beside it: no picker.
+    pick: shown.length > 2 || (shown.length > 1 && shown.some((b) => b.kind === 'ref')) ? { left: shown[0].name, right: shown.length > 1 && shown[0].name === proposed ? shown[1].name : proposed, builds: shown.map((b) => ({ name: b.name, label: b.label, sha: b.sha || '' })) } : null,
     complete: all.every((s) => has(proposed, s.id)),
     count: `${all.filter((s) => has(proposed, s.id)).length} of ${all.length} states of the flow files have a screen ${of} at both sizes.`,
     used: [...used].sort(),

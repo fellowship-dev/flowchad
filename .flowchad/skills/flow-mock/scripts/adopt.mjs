@@ -2,7 +2,8 @@
 // adopt.mjs — start an app's own mockup from one that works: copy a flowchad example (or
 // another app's .flowchad/mock) into the app's .flowchad/mock/, with its imports of
 // flowchad pointed at the pinned copy CI fetches into .flowchad/flowchad/, add the atlas's
-// plan and screens, and the workflow that puts any refs side by side on a pull request.
+// plan and screens, and the workflow that puts any refs side by side on a pull request and
+// publishes main's gallery on every push.
 // Nothing the app has is overwritten: a file already there is kept, and said.
 //
 //   node adopt.mjs --from <example folder> --app <the app's checkout> [--sha <flowchad commit>]
@@ -99,6 +100,7 @@ Now adapt, in this order (flow-mock/references/setup.md, "In the app's repositor
   4. .flowchad/mock/atlas/screens.json: the way to each state; atlas/plan.mjs: title, order, catch up, cards, gaps.
   5. .github/workflows/flowchad.yml: the ADAPT lines, the paths of the screens and what build.mjs needs installed.
      It runs flowchad's action: the atlas, one comment with the states that changed, and the status flowchad/atlas.
+     On every push to main it keeps that commit's gallery as the artifact flowchad-atlas, and the status names the commit.
 Try it where builds may run (CI, a devbox), with flowchad at the pinned commit in ${PINNED}/:
   bash ${PINNED}/.flowchad/skills/flow-atlas/scripts/compare-refs.sh --app . --mock .flowchad/mock --out out main HEAD
 `);
