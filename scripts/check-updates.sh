@@ -7,7 +7,7 @@ set -euo pipefail
 VERSION_FILE=".flowchad/.version"
 
 if [ ! -f "$VERSION_FILE" ]; then
-  echo "flowchad: no .version file found — run install.sh or update.sh to initialize"
+  echo "flowchad: no .version file found — run update.sh to initialize"
   exit 1
 fi
 

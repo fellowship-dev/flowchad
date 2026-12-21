@@ -37,13 +37,21 @@ Scripts that ship with a skill (`.flowchad/skills/*/scripts/`) follow the same r
 
 ## Releasing / Distributing
 
-There is no build step. Users install the latest version directly from GitHub:
+There is no build step. Users install the latest version directly from GitHub. Claude Code (skills and subagent):
+
+```bash
+claude plugin install flowchad --marketplace Fellowship-dev/flowchad
+```
+
+Other agents (skills only):
 
 ```bash
 npx skills add Fellowship-dev/flowchad --skill '*'
 ```
 
-To update an existing install:
+`.claude-plugin/plugin.json` carries no `version` on purpose: Claude Code then tracks the latest commit, so `claude plugin update flowchad` picks up every merge. A new skill folder under `.flowchad/skills/` ships with no manifest change; a new agent file must be added to `agents` in `plugin.json`.
+
+To update an existing `skills` CLI install:
 
 ```bash
 npx skills remove flow-scan flow-walk flow-report flow-add flow-update flow-suggest flow-diff flow-diagram flow-reproduce flow-pulse flow-gate flow-atlas flow-mock flowchad-setup evidence-upload -y

@@ -23,10 +23,10 @@
 ## Getting Started
 
 ```bash
-npx skills add Fellowship-dev/flowchad --skill '*'
+claude plugin install flowchad --marketplace Fellowship-dev/flowchad
 ```
 
-Works with Claude Code, Cursor, GitHub Copilot, Windsurf, Gemini, OpenHands, and [40+ other agents](https://skills.sh).
+One line installs every skill and the subagent in Claude Code. Other agents: see [Install](#install).
 
 ---
 
@@ -49,46 +49,30 @@ Works with Claude Code, Cursor, GitHub Copilot, Windsurf, Gemini, OpenHands, and
 | `/flow-atlas [--after <change>]` | Visual map of an app or website by user flow: screenshots, entry points, transitions, branches and outcomes; optional findings and build comparisons. `--mockups`: an atlas of flow-mock builds, today beside a proposal on two phones, with decision cards |
 | `/flow-mock <name>` | A mockup made of the app's own components around a made-up server, every state one tap away, its state chart checked by clicking; any git refs of it side by side, kept in the app with a pull request workflow (`adopt.mjs`) |
 
-### Agent definition
-
-`agents/flowchad.md` is a Claude Code subagent that applies the same defaults without a long brief. Install or update it with:
-
-```bash
-mkdir -p ~/.claude/agents   # or .claude/agents in a project
-curl -fsSL https://raw.githubusercontent.com/Fellowship-dev/flowchad/main/agents/flowchad.md \
-  -o ~/.claude/agents/flowchad.md
-```
-
-Re-run the same command to update; `npx skills update` does not manage agent files.
-
 ## Quick Start
 
-**1. Install** — add skills to any project:
+<a id="install"></a>
+**1. Install**
 
 ```bash
-npx skills add Fellowship-dev/flowchad
-# install all skills to a specific agent without prompts:
-npx skills add Fellowship-dev/flowchad --skill '*' --agent claude-code -y
+claude plugin install flowchad --marketplace Fellowship-dev/flowchad
 ```
 
-This installs all FlowChad skills into your agent's directory (`.claude/skills/`, `.cursor/skills/`, etc.) with drift detection via `skills-lock.json`. Update anytime with `npx skills update`.
+This adds the FlowChad marketplace and installs the plugin: every skill and the `flowchad` subagent. It needs Claude Code v2.1.292 or later. Inside a Claude Code session (v2.1.337 or later) the same install is `/plugin install Fellowship-dev/flowchad`. Plugin skills are namespaced, so `/flow-walk` runs as `/flowchad:flow-walk` and the subagent is `flowchad:flowchad`. Update with `claude plugin update flowchad`.
 
-<details>
-<summary>Alternative: scaffold data directory only</summary>
-
-If you just need the project data directory (config + flows) without installing skills:
+Other agents (Codex, Cursor, Copilot, Windsurf, Gemini and [40+ more](https://skills.sh)) take the skills through the `skills` CLI:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Fellowship-dev/flowchad/main/install.sh | bash
+npx skills add Fellowship-dev/flowchad --skill '*'
 ```
 
-Then install skills separately: `npx skills add Fellowship-dev/flowchad --skill '*'`
-</details>
+The subagent (`agents/flowchad.md`) is Claude Code only; the plugin is the way to get it.
 
 **2. Setup** — let the AI auto-discover your project:
 
 ```
-/flowchad-setup
+/flowchad:flowchad-setup   # Claude Code plugin
+/flowchad-setup            # skills CLI install
 ```
 
 This scans your codebase for routes, existing tests, analytics SDKs, and test credentials, then scaffolds flow definitions and config automatically.
@@ -494,7 +478,7 @@ After installation, your project has two FlowChad layers:
 └── rules/             # Optional project rules, same format as flow-walk/rules
 ```
 
-The skills (tooling) live in `.agents/skills/` and are managed by `npx skills`.
+With the `skills` CLI the skills (tooling) live in `.agents/skills/` and are managed by `npx skills`; the Claude Code plugin keeps them in Claude Code's plugin directory instead.
 The project data (config + flows) lives in `.flowchad/` and is committed to git.
 
 ## Requirements
@@ -510,7 +494,7 @@ Optional:
 
 | | Flowchad | Cypress/Playwright e2e | Manual QA |
 |---|---|---|---|
-| Setup time | `npx skills add` | Hours of config | N/A |
+| Setup time | One install line | Hours of config | N/A |
 | Maintenance | Zero (YAML + AI) | Constant (brittle selectors) | N/A |
 | Reports | Auto-generated friction reports | Pass/fail only | Spreadsheets |
 | Video | Smart-trimmed action replays | Raw recordings | Screen recordings |

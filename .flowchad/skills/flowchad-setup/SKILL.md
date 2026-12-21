@@ -10,15 +10,18 @@ Initialize Flowchad in a project by discovering what already exists, asking what
 
 ## Phase 0: Update Check
 
-Before doing anything else, check if flowchad needs updating:
+FlowChad is updated by whatever installed it. Do not block on this; proceed with setup regardless. If the user asks how to update, or setup finds a skill out of step with this one, tell them:
+
+- Claude Code plugin (skills show as `/flowchad:…`): `claude plugin update flowchad`
+- `skills` CLI (skills in `.claude/skills/`, `.agents/skills/` or similar): `npx skills update`; if it reports "up to date" for a project install, `npx skills add Fellowship-dev/flowchad --skill '*'` again
+
+An older vendored copy has `.flowchad/.version` and `scripts/check-updates.sh`; only then run the check:
 
 ```bash
 if [ -f ".flowchad/.version" ] && [ -f "scripts/check-updates.sh" ]; then
   bash scripts/check-updates.sh
 fi
 ```
-
-If an update is available, inform the user: "A newer version of flowchad is available. Run `bash scripts/update.sh` to update, then re-run `/flowchad-setup`." Do not block — proceed with setup regardless.
 
 ## Phase 1: Auto-Discovery (no user input)
 
@@ -171,7 +174,14 @@ Then ask ONLY what's missing. **URL priority is localhost > staging > production
 
 ## Phase 3: Scaffold
 
-After user answers, populate the existing `.flowchad/` structure.
+After user answers, populate `.flowchad/`. On a first run it does not exist yet; create it:
+
+```bash
+mkdir -p .flowchad/flows
+[ -f .flowchad/config.yml ] || printf 'name: %s\nurl: http://localhost:3000\ntype: website\n\ntiming:\n  slow: 3\n  critical: 10\n' "$(basename "$(pwd)")" > .flowchad/config.yml
+```
+
+`.flowchad/` is committed. Walk output can hold signed-in screens, so `/flow-walk` and `/flow-atlas` add `snapshots/`, `reports/` and `atlas/` to `.flowchad/.gitignore` before they write anything.
 
 ### Update config.yml
 
