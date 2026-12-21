@@ -35,6 +35,13 @@
 #   provider: posthog  # posthog | mixpanel | amplitude | segment
 #   mcp: true          # connect via MCP server if available
 
+# Optional tools (flowchad doctor offers each once, when the repository shows it,
+# and saves the answer here). yes = use it; no = do not offer again.
+# Names: argos, storybook, axe-core, openwiki, impeccable, posthog, mixpanel
+# extensions:
+#   storybook: yes
+#   posthog: no
+
 # Evidence upload (optional — host screenshots/GIFs for issues/PRs)
 # Evidence stays local unless you opt in. s3 uploads to the public evidence
 # bucket (EVIDENCE_* env secret; see the evidence-upload skill): public by URL,

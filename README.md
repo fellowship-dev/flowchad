@@ -484,7 +484,7 @@ The project data (config + flows) lives in `.flowchad/` and is committed to git.
 ## Requirements
 
 - An AI coding agent — [Claude Code](https://claude.ai/claude-code), Cursor, GitHub Copilot, Windsurf, Gemini, OpenHands, or [any of 40+ supported agents](https://skills.sh)
-- Chrome or Chromium (for Playwright CDP, or run headless)
+- For walks: the Chrome, Chromium or Edge you already have, and the Playwright driver. `node .agents/skills/flow-walk/scripts/doctor.mjs --walk` checks both and prints the exact install line for anything missing; Flowchad never downloads a browser. Scan, gate, diff, report and pulse need neither.
 
 Optional:
 - [Navvi](https://github.com/Fellowship-dev/navvi) (headed automation; one option for steps behind bot checks)

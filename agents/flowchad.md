@@ -26,8 +26,13 @@ read-only-live, including the production APIs, payment providers and
 analytics that a local copy calls, because a wrong guess there writes into a
 real product.
 
-On read-only-live hosts, look but do not change anything. Launch a fresh
-Chromium and install FlowChad's write guard (`flow-walk/scripts/guard.mjs`)
+Run `flow-walk/scripts/doctor.mjs --walk` first. If it reports a browser or
+the Playwright driver missing, stop and show its fix line; never download
+either yourself. On read-only-live hosts, look but do not change anything.
+Launch a fresh Chromium (the installed Chrome, Chromium or Edge that
+`flow-walk/scripts/browser.mjs` finds). When the only browser is your
+agent's, at `FLOWCHAD_CDP_URL`, attach to it over CDP: the guard still applies,
+and the attachment goes into residual risk. Install FlowChad's write guard (`flow-walk/scripts/guard.mjs`)
 on every walk, with service workers blocked. In that setup the browser blocks
 anything except GET, HEAD and OPTIONS to those hosts, and their WebSockets;
 that much is enforced and tested. It is not proven for other browsers, for a

@@ -17,13 +17,28 @@ const commands = fs.readdirSync(SKILLS).flatMap((skill) => {
 });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'linked-'));
 let failures = 0;
+// Every script needs input and asks for it (exit 2). The named report scripts
+// are useful run bare: they answer by printing a report, exit 0 or 1, and
+// write nothing to stderr, so a script that prints and then throws still fails.
+const REPORTS = new Set([path.join('flow-walk', 'scripts', 'doctor.mjs')]);
+const answers = (command, r) => (REPORTS.has(command)
+  ? (r.status === 0 || r.status === 1) && r.stdout.trim() !== '' && !r.stderr
+  : r.status === 2 && !!r.stderr);
+{
+  const throws = path.join(tmp, 'prints-then-throws.mjs');
+  fs.writeFileSync(throws, "console.log('Flowchad doctor'); throw new Error('boom');\n");
+  const r = spawnSync('node', [throws], { encoding: 'utf8' });
+  if (!answers(path.join('flow-walk', 'scripts', 'doctor.mjs'), r)) console.log('ok   a report script that prints and then throws fails');
+  else { failures++; console.log('FAIL a report script that prints and then throws passed'); }
+  fs.rmSync(throws);
+}
 assert.ok(commands.length >= 5, `found only ${commands.join(', ')}`);
 for (const command of commands) {
   const [skill, ...rest] = command.split(path.sep);
   const link = path.join(tmp, skill);
   if (!fs.existsSync(link)) fs.symlinkSync(path.join(SKILLS, skill), link);
   const r = spawnSync('node', [path.join(link, ...rest)], { encoding: 'utf8' });
-  if (r.status === 2 && r.stderr) console.log(`ok   ${command} asks for its input`); else { failures++; console.log(`FAIL ${command}: exit ${r.status}, says "${r.stderr.trim()}"`); }
+  if (answers(command, r)) console.log(`ok   ${command} ${REPORTS.has(command) ? 'prints its report' : 'asks for its input'}`); else { failures++; console.log(`FAIL ${command}: exit ${r.status}, says "${r.stderr.trim()}"`); }
 }
 // an import is not a run, also from standard input or `node -e`, where argv[1] is no file
 const all = [...commands, path.join('flow-walk', 'scripts', 'state.mjs')];

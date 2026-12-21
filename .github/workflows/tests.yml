@@ -47,6 +47,7 @@ jobs:
       - run: node tests/scan_test.mjs
       - run: node tests/manifest_test.mjs
       - run: node tests/replay_test.mjs
+      - run: node tests/doctor_test.mjs
       # The replay set (docs/evals.md): replay the live cases through the scan, score
       # them with the recorded outputs, and fail if the published score is out of date.
       - run: node tests/replay/run_scan.mjs --out "$RUNNER_TEMP/replay-scan.json"
@@ -119,7 +120,10 @@ jobs:
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
           npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
           npx playwright install --with-deps chromium
+      # The runner's own Google Chrome too, launched the way a walk launches it.
       - run: node tests/guard_test.mjs
+        env:
+          GUARD_TEST_SYSTEM_BROWSER: '1'
       - run: node tests/measure_test.mjs
       - run: node tests/state_test.mjs
       - run: node tests/compare_page_test.mjs

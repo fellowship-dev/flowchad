@@ -22,8 +22,7 @@ The argument is the flow name (matches `flows/{name}.yml`; with `--map`, `flows/
 
 ## Prerequisites
 
-- Chromium or Chrome running with CDP enabled, OR launch headless
-- Playwright-core installed (`npm i -g playwright-core` or local)
+- A Chrome, Chromium or Edge already on the machine (or a browser Playwright downloaded, or your agent's browser at `FLOWCHAD_CDP_URL`), and the Playwright driver. `node scripts/doctor.mjs --walk` checks both and prints the exact fix line for anything missing, for example `npm install --prefix ~/.flowchad/playwright playwright-core@1`. Flowchad never downloads either itself.
 - Flow definition in `.flowchad/flows/{name}.yml`
 - Read `references/live-safety.md`, `references/walk-checks.md`, `references/measures.md` and `rules/README.md` once per session, and the rule files the flow's kind needs. They are the default contract for every walk; a brief only needs to state what differs.
 
@@ -62,14 +61,22 @@ Surfaces
 
 ### Step 0a: Load Flow & Connect Browser
 
-Launch a fresh Chromium. That is the mode the write guard was verified in, and it never inherits someone's signed-in tabs or cookies. Attach to a running browser over CDP only when the brief asks for it (for example a human-assisted step in their own window), and then pass `{ attachedOverCDP: true }` to `installGuard` so every step's `unguarded` notes carry it into the report's residual risk.
+First run the doctor. When it exits 1, stop and show its `missing` lines with their fixes; do not try the walk and do not install anything yourself unless the person says to run that exact line.
+
+```bash
+node scripts/doctor.mjs --walk   # resolve relative to this skill's folder; exit 1 = a fix line to show
+```
+
+Launch a fresh browser. That is the mode the write guard was verified in, and it never inherits someone's signed-in tabs or cookies. `scripts/browser.mjs` finds it in this order: `FLOWCHAD_BROWSER`, the Chrome, Chromium or Edge installed on the machine (launched by its path), a browser Playwright already downloaded, then the agent's browser at `FLOWCHAD_CDP_URL`. Attach to a running browser over CDP only when the brief asks for it (for example a human-assisted step in their own window) or when the agent's browser is the only one; then pass `{ attachedOverCDP: true }` to `installGuard` so every step's `unguarded` notes carry it into the report's residual risk.
 
 ```javascript
-import { chromium } from 'playwright-core';
+import { startBrowser } from './scripts/browser.mjs'; // throws WalkSetupError with .fixes, never a download
 
-const browser = brief.attachOverCDP
-  ? await chromium.connectOverCDP(brief.cdpUrl)   // only when asked; see residual risk
-  : await chromium.launch({ headless: !flow.headed });
+// Attaches only when the brief asks (attachTo) or the agent's browser is the only one; see residual risk.
+const { browser, attachedOverCDP } = await startBrowser({
+  headless: !flow.headed,
+  attachTo: brief.attachOverCDP ? brief.cdpUrl : null,
+});
 ```
 
 Load the flow YAML from `.flowchad/flows/{name}.yml`. Parse steps. Resolve `$ENV_VAR` references from environment.
@@ -134,13 +141,13 @@ const surfaces = {
   'localhost:3000': 'local-copy',
   // 'staging.example.com': 'write-allowed-test',
 };
-const guard = await installGuard(context, surfaces, { attachedOverCDP: !!brief.attachOverCDP });
+const guard = await installGuard(context, surfaces, { attachedOverCDP });
 // throws before any navigation if a mode is not read-only-live, write-allowed-test or local-copy
 // after each step:
 Object.assign(stepResult, guard.take()); // console_errors, failed_requests, blocked_writes, unguarded
 ```
 
-What has been verified at runtime (`tests/guard_test.mjs`, Playwright 1.65.1 with Chromium headless shell on Linux, servers counting what actually arrived): on an undeclared host, no write reached the server from `fetch` POST and PUT, XHR POST, `navigator.sendBeacon`, a dedicated worker's `fetch`, a form POST navigation, a form POST inside an iframe, a `fetch` from a popup, or a WebSocket; a POST to an external undeclared host was aborted. On a declared `local-copy` host the same writes and the WebSocket went through. Without `serviceWorkers: 'block'` a service worker's write reached the server despite the route; with it, none did (`register()` still resolves, so do not read success there as a running worker). The same results held for a new context on a Chromium attached with `connectOverCDP`; the guard still notes CDP as unverified because a brief's attached browser may differ (its existing default context and tabs were not tested). A malformed surface table throws before any navigation, and an error inside the guard aborts the request. The modes that are not verified are listed in `references/live-safety.md` §2; anything in `unguarded` goes into the report's residual risk. Never log headers, cookies or request bodies.
+What has been verified at runtime (`tests/guard_test.mjs`, Playwright 1.65.1 with Chromium headless shell on Linux, servers counting what actually arrived): on an undeclared host, no write reached the server from `fetch` POST and PUT, XHR POST, `navigator.sendBeacon`, a dedicated worker's `fetch`, a form POST navigation, a form POST inside an iframe, a `fetch` from a popup, or a WebSocket; a POST to an external undeclared host was aborted. On a declared `local-copy` host the same writes and the WebSocket went through. Without `serviceWorkers: 'block'` a service worker's write reached the server despite the route; with it, none did (`register()` still resolves, so do not read success there as a running worker). The same results held on the runner's installed Google Chrome launched by its path through `scripts/browser.mjs`, and for a new context on a Chromium attached with `connectOverCDP`; the guard still notes CDP as unverified because a brief's attached browser may differ (its existing default context and tabs were not tested). A malformed surface table throws before any navigation, and an error inside the guard aborts the request. The modes that are not verified are listed in `references/live-safety.md` §2; anything in `unguarded` goes into the report's residual risk. Never log headers, cookies or request bodies.
 
 Initialize an action log to track timestamps for smart trimming:
 

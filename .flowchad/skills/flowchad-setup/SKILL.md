@@ -142,6 +142,18 @@ find . -path "*/seeds*" -o -path "*/fixtures*" -o -path "*/factories*" \
   2>/dev/null | head -10
 ```
 
+### 1g. Run the Doctor
+
+`flowchad doctor` is flow-walk's `scripts/doctor.mjs` (installed next to this skill). It checks what a walk needs (Node, a browser, the Playwright driver) and which optional extensions this repository shows signs of. It reads only; it never installs or downloads.
+
+```bash
+DOCTOR=$(ls .claude/skills/flow-walk/scripts/doctor.mjs .agents/skills/flow-walk/scripts/doctor.mjs \
+           .flowchad/skills/flow-walk/scripts/doctor.mjs 2>/dev/null | head -1)
+node "$DOCTOR" --repo .
+```
+
+Keep its `missing` lines (with their fix) and its `offer` lines for Phase 2.
+
 ## Phase 2: Present Findings & Ask
 
 Present a summary:
@@ -157,6 +169,7 @@ Present a summary:
 **Test files found:** N files across [Cypress / Playwright / RSpec / etc.]
 **Existing flows detected:** [list of user journeys found in tests]
 **Analytics:** [Mixpanel / PostHog / none]
+**Walk needs:** [all ok / missing: browser, playwright — with the doctor's fix line]
 **Speckit:** [installed / not found]
 **Routes:** N public routes detected
 **Test credentials:** [found in fixtures / not found]
@@ -168,7 +181,8 @@ Then ask ONLY what's missing. **URL priority is localhost > staging > production
 - If dev server detected: "I found `npm run dev` on port 3000. Want to use `http://localhost:3000` as the default URL? (Make sure your dev server is running)"
 - If no dev server detected: "What port does your dev server run on? (e.g., `http://localhost:3000`). If you don't have a local setup, provide a staging or production URL instead."
 - If no test credentials: "Do you have a test account? (email/password)"
-- If analytics found: "Found [Mixpanel] — want me to set up the MCP server for funnel data?"
+- For each `offer` line from the doctor, ask once: "Found [its signal]. [What it adds.] Want to use it?" Save the answer either way with `node "$DOCTOR" --save <name>=yes|no`; it goes under `extensions:` in `.flowchad/config.yml` and the doctor does not offer it again. On yes, set it up with the doctor's line (for analytics, the MCP server below). Flowchad runs without any of them.
+- If the doctor reports the browser or the driver missing, show its fix line and say walks wait for it; scanning, gating and reports do not. Do not run the fix unless the person says so.
 - If tests found: "Found N e2e tests — want me to convert them to Flowchad flow definitions?"
 - If no tests: "No existing e2e tests found. Want me to generate flow definitions from your routes?"
 

@@ -1,6 +1,7 @@
 // guard_test.mjs — runtime check of flow-walk/scripts/guard.mjs with a real browser.
 //
 //   PLAYWRIGHT_DIR=/path/with/node_modules node tests/guard_test.mjs
+//   GUARD_TEST_SYSTEM_BROWSER=1 also runs it on the installed Chrome (browser.mjs)
 //
 // Needs Playwright and a Chromium build (`npx playwright install chromium`).
 // Starts two local servers: 127.0.0.1:<live> is NOT declared (so it is
@@ -13,6 +14,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { installGuard } from '../.flowchad/skills/flow-walk/scripts/guard.mjs';
+import { findBrowser, launchOptions } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
 
 const require = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'));
 const { chromium } = require('playwright');
@@ -189,6 +191,17 @@ async function run() {
   const launched = await chromium.launch({ headless: true });
   checks.push(...(await scenario(launched, false, 'launched')));
   await launched.close();
+
+  // GUARD_TEST_SYSTEM_BROWSER=1: the same scenario on the Chrome installed on
+  // this machine, launched the way a walk launches it (browser.mjs).
+  if (process.env.GUARD_TEST_SYSTEM_BROWSER === '1') {
+    const found = findBrowser({ env: { PATH: process.env.PATH } });
+    if (!found || found.source !== 'system') { console.error('no system browser found'); process.exit(2); }
+    console.log(`system browser ${found.name} ${found.path}`);
+    const system = await chromium.launch({ headless: true, ...launchOptions(found) });
+    checks.push(...(await scenario(system, false, 'system')));
+    await system.close();
+  }
 
   if (process.env.GUARD_TEST_CDP !== '0') {
     const port = 9300 + Math.floor(Math.random() * 500);
