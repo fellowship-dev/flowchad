@@ -4,6 +4,8 @@
 // lists out, and runs it in sh and bash against each install layout:
 // a Claude Code plugin (CLAUDE_SKILL_DIR filled in), a project install
 // (.claude/skills, .agents/skills, .flowchad/skills), a home install, none.
+// It also keeps $N out of every SKILL.md, and runs flow-reproduce's base URL
+// block (its awk moved to scripts/env_field.sh) on a sample config.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,8 +34,17 @@ test('every skill that finds a script uses the same lookup line', () => {
   }
 });
 
-test('the lookup has no $N, which Claude Code would replace with a skill argument', () => {
-  assert.doesNotMatch(LOOKUP, /\$\d/);
+// Claude Code replaces $0, $1, ... in skill text with the skill's arguments (zero-based), code
+// blocks included, so `/flow-reproduce 42` would turn awk's $0 into 42. Shipped scripts are
+// not substituted: positional parameters belong there.
+const placeholders = (text) => text.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => /\$\d/.test(l));
+test('no SKILL.md has $N, which Claude Code would replace with a skill argument', () => {
+  const planted = 'x\n```bash\nawk \'{ print $2 }\' f\nARG="$ARGUMENTS"\n```\n';
+  assert.deepEqual(placeholders(planted).map(([n]) => n), [3], 'the check misses a planted $2');
+  for (const f of docs) {
+    const hits = placeholders(fs.readFileSync(f, 'utf8'));
+    assert.deepEqual(hits, [], `${path.relative(ROOT, f)}: ${hits.map(([n, l]) => `${n}: ${l.trim()}`).join('; ')}`);
+  }
 });
 
 // Claude Code fills in ${CLAUDE_SKILL_DIR} before the agent sees the text; other agents see it unset.
@@ -85,6 +96,29 @@ test('this checkout resolves every script the skills look up', () => {
     const r = run('sh', { cwd: ROOT, home: tmp() }, rel);
     assert.equal(r.stdout.trim(), path.join(SKILLS, rel), rel);
   }
+});
+
+test("flow-reproduce's base URL block picks staging, then dev, then a localhost url", () => {
+  const doc = fs.readFileSync(path.join(SKILLS, 'flow-reproduce', 'SKILL.md'), 'utf8');
+  const block = doc.split('```bash').map((b) => b.split('```')[0]).find((b) => b.includes('BASE_ENV=staging'));
+  assert.ok(block, 'no base URL block');
+  // As Claude Code would run it: CLAUDE_SKILL_DIR filled in, from a project with only its config.
+  const text = block.split('${CLAUDE_SKILL_DIR}').join(path.join(SKILLS, 'flow-reproduce'));
+  const runIn = (config) => {
+    const project = tmp(); plant(project, '.flowchad/config.yml');
+    fs.writeFileSync(path.join(project, '.flowchad/config.yml'), config);
+    const r = spawnSync('bash', ['-c', `${text}\necho "$BASE_ENV|$BASE_URL|$BASE_SURFACE"`], { cwd: project, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmp() } });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const envs = 'environments:\n  # staging:\n  #   url: https://old.example.test\n  staging:\n    url: "https://staging.example.test/"  # note\n    surface: writable\n  dev:\n    url: http://localhost:4000\n';
+  assert.equal(runIn(`url: https://www.example.test\n${envs}`), 'staging|https://staging.example.test|writable');
+  assert.equal(runIn('url: https://www.example.test\nenvironments:\n  dev:\n    url: http://localhost:4000\n'), 'dev|http://localhost:4000|local-copy');
+  assert.equal(runIn('url: "http://localhost:3000"  # local\n'), '|http://localhost:3000|local-copy');
+  assert.equal(runIn('url: https://www.example.test\n'), 'dev||read-only-live'); // empty: the skill asks which URL
+  const r = spawnSync('sh', [path.join(SKILLS, 'flow-reproduce/scripts/env_field.sh')], { encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /usage/);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

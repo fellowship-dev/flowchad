@@ -27,7 +27,7 @@ The argument is a GitHub issue reference. If the project has a default repo conf
 Parse the argument to extract `OWNER`, `REPO`, and `ISSUE_NUMBER`:
 
 ```bash
-ARG="$1"
+ARG="$ARGUMENTS"   # Claude Code fills in the skill's argument
 
 # Full URL: https://github.com/owner/repo/issues/42
 if echo "$ARG" | grep -qE '^https://github\.com/'; then
@@ -46,7 +46,7 @@ else
   ISSUE_NUMBER="$ARG"
   FULL_REPO=$(git remote get-url origin 2>/dev/null \
     | sed -E 's|.*github\.com[:/]([^/]+/[^/.]+)(\.git)?$|\1|' \
-    || grep '^repo:' .flowchad/config.yml 2>/dev/null | awk '{print $2}')
+    || sed -n -E 's/^repo:[[:space:]]*"?([^[:space:]"#]+).*/\1/p' .flowchad/config.yml 2>/dev/null | head -1)
 fi
 
 if [ -z "$FULL_REPO" ] || [ -z "$ISSUE_NUMBER" ]; then
@@ -209,19 +209,14 @@ If credentials are not configured, add a comment in the YAML noting manual auth 
 Reproduce on a writable surface whenever one exists. Priority: `environments.staging.url`, then `environments.dev.url`, then top-level `url` if it is localhost. Never fall back to production or to the affected URL's host on your own.
 
 ```bash
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+ENV_FIELD=$(flowchad_skill flow-reproduce/scripts/env_field.sh)
+[ -n "$ENV_FIELD" ] || { echo "flow-reproduce scripts not found: install the flow-reproduce skill"; exit 1; }
 # env_field ENV FIELD -> environments.ENV.FIELD from config.yml; commented lines ignored
-env_field() {
-  awk -v want="$1" -v field="$2" '
-    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
-    { sub(/[[:space:]]+#.*$/, "") }
-    /^[^[:space:]]/ { inenv = ($0 ~ /^environments:[[:space:]]*$/); cur = ""; next }
-    inenv && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { cur = $1; sub(/:$/, "", cur); next }
-    inenv && cur == want && $1 == field ":" { sub(/^[[:space:]]*[A-Za-z_]+:[[:space:]]*/, ""); gsub(/["\047]/, ""); print; exit }
-  ' .flowchad/config.yml 2>/dev/null
-}
+env_field() { sh "$ENV_FIELD" "$@"; }
 BASE_ENV=staging; BASE_URL=$(env_field staging url)
 [ -n "$BASE_URL" ] || { BASE_ENV=dev; BASE_URL=$(env_field dev url); }
-TOP_URL=$(awk '/^url:/ { print $2; exit }' .flowchad/config.yml 2>/dev/null)
+TOP_URL=$(sed -n -E 's/^url:[[:space:]]*"?([^[:space:]"#]+).*/\1/p' .flowchad/config.yml 2>/dev/null | head -1)
 case "$TOP_URL" in http://localhost*|http://127.0.0.1*) [ -n "$BASE_URL" ] || { BASE_ENV=""; BASE_URL="$TOP_URL"; } ;; esac
 BASE_URL="${BASE_URL%/}"
 # Declared mode of that host; localhost without one is local-copy; anything else stays read-only-live
