@@ -46,6 +46,7 @@ jobs:
       - run: node tests/refs_test.mjs
       - run: node tests/scan_test.mjs
       - run: node tests/manifest_test.mjs
+      - run: node tests/axe_vendor_test.mjs
       - run: node tests/replay_test.mjs
       - run: node tests/doctor_test.mjs
       # The replay set (docs/evals.md): replay the live cases through the scan, score
@@ -131,3 +132,4 @@ jobs:
       - run: node tests/sides_page_test.mjs
       - run: node tests/one_file_page_test.mjs
       - run: node tests/mockup_atlas_page_test.mjs
+      - run: node tests/a11y_test.mjs

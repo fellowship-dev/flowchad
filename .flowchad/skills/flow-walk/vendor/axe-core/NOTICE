@@ -1,0 +1,14 @@
+Third-party notice
+
+axe.min.js in this folder is axe-core 4.14.1, Copyright (c) 2015 - 2026
+Deque Systems, Inc., distributed unmodified under the Mozilla Public License,
+version 2.0 (LICENSE in this folder, also at https://mozilla.org/MPL/2.0/).
+Its source form is available from https://github.com/dequelabs/axe-core
+(tag v4.14.1) and in the npm tarball named in PIN.
+
+axe-core bundles code under other licenses; their notices are in
+LICENSE-3RD-PARTY.txt, copied unchanged from the same tarball.
+
+The MPL-2.0 covers these files only. The rest of Flowchad stays under its
+own MIT license; flow-walk loads axe.min.js into the page as a separate file
+and does not modify it.

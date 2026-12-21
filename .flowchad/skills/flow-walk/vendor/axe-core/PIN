@@ -1,0 +1,16 @@
+# The one pinned copy of axe-core that flow-walk injects (scripts/a11y.mjs).
+# a11y.mjs refuses to inject a file whose sha256 differs from the line below,
+# and tests/axe_vendor_test.mjs checks the same in CI.
+#
+# To upgrade: take a released version at least two weeks old, download its
+# tarball from the source below with curl (no package manager), check the
+# tarball against the registry's integrity value, copy package/axe.min.js,
+# LICENSE and LICENSE-3RD-PARTY.txt here unchanged, and update these lines.
+package: axe-core
+version: 4.14.1
+released: 2026-11-16
+license: MPL-2.0
+source: https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz
+tarball-integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==
+file: axe.min.js
+sha256: 29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c

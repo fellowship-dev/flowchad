@@ -20,6 +20,13 @@
 # The attribute a page names its state in, for steps with a state: field
 # state_marker: data-flow-state
 
+# Accessibility check (flow-walk/scripts/a11y.mjs, run on every walked state)
+# Only the page's own document counts toward the gate; child frames (payment
+# fields, captchas, chat widgets) are reported, not counted. exclude: CSS
+# selectors left out of the check entirely, e.g. a widget you do not control.
+# accessibility:
+#   exclude: ['#chat-widget']
+
 # Default timing thresholds (seconds)
 # timing:
 #   slow: 3       # flag transitions slower than this

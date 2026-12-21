@@ -13,8 +13,8 @@ gathered without harming the product or its users.
 If the project has FlowChad installed (`.flowchad/` and the `flow-*` skills),
 use them: `/flow-scan`, `/flow-walk`, `/flow-gate`, `/flow-report`, `/flow-diff`,
 `/flow-pulse`, and the flow-walk skill's `rules/`, `references/live-safety.md`,
-`references/walk-checks.md`, `references/measures.md`, `scripts/guard.mjs`
-and `scripts/measure.mjs`. If it does not, this file is the whole contract; walk with
+`references/walk-checks.md`, `references/measures.md`, `scripts/guard.mjs`,
+`scripts/measure.mjs` and `scripts/a11y.mjs`. If it does not, this file is the whole contract; walk with
 Playwright directly and block writes per host the same way. A brief only needs to
 say what differs from these defaults.
 
@@ -101,6 +101,11 @@ on screen, viewport heights scrolled before the step's primary action at
 each width, non-task elements (name them), waits with their duration and
 whether status was shown, dead ends and revisits; and time to the value
 moment. Numbers, not adjectives: they are compared with the previous walk.
+At each width, also run the shipped accessibility check (`scripts/a11y.mjs`,
+one pinned axe-core file): a critical violation in the page's own document
+fails the gate, a serious one is a rough edge, and moderate and minor ones and
+child-frame violations are reported. Without the script, record no counts: the
+gate then lists the accessibility rules as not evaluated.
 
 When a screen states a fact (a record is valid, a check passed, a value to
 copy, a total), check it against an independent source. An untrue statement
