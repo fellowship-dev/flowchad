@@ -70,7 +70,7 @@ await test('known violations are recorded with id, impact, count, targets and he
   assert.deepEqual(v['button-name'].count, { 1440: 1, 375: 1 });
   assert.deepEqual(v['button-name'].targets, ['#pay']);
   assert.deepEqual(v.label.targets, ['#email']);
-  assert.ok(v['color-contrast'].targets.includes('.hint'), v['color-contrast'].targets.join());
+  assert.deepEqual(v['color-contrast'].targets, ['p']); // the shortest unique selector
   assert.match(v['image-alt'].help_url, /^https:\/\/dequeuniversity\.com\/rules\/axe\/4\.14\/image-alt$/);
   assert.ok(v['image-alt'].help.length > 0);
   assert.deepEqual(measures.access_critical, { 1440: 3, 375: 3 });
