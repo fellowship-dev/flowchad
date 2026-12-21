@@ -101,6 +101,7 @@ jobs:
           while read -r s; do test -f "$root/.flowchad/skills/$s/SKILL.md" || { echo "missing skill $s"; exit 1; }; done < "$RUNNER_TEMP/skills.txt"
           # Each skill finds the doctor and the guard in the plugin, as Claude Code runs it
           # (CLAUDE_SKILL_DIR filled in with the skill's folder), from the fresh project.
+          root=$(cd "$root" && pwd)   # the lookup prints normalized paths
           finds() {
             lookup=$(grep -m1 '^flowchad_skill() {' "$1/SKILL.md")
             [ -n "$2" ] && lookup=$(printf '%s' "$lookup" | sed "s#\${CLAUDE_SKILL_DIR}#$2#g")
