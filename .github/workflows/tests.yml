@@ -46,6 +46,11 @@ jobs:
       - run: node tests/refs_test.mjs
       - run: node tests/scan_test.mjs
       - run: node tests/manifest_test.mjs
+      - run: node tests/replay_test.mjs
+      # The replay set (docs/evals.md): replay the live cases through the scan, score
+      # them with the recorded outputs, and fail if the published score is out of date.
+      - run: node tests/replay/run_scan.mjs --out "$RUNNER_TEMP/replay-scan.json"
+      - run: node tests/replay/score.mjs --outputs tests/replay/recorded.json --outputs "$RUNNER_TEMP/replay-scan.json" --published docs/evals.md
 
   install:
     # The documented install lines, run against this checkout: the Claude Code plugin must bring

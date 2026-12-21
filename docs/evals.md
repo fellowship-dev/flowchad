@@ -1,0 +1,85 @@
+# How right flowchad is: the replay set
+
+Flowchad's findings are only useful if they are right. This page publishes how often
+they are not, measured on a fixed set of cases with known answers. CI recomputes the
+score on every push and fails if this page no longer says it.
+
+## Score
+
+Measure: wrong calls and false blockers per 20 replayed cases. The aim is at most 4
+wrong in 20 (1 in 5).
+
+Blind 47 cases: 11 wrong calls and 0 false blockers, 4.7 and 0.0 per 20 cases; 7 of the wrong calls have no recorded rank.
+
+All 70 cases: 11 wrong calls and 0 false blockers, 3.1 and 0.0 per 20 cases; 7 of the wrong calls have no recorded rank.
+
+On blind cases flowchad misses the aim, narrowly. The 11 wrong calls: the 7 false
+findings of December 13, and 4 live cases the current scan gets wrong: a toast from
+an interceptor on the global axios, a request tester that shows error answers on
+purpose, an error thrown from a state setter for an error boundary, and an error kept
+in a hook's state that nothing draws, reported under rule 7 instead of rule 1. So the
+unread-error rule of issue #58 has no passing case yet. No false blocker so far, but
+the 7 December 13 calls were kept without their rank.
+
+Today the score can only move on the 13 live cases in `scan-lookalikes.json`. The
+other 57 are recorded outputs: they change only when a new run is recorded.
+
+- **Wrong call:** a finding where there is none (any finding on a lookalike), no
+  finding where there is one, or, where a rule is expected, any other rule beside or
+  instead of it. A scan that covered only part of a case is no result: the run fails.
+- **False blocker:** a wrong finding that the tool ranked at the top: harm 5 of 5, or
+  in an action that cannot be taken back (flow-scan's ranking).
+- **Blind:** cases the tool was not tuned on. The rest (`seen: true`) were found on
+  apps the tool was built or tuned against, so they show that it still finds them,
+  not how it does on a new app.
+
+## What is in it
+
+| File | Cases | Where the output comes from |
+|------|------:|-----------------------------|
+| `scan-2026-12-13.json` | 34 | flow-scan on five apps it had never seen, rules frozen at `7d12e1f`, each finding read by hand (PR #55). 7 were wrong. Recorded. |
+| `scan-lookalikes.json` | 13 | Small apps replayed live through the current scan. Each `alike-` case has the shape of one of those 7 false findings, or of a rare pattern in issue #58, and must not be reported; each `twin-` case differs in one place and must be. |
+| `scan-tuned.json` | 7 | flow-scan's findings on Ready Set Mail and the Prancing Pony, the two apps it was tuned on. Recorded. |
+| `mock.json` | 16 | flow-mock's findings on the OpenSEO and Ready Set Mail mockups, each beside a lookalike that must not be reported (the real page beside a planted fault, a proposed fix beside today). Recorded from their CI runs. |
+
+Gaps, said plainly: the December 13 labels were kept as counts per app, not per
+finding, so those cases carry no rank or rule. Only one of the Pony's five scan
+findings was kept with its details; the other four are left out.
+
+## A case
+
+Each file in `tests/replay/cases/` holds a list of cases:
+
+```json
+{
+  "id": "alike-request-tester",
+  "skill": "flow-scan",
+  "seen": false,
+  "input": { "files": { "package.json": "…", "src/Tester.tsx": "…" } },
+  "expected": { "verdict": "none" },
+  "why": "A request tester shows whatever status the server answers with, on purpose."
+}
+```
+
+`expected.verdict` is `finding` or `none`; a finding may also name its `rule`. A case
+with `input.files` is replayed live. Any other case has its output in
+`tests/replay/recorded.json`, kept from the run named in its `from`: a model's or a
+browser's run is recorded once, never called again by the scorer.
+
+## Running it
+
+```bash
+node tests/replay/run_scan.mjs --out /tmp/scan.json
+node tests/replay/score.mjs --outputs tests/replay/recorded.json --outputs /tmp/scan.json --published docs/evals.md
+```
+
+`run_scan.mjs` reads each case's input only, never its expected verdict. `score.mjs`
+prints each wrong call with why the answer is what it is, then the score. Node only,
+nothing to install.
+
+## Adding a case
+
+A wrong call someone flags becomes a case: the smallest input that shows it, the
+right verdict and why. Add a twin that differs in one place when the fault is real
+somewhere close. Fix the tool in the smallest way, then run the scorer: the new case
+must pass and no other may change. Update the score above with the lines it prints.

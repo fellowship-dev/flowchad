@@ -1,0 +1,229 @@
+{
+ "about": "flow-mock findings on the OpenSEO and Ready Set Mail mockups, from their CI runs. Each fault comes with a lookalike that must not be reported: the real page beside a planted fault, and the proposed fix beside today.",
+ "cases": [
+  {
+   "id": "openseo-real-silent-failure-archived-failed",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "real",
+    "finding": "silent failure archived.failed"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "The archived part shows nothing when its load fails. Seen by hand in the pictures and in the code."
+  },
+  {
+   "id": "openseo-real-silent-failure-archived-outdated",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "real",
+    "finding": "silent failure archived.outdated"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "The archived part keeps its old rows when a later load fails. Seen by hand in the pictures and in the code."
+  },
+  {
+   "id": "openseo-real-no-way-on-archived-failed",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "real",
+    "finding": "no way on archived.failed"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Nothing to press once the archived part failed. Seen by hand in the pictures and in the code."
+  },
+  {
+   "id": "openseo-real-lost-press-create-name-refused",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "real",
+    "finding": "lost press create.name_refused"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "A refused name's message goes as a button is pressed, and the button with it. Seen by hand in the pictures and in the code."
+  },
+  {
+   "id": "openseo-planted-unreachable",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "planted",
+    "finding": "an unreachable state"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "An unreachable state was planted on purpose (planted.mjs) and must be caught."
+  },
+  {
+   "id": "openseo-real-no-unreachable",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "real",
+    "finding": "an unreachable state"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Lookalike: the real page has no unreachable state of that kind; it must not be reported."
+  },
+  {
+   "id": "openseo-planted-dead-end",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "planted",
+    "finding": "a dead end"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "A dead end was planted on purpose (planted.mjs) and must be caught."
+  },
+  {
+   "id": "openseo-real-no-dead-end",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "real",
+    "finding": "a dead end"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Lookalike: the real page has no dead end of that kind; it must not be reported."
+  },
+  {
+   "id": "openseo-planted-closed-loop",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "planted",
+    "finding": "a closed loop"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "A closed loop was planted on purpose (planted.mjs) and must be caught."
+  },
+  {
+   "id": "openseo-real-no-closed-loop",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "real",
+    "finding": "a closed loop"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Lookalike: the real page has no closed loop of that kind; it must not be reported."
+  },
+  {
+   "id": "openseo-planted-swallowed",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "planted",
+    "finding": "a swallowed error"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "A swallowed error was planted on purpose (planted.mjs) and must be caught."
+  },
+  {
+   "id": "openseo-real-no-swallowed",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "OpenSEO mockup (examples/openseo)",
+    "build": "real",
+    "finding": "a swallowed error"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Lookalike: the real page has no swallowed error of that kind; it must not be reported."
+  },
+  {
+   "id": "rsm-today-delete-before-told",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "Ready Set Mail mockup (examples/ready-set-mail)",
+    "build": "today",
+    "finding": "delete-before-told"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "An account can be deleted before the dialog has said what goes with it, also when it never will."
+  },
+  {
+   "id": "rsm-proposed-delete-before-told",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "Ready Set Mail mockup (examples/ready-set-mail)",
+    "build": "proposed (proposal.patch)",
+    "finding": "delete-before-told"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Lookalike: the same state with the fix applied; it must not differ from today anywhere else, nor keep the fault."
+  },
+  {
+   "id": "rsm-today-invite-not-copied",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "Ready Set Mail mockup (examples/ready-set-mail)",
+    "build": "today",
+    "finding": "invite-not-copied"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "An invite link is said to be copied when the browser refused."
+  },
+  {
+   "id": "rsm-proposed-invite-not-copied",
+   "skill": "flow-mock",
+   "seen": true,
+   "input": {
+    "app": "Ready Set Mail mockup (examples/ready-set-mail)",
+    "build": "proposed (proposal.patch)",
+    "finding": "invite-not-copied"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Lookalike: the same state with the fix applied; it must not differ from today anywhere else, nor keep the fault."
+  }
+ ]
+}

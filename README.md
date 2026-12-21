@@ -502,6 +502,10 @@ Optional:
 | Intelligence | AI judges each step against rules with cited sources, and counts the path to value | Assertions only | Human judgment |
 | Agent support | 40+ agents | Framework-specific | N/A |
 
+## How Right It Is
+
+Flowchad publishes how often its findings are wrong, measured on a fixed replay set of cases with known answers: wrong calls and false blockers per 20 cases, recomputed by CI on every push. See [docs/evals.md](docs/evals.md).
+
 ## FAQ
 
 ### Why does `npx skills add` flag some skills as "High Risk" or "Med Risk"?

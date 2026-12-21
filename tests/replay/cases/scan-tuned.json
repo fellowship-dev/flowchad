@@ -1,0 +1,96 @@
+{
+ "about": "flow-scan findings on the two apps the scan was tuned on (seen: true), December 12, 2026. The scan made no false finding on either. Only one of the Pony's five findings was kept with its details; the other four are left out rather than guessed.",
+ "cases": [
+  {
+   "id": "rsm-delete-account",
+   "skill": "flow-scan",
+   "seen": true,
+   "input": {
+    "repo": "fellowship-dev/ready-set-mail",
+    "where": "web/src/pages/settings/DangerZone.tsx:92"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Account deletion goes ahead without showing which workspaces go with it, when that request fails or is slow. Read by hand in the source."
+  },
+  {
+   "id": "rsm-cloudflare-last-step",
+   "skill": "flow-scan",
+   "seen": true,
+   "input": {
+    "repo": "fellowship-dev/ready-set-mail",
+    "where": "web/src/pages/wizards/cloudflare/CloudflareWizardPage.tsx:157"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "The last Cloudflare step leaves out records that were not written when its final check fails. Read by hand in the source."
+  },
+  {
+   "id": "rsm-invite-copied",
+   "skill": "flow-scan",
+   "seen": true,
+   "input": {
+    "repo": "fellowship-dev/ready-set-mail",
+    "where": "web/src/pages/members/MembersPage.tsx:291"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "\"Invite link copied\" is shown when the browser refused to copy. Read by hand in the source."
+  },
+  {
+   "id": "rsm-reports-not-connected",
+   "skill": "flow-scan",
+   "seen": true,
+   "input": {
+    "repo": "fellowship-dev/ready-set-mail",
+    "where": "web/src/pages/wizards/setup/ReportsStep.tsx:17"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "The reports step says \"Not connected\" while loading and after a failure. Read by hand in the source."
+  },
+  {
+   "id": "rsm-create-workspace-twice",
+   "skill": "flow-scan",
+   "seen": true,
+   "input": {
+    "repo": "fellowship-dev/ready-set-mail",
+    "where": "web/src/pages/auth/NoWorkspacePage.tsx:60"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Create workspace can be sent twice. Read by hand in the source."
+  },
+  {
+   "id": "rsm-pending-invites-gone",
+   "skill": "flow-scan",
+   "seen": true,
+   "input": {
+    "repo": "fellowship-dev/ready-set-mail",
+    "where": "web/src/pages/members/MembersPage.tsx:306"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Pending invites vanish when they fail to load. Read by hand in the source."
+  },
+  {
+   "id": "pony-room-note-erased",
+   "skill": "flow-scan",
+   "seen": true,
+   "input": {
+    "repo": "fellowship-dev/prancing-pony",
+    "where": "the room note sheet, before 148f1bc"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "A moderator can save an empty note over the room's note after its load failed. Confirmed by clicking, then fixed in 148f1bc. Read by hand in the source."
+  }
+ ]
+}
