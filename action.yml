@@ -1,5 +1,5 @@
 name: Flowchad PR check
-description: An app's mockup at a pull request's base and head, side by side in one atlas kept with the run, one comment with the states that changed, and a commit status.
+description: An app's mockup at a pull request's base and head, side by side in one atlas kept with the run, one comment with the states that changed, and a commit status; on a push, the gallery of that commit.
 author: Fellowship
 branding:
   icon: layers
@@ -9,6 +9,8 @@ branding:
 # (.flowchad/mock, as flow-mock's adopt.mjs writes it), takes every state of its flow files and
 # writes the atlas; sides.mjs then brings the first and the last ref to every state by the ways
 # of atlas/screens.json and says what differs. Nothing is deployed.
+# On a push (or given one ref) the same pipeline builds that one commit: its gallery is the
+# artifact, and the run's summary and the commit status name the commit it was built from.
 # The head's code is run: use it on `pull_request`, never on `pull_request_target`
 # (docs/pr-check.md says why). Needs Node 20 or later on the runner, `actions/checkout` with
 # `fetch-depth: 0`, and flowchad at the same commit in .flowchad/flowchad (the mockup imports it).
@@ -24,7 +26,7 @@ inputs:
     description: The git checkout whose refs are built
     default: .
   refs:
-    description: Two or more refs by spaces, each [name=]<branch, tag or commit>; the first is compared with the last (default the pull request's base and head)
+    description: Refs by spaces, each [name=]<branch, tag or commit>; one is its gallery, of two or more the first is compared with the last (default the pull request's base and head, or on a push the commit pushed)
     default: ''
   name:
     description: Names the comment, the commit status (flowchad/<name>) and the artifact (flowchad-<name>); one per mockup
@@ -36,7 +38,7 @@ inputs:
     description: A folder where playwright is already installed; left empty, playwright@1 and Chromium are installed in the runner's temporary folder
     default: ''
   comment:
-    description: Write the comment and the commit status on the pull request (needs pull-requests and statuses write). Skipped by itself outside a pull request, and on one from a fork or by Dependabot, whose token cannot write
+    description: Write the comment and the commit status on the pull request (needs pull-requests and statuses write), or on a push the commit status only. Skipped by itself on a manual run, on a pull request from a fork and on a run by Dependabot, whose token cannot write
     default: 'true'
   token:
     description: The token that writes the comment and the status
@@ -50,16 +52,16 @@ outputs:
     description: success or failure, as the commit status says
     value: ${{ steps.summary.outputs.state }}
   comment-url:
-    description: The comment's address, when it was written
+    description: The comment's address, when it was written (never on a push)
     value: ${{ steps.post.outputs.url }}
   gallery-url:
-    description: The artifact with the atlas of every ref
+    description: The artifact with the atlas of every ref, or on a push the gallery of the commit pushed
     value: ${{ steps.gallery.outputs.artifact-url }}
 
 runs:
   using: composite
   steps:
-    - name: What to compare
+    - name: What to build and compare
       id: setup
       shell: bash
       env:
@@ -71,6 +73,8 @@ runs:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         HEAD_REF: ${{ github.head_ref }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PUSHED: ${{ github.event_name == 'push' && github.sha || '' }}
+        PUSHED_REF: ${{ github.ref_name }}
         OUT: ${{ runner.temp }}/flowchad-pr-check
       run: |
         set -eu
@@ -85,11 +89,16 @@ runs:
           refs=$(printf %s "$GIVEN" | tr -s ' \n' '  ')
         elif [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
           refs="base-$(printf %s "$BASE_REF" | tr -c 'A-Za-z0-9._-' '-')=$BASE_SHA head-$(printf %s "$HEAD_REF" | tr -c 'A-Za-z0-9._-' '-')=$HEAD_SHA"
+        elif [ -n "$PUSHED" ]; then
+          # A push: the gallery of the commit pushed, named after its branch.
+          refs="$(printf %s "$PUSHED_REF" | tr -c 'A-Za-z0-9._-' '-')=$PUSHED"
         else
-          echo "::error::flowchad: no refs: run it on pull_request, or give refs"; exit 2
+          echo "::error::flowchad: no refs: run it on pull_request or push, or give refs"; exit 2
         fi
+        set -f; set -- $refs; set +f
+        if [ "$#" -eq 1 ]; then mode=gallery; else mode=compare; fi
         rm -rf "$OUT" && mkdir -p "$OUT"
-        { echo "name=$NAME"; echo "build=$build"; echo "refs=$refs"; echo "out=$OUT"; } >> "$GITHUB_OUTPUT"
+        { echo "name=$NAME"; echo "build=$build"; echo "refs=$refs"; echo "mode=$mode"; echo "out=$OUT"; } >> "$GITHUB_OUTPUT"
 
     - name: Get a browser
       id: browser
@@ -135,6 +144,7 @@ runs:
         echo "atlas=$atlas" >> "$GITHUB_OUTPUT"
 
     - name: Bring the first and the last ref to every state, and see what differs
+      if: steps.setup.outputs.mode == 'compare'
       shell: bash
       env:
         SKILLS: ${{ github.action_path }}/.flowchad/skills
@@ -185,7 +195,7 @@ runs:
 
     - name: Write the commit status and the comment
       id: post
-      if: inputs.comment == 'true' && github.event.pull_request.number
+      if: inputs.comment == 'true' && (github.event.pull_request.number || github.event_name == 'push')
       shell: bash
       env:
         SKILLS: ${{ github.action_path }}/.flowchad/skills
@@ -194,12 +204,12 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         COMMENT_AUTHOR: ${{ inputs.author }}
-        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         FROM: ${{ github.event.pull_request.head.repo.full_name }}
         ACTOR: ${{ github.actor }}
       run: |
         set -eu
-        if [ "$FROM" != "$GITHUB_REPOSITORY" ]; then
+        if [ -n "$PR_NUMBER" ] && [ "$FROM" != "$GITHUB_REPOSITORY" ]; then
           echo "A pull request from a fork: its token cannot write, so the comment is in the run's summary only."
           exit 0
         fi
@@ -208,9 +218,10 @@ runs:
           exit 0
         fi
         # The status goes on the last ref as built (status.json's sha); HEAD_SHA only when none was resolved.
+        # On a push there is no PR_NUMBER: the status only, on the commit pushed.
         said=$(node "$SKILLS/flow-mock/scripts/pr-check.mjs" post --name "$NAME" --comment "$OUT/comment.md" --status "$OUT/status.json")
         echo "$said"
-        echo "url=${said#* }" >> "$GITHUB_OUTPUT"
+        case "$said" in wrote\ *|edited\ *) echo "url=${said#* }" >> "$GITHUB_OUTPUT" ;; esac
 
     - name: Fail with the status
       if: steps.summary.outputs.state != 'success'

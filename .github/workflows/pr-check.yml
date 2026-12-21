@@ -3,9 +3,14 @@ name: pr check
 # The repository's own action (action.yml) on its own pull requests: Ready Set Mail's mockup
 # as the base of the pull request has it beside the head's in one atlas kept with the run, one
 # comment with the states that changed, and the status flowchad/ready-set-mail.
-# Here the mockup changes and the app stays at one commit, so each side is built by
-# examples/ready-set-mail/build-ref.mjs; an app passes its own .flowchad/mock/build.mjs.
+# On every push to main, the gallery of that commit of each example's mockup (Ready Set Mail
+# and OpenSEO): the artifact flowchad-<example>, and the status flowchad/<example> on the commit.
+# Here the mockup changes and the app stays at one commit, so each ref is built by
+# examples/build-ref.mjs; an app passes its own .flowchad/mock/build.mjs.
 on:
+  # No paths: every commit of main has its gallery (docs/pr-check.md, how far a gallery lags).
+  push:
+    branches: [main, nob/gallery-push]
   pull_request:
     paths:
       - action.yml
@@ -14,6 +19,7 @@ on:
       - .flowchad/skills/flow-walk/scripts/flowfile.mjs
       - .flowchad/skills/flow-diff/scripts/compare.mjs
       - examples/ready-set-mail/**
+      - examples/build-ref.mjs
       - .github/workflows/pr-check.yml
 
 # A pull request from a fork gets a token that cannot write and no secrets: the action then
@@ -24,7 +30,7 @@ permissions:
   statuses: write
 
 concurrency:
-  group: pr-check-${{ github.event.pull_request.number }}
+  group: pr-check-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -33,7 +39,8 @@ jobs:
     timeout-minutes: 40
     env:
       READY_SET_MAIL_SHA: 880d9f93d1ae17962cd08e9beb5cf41c57738e11
-      READY_SET_MAIL: ${{ github.workspace }}/../ready-set-mail
+      EXAMPLE: ready-set-mail
+      EXAMPLE_APP: ${{ github.workspace }}/../ready-set-mail
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,13 +52,43 @@ jobs:
           node-version: 22
       - name: Get Ready Set Mail and its packages
         run: |
-          git init -q "$READY_SET_MAIL" && cd "$READY_SET_MAIL"
+          git init -q "$EXAMPLE_APP" && cd "$EXAMPLE_APP"
           git fetch -q --depth 1 https://github.com/fellowship-dev/ready-set-mail "$READY_SET_MAIL_SHA" && git checkout -q FETCH_HEAD
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build -w @ready-set-mail/ui
       - uses: ./
         with:
           mock: examples/ready-set-mail
-          build: examples/ready-set-mail/build-ref.mjs
+          build: examples/build-ref.mjs
           name: ready-set-mail
+          workers: '12'
+
+  # OpenSEO's mockup on a push only: its pull requests are checked by mockup.yml.
+  openseo:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OPENSEO: 236761ad848716077cd10d8503713bb690971b3b
+      EXAMPLE: openseo
+      EXAMPLE_APP: ${{ github.workspace }}/../open-seo
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Get OpenSEO and its packages
+        run: |
+          git init -q "$EXAMPLE_APP" && cd "$EXAMPLE_APP"
+          git fetch -q --depth 1 https://github.com/every-app/open-seo "$OPENSEO" && git checkout -q FETCH_HEAD
+          npx --yes pnpm@10.30.1 install --frozen-lockfile --ignore-scripts
+      - uses: ./
+        with:
+          mock: examples/openseo
+          build: examples/build-ref.mjs
+          name: openseo
           workers: '12'

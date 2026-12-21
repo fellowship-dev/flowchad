@@ -1,0 +1,585 @@
+{
+ "from": "The way to each state of ../flows, from ../found.json (flow-mock). \"*\" is every build.",
+ "screens": {
+  "list.loading": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "archived.loading": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.closed": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "archived.shown": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "list.shown": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "archived.failed": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "fail",
+      "call": "getArchivedProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "list.failed": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "fail",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "archived.restoring": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:Restore"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "archived.not_restored": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:Restore"
+     },
+     {
+      "do": "fail",
+      "call": "restoreProject"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "archived.restored": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:Restore"
+     },
+     {
+      "do": "answer",
+      "call": "restoreProject"
+     },
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "archived.outdated": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:Restore"
+     },
+     {
+      "do": "answer",
+      "call": "restoreProject"
+     },
+     {
+      "do": "fail",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "archived.none": {
+   "*": {
+    "scenario": "nothing-archived",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "list.outdated": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:Restore"
+     },
+     {
+      "do": "answer",
+      "call": "restoreProject"
+     },
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "fail",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "list.refreshing": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:Restore"
+     },
+     {
+      "do": "answer",
+      "call": "restoreProject"
+     },
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "fail",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:Try again"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.open": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:New project"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.name_missing": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:New project"
+     },
+     {
+      "do": "click",
+      "control": "button:Create project"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.saving": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:New project"
+     },
+     {
+      "do": "fill",
+      "name": "a website that is not one",
+      "values": {
+       "textbox:Name": "Lantern Books",
+       "textbox:Domain (optional)": "lantern books"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create project"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.domain_refused": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:New project"
+     },
+     {
+      "do": "fill",
+      "name": "a website that is not one",
+      "values": {
+       "textbox:Name": "Lantern Books",
+       "textbox:Domain (optional)": "lantern books"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create project"
+     },
+     {
+      "do": "answer",
+      "call": "createProject"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.created": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:New project"
+     },
+     {
+      "do": "fill",
+      "name": "a name and a website",
+      "values": {
+       "textbox:Name": "Lantern Books",
+       "textbox:Domain (optional)": "lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create project"
+     },
+     {
+      "do": "answer",
+      "call": "createProject"
+     },
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.name_refused": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:New project"
+     },
+     {
+      "do": "fill",
+      "name": "the name Default, no website",
+      "values": {
+       "textbox:Name": "Default",
+       "textbox:Domain (optional)": ""
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create project"
+     },
+     {
+      "do": "answer",
+      "call": "createProject"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.failed": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:New project"
+     },
+     {
+      "do": "fill",
+      "name": "a website that is not one",
+      "values": {
+       "textbox:Name": "Lantern Books",
+       "textbox:Domain (optional)": "lantern books"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create project"
+     },
+     {
+      "do": "fail",
+      "call": "createProject"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.country": {
+   "*": {
+    "scenario": "nothing-archived",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:New project"
+     },
+     {
+      "do": "click",
+      "control": "combobox:Country"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "create.language": {
+   "*": {
+    "scenario": "nothing-archived",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     },
+     {
+      "do": "click",
+      "control": "button:New project"
+     },
+     {
+      "do": "click",
+      "control": "combobox:Language"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "list.empty": {
+   "*": {
+    "scenario": "no-projects",
+    "steps": [
+     {
+      "do": "answer",
+      "call": "getArchivedProjects"
+     },
+     {
+      "do": "answer",
+      "call": "getProjects"
+     }
+    ],
+    "whatIf": true
+   }
+  }
+ }
+}

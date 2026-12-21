@@ -205,8 +205,9 @@ is asked of the network; it fails otherwise and keeps a picture of the top.
 
 ### Any refs side by side
 
-Each build can be a git ref of the app: any branch, tag or commit, two or more. One
-command builds each ref with the app's own `build.mjs`, takes every screen, writes the
+Each build can be a git ref of the app: any branch, tag or commit. One ref is its
+gallery, every state of that build with no picker, as a push to main publishes it; two
+or more are compared. One command builds each ref with the app's own `build.mjs`, takes every screen, writes the
 page and reads it; a pull request's workflow, a hook and an agent all run it:
 
 ```bash
@@ -216,8 +217,8 @@ PLAYWRIGHT_DIR=<dir> bash scripts/compare-refs.sh --app <checkout> --mock .flowc
 `--mock` is the app's folder (flow-mock `references/setup.md`, "In the app's
 repository"): `build.mjs`, `flows/`, `atlas/plan.mjs` and `atlas/screens.json`. A ref
 may be named, `head=<sha>`; the name is the build's in `screens.json` and the plan's
-cards. Each ref is a build of its own, labelled by its ref and commit, and the page has
-a picker of which two to show side by side. The flow files are held to the last ref:
+cards. Each ref is a build of its own, labelled by its ref and commit, and of two or more
+the page has a picker of which two to show side by side. The flow files are held to the last ref:
 each of their states needs its screen there. In `screens.json` a way under `"*"` is
 tried in every ref the state does not name; a ref that does not get there by it has not
 got that state, and the page says "Not in" it instead of failing. A way under a ref's

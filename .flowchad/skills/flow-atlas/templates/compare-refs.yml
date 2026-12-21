@@ -1,13 +1,19 @@
 name: flowchad
 
-# The app's mockup at two or more git refs, side by side, in one atlas kept with the run: on a
-# pull request its base beside its head, with one comment that lists the states that changed
-# and the commit status flowchad/atlas; on demand any refs (Run workflow, refs: "main develop
-# my-branch"), with the comment in the run's summary. Built from the app's own components
+# The app's mockup at git refs, in one atlas kept with the run: on a pull request its base
+# beside its head, with one comment that lists the states that changed and the commit status
+# flowchad/atlas; on every push to main the gallery of that commit, as the artifact
+# flowchad-atlas, with the status and the run's summary naming the commit it was built from;
+# on demand any refs (Run workflow, refs: "main develop my-branch"), with the comment in the
+# run's summary. Built from the app's own components
 # around the made-up server in .flowchad/mock/, by flowchad's action at one pinned commit.
 # Nothing is deployed. Written by flowchad's adopt.mjs; the lines marked ADAPT are this app's.
 # pull_request, never pull_request_target: the head's code is run (flowchad's docs/pr-check.md).
 on:
+  # Every push to main, with no paths: the newest gallery is always of main's head, so how far
+  # it lags is the commits between them (flowchad's docs/pr-check.md).
+  push:
+    branches: [main] # ADAPT: the default branch
   pull_request:
     paths:
       # ADAPT: the files the screens are made of, and the mockup itself.
@@ -17,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       refs:
-        description: Two or more branches, tags or commits, by spaces (main HEAD); the flow files are held to the last
+        description: One branch, tag or commit for its gallery, or two or more by spaces to compare (main HEAD); the flow files are held to the last
         required: true
 
 permissions:

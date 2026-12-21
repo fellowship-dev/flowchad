@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // pr-check.mjs — what a pull request's check says of a mockup at its base and its head:
-// one comment that lists only the states that are not the same, and a commit status.
+// one comment that lists only the states that are not the same, and a commit status. Of one
+// ref (a push to main), what its gallery says: the commit it was built from, and a status.
 // The repository's action.yml runs it after flow-atlas's compare-refs.sh and sides.mjs.
 //
 //   node pr-check.mjs ways --screens <atlas/screens.json> --out <ways.json>
@@ -12,7 +13,10 @@
 // ways turns the atlas's screens.json into what sides.mjs reads: the way under "*" of each
 // state, the same in every build. A state with a way of a build's own cannot be compared
 // by one way, and is listed as not comparable (ways.json: { paths, apart }).
-// summary writes comment.md and status.json ({ state, description, sha }). The first ref
+// summary writes comment.md and status.json ({ state, description, sha }). Of one ref it is
+// a gallery: nothing is compared, the comment (the run's summary) names the commit, and the
+// status fails only when the ref was not built, its charts and tables disagree, or the atlas
+// was not written or misses a screen. Of two or more refs, the first ref
 // is the base and the last the head. The status fails when a ref was not built, the
 // head's charts and tables disagree, the atlas was not written or misses a screen, or a
 // state could not be compared; a state that differs, or is not comparable, never fails it,
@@ -21,6 +25,7 @@
 // flowchad's pin). A proposal that does not mount (`apart` of any other side) fails it.
 // post sets the commit status on the head's commit (status.json's sha, or HEAD_SHA), then
 // finds this check's comment by its marker and its author and edits it, or writes it once.
+// Without PR_NUMBER (a push) it sets the status only.
 // It reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN, PR_NUMBER, COMMENT_AUTHOR
 // (default github-actions[bot]) and HEAD_SHA, and prints the comment's address.
 // Exit: 0 done (whatever the status says), 1 GitHub refused, 2 bad input. Node built-ins only.
@@ -57,16 +62,37 @@ const cell = (text) => String(text ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\
 const cut = (text, most) => (text.length > most ? `${text.slice(0, most).replace(/\s+\S*$/, '')}…` : text);
 const short = (sha) => (sha ? String(sha).slice(0, 7) : 'unknown');
 
-export function summarize({ name, refs, sides = null, ways = null, charts = 'ok', atlas = 'ok', gallery = null, run = null }) {
-  if (!NAME.test(name || '')) throw new CheckError(`"${name}" is not a name for the check: letters, digits, dots, dashes and underscores`);
-  const list = refs?.refs; if (!Array.isArray(list)) throw new CheckError('refs.json has no refs: make it with refs.mjs');
-  const lines = [marker(name), `### Flowchad: ${name}`, ''];
-  const sidesOf = [list[0], list[list.length - 1]].filter(Boolean).map((r) => `\`${cell(r.name)}\` at ${short(r.sha)}`).join(' beside ');
-  const fails = [];
-  for (const r of list.filter((x) => !x.built)) fails.push(`${r.name} was not built: ${r.why || 'no reason given'}`);
-  if (charts !== 'ok') fails.push('the head’s charts and tables disagree (flowfile.mjs --check)');
+// What fails a gallery and a comparison alike: a ref not built, the last ref's charts and
+// tables that disagree, an atlas not written or that misses a screen.
+function faults(list, charts, atlas) {
+  const fails = list.filter((x) => !x.built).map((r) => `${r.name} was not built: ${r.why || 'no reason given'}`);
+  if (charts !== 'ok') fails.push(`${list.length === 1 ? 'its' : 'the head’s'} charts and tables disagree (flowfile.mjs --check)`);
   else if (atlas === 'none') fails.push('no atlas was written (compare-refs.sh, in the run)');
   else if (atlas !== 'ok') fails.push('the atlas misses a screen or does not read right (its end, and the run, say what)');
+  return fails;
+}
+
+// One ref, as a push publishes it: the gallery of that commit, with nothing to compare.
+function galleryOf({ name, ref, charts, atlas, gallery, run }) {
+  const fails = faults([ref], charts, atlas);
+  const state = fails.length ? 'failure' : 'success';
+  const said = `Gallery of ${ref.name} at ${short(ref.sha)}`;
+  const description = cut(state === 'success' ? `${said}.` : `${said}: ${fails[0]}${fails.length > 1 ? `, and ${fails.length - 1} more` : ''}`, 139);
+  const lines = [marker(name), `### Flowchad: ${name}`, '', `The gallery of \`${cell(ref.name)}\`, built from commit \`${ref.sha || 'unknown'}\`.`, ''];
+  if (fails.length) lines.push('The gallery fails:', '', ...fails.map((f) => `- ${cell(f)}`), '');
+  const links = [gallery && `[the atlas, every state of this commit](${gallery}) (open \`atlas.html\`)`, run && `[the run](${run})`].filter(Boolean);
+  if (links.length) lines.push(`See ${links.join(' and ')}.`, '');
+  lines.push('<sub>A mockup of the app’s own components around a made-up server, built from one commit. When that commit is not the head of its branch, the gallery lags it.</sub>');
+  return { comment: `${lines.join('\n')}\n`, status: { state, description, context: context(name), sha: ref.sha || null } };
+}
+
+export function summarize({ name, refs, sides = null, ways = null, charts = 'ok', atlas = 'ok', gallery = null, run = null }) {
+  if (!NAME.test(name || '')) throw new CheckError(`"${name}" is not a name for the check: letters, digits, dots, dashes and underscores`);
+  const list = refs?.refs; if (!Array.isArray(list) || !list.length) throw new CheckError('refs.json has no refs: make it with refs.mjs');
+  if (list.length === 1) return galleryOf({ name, ref: list[0], charts, atlas, gallery, run });
+  const lines = [marker(name), `### Flowchad: ${name}`, ''];
+  const sidesOf = [list[0], list[list.length - 1]].filter(Boolean).map((r) => `\`${cell(r.name)}\` at ${short(r.sha)}`).join(' beside ');
+  const fails = faults(list, charts, atlas);
   let states = []; let sum = null;
   if (sides?.apart && sides.side === 'before') sum = `Not comparable: ${sides.apart}`;
   else if (sides?.apart) fails.push(sides.apart); // only the base may be apart: a proposal that does not mount is a fault
@@ -114,10 +140,12 @@ async function call(api, token, method, url, body) {
 // The status goes first, so a comment GitHub refuses never leaves the commit without one.
 // Only a comment by `author` (the token's own login) is edited: anyone can write the marker.
 export async function post({ api, token, repo, pr, sha, name, author = 'github-actions[bot]', comment, status }) {
-  if (!token || !repo || !/^\d+$/.test(String(pr)) || !/^[0-9a-f]{40}$/.test(sha || '')) throw new CheckError('post needs GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER and the head\'s 40-letter commit id');
+  const push = pr === null || pr === undefined || pr === '';
+  if (!token || !repo || (!push && !/^\d+$/.test(String(pr))) || !/^[0-9a-f]{40}$/.test(sha || '')) throw new CheckError('post needs GITHUB_TOKEN, GITHUB_REPOSITORY, the commit\'s 40-letter id, and PR_NUMBER on a pull request');
   if (!author) throw new CheckError('post needs the author of its comment');
   if (!comment.startsWith(marker(name))) throw new CheckError(`the comment does not start with ${marker(name)}`);
   await call(api, token, 'POST', `/repos/${repo}/statuses/${sha}`, { state: status.state, description: status.description, context: status.context, ...(status.target ? { target_url: status.target } : {}) });
+  if (push) return { url: null, edited: false };
   let found = null; let url = `/repos/${repo}/issues/${pr}/comments?per_page=100`;
   while (url && !found) { const page = await call(api, token, 'GET', url); found = page.json.find((c) => c.user?.login === author && typeof c.body === 'string' && c.body.startsWith(marker(name))) || null; url = page.next; }
   const made = found
@@ -149,7 +177,7 @@ async function main([command, ...argv]) {
   if (command === 'post') {
     const e = process.env;
     const done = await post({ api: e.GITHUB_API_URL || 'https://api.github.com', token: e.GITHUB_TOKEN, repo: e.GITHUB_REPOSITORY, pr: e.PR_NUMBER, sha: read(given('status')).sha || e.HEAD_SHA, name: given('name'), author: e.COMMENT_AUTHOR || 'github-actions[bot]', comment: fs.readFileSync(given('comment'), 'utf8'), status: read(given('status')) });
-    process.stdout.write(`${done.edited ? 'edited' : 'wrote'} ${done.url}\n`);
+    process.stdout.write(done.url ? `${done.edited ? 'edited' : 'wrote'} ${done.url}\n` : 'status only: no pull request\n');
     return;
   }
   throw new CheckError('usage: pr-check.mjs ways|summary|post …');

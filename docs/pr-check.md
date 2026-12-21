@@ -10,6 +10,19 @@
 
 Run by hand (`workflow_dispatch`) with `refs`, it puts any two or more refs in the atlas and compares the first with the last; there is no pull request, so the comment is in the run's summary only.
 
+## The gallery on every push
+
+On a push to main the same action builds that one commit: every state of its flow files, with no picker and nothing compared. It keeps the gallery as the artifact `flowchad-<name>` of that run, sets the status `flowchad/<name>` on the commit ("Gallery of main at 1a2b3c4."), and writes the full commit id in the run's summary. Given one ref by hand, it does the same for that ref. The status fails when the commit was not built, its charts and tables disagree, or the atlas could not be written or misses a screen.
+
+The push has no paths, so every commit of main gets a gallery. How far the newest gallery lags main is the commits between the two:
+
+```sh
+built=$(gh run list --workflow flowchad.yml --branch main --event push --status success --limit 1 --json headSha -q '.[0].headSha')
+git fetch -q origin main && git rev-list --count "$built..origin/main"
+```
+
+`0` means main's head has its gallery. A run still going, or a run that failed, leaves the last good gallery in place and the count grows. The status on main's head says the same thing for one commit: `gh api repos/<owner>/<repo>/commits/main/status -q '.statuses[] | select(.context == "flowchad/atlas") | .description'`. To open the gallery: `gh run download <run> -n flowchad-atlas`, then `atlas.html`.
+
 The status fails when a ref was not built, when the head's charts and tables disagree (`flowfile.mjs --check`), when the atlas could not be written or misses a screen (`check-atlas.mjs`), or when a state could not be compared. A state that differs never fails it: showing the difference is the point. The same reasons fail the step, so the job is red too.
 
 A state whose way in `atlas/screens.json` is not one way for every build, under `"*"`, is **not comparable**: a way under a build's own name, or a `nearest`, means the builds get there differently, so one way cannot bring both sides to it. The comment lists it as "Not comparable" and the status does not fail on it. The atlas still shows it in each build.
@@ -37,6 +50,10 @@ Run `adopt.mjs` (`flow-mock/references/setup.md`): it writes `.github/workflows/
 name: flowchad
 
 on:
+  # Every push to main, with no paths: the newest gallery is always of main's head, so how far
+  # it lags is the commits between them (flowchad's docs/pr-check.md).
+  push:
+    branches: [main] # ADAPT: the default branch
   pull_request:
     paths:
       # ADAPT: the files the screens are made of, and the mockup itself.
@@ -46,7 +63,7 @@ on:
   workflow_dispatch:
     inputs:
       refs:
-        description: Two or more branches, tags or commits, by spaces (main HEAD); the flow files are held to the last
+        description: One branch, tag or commit for its gallery, or two or more by spaces to compare (main HEAD); the flow files are held to the last
         required: true
 
 permissions:
@@ -100,15 +117,15 @@ Inputs, all optional:
 | `mock` | `.flowchad/mock` | the mockup's folder: `build.mjs`, `flows/`, `atlas/plan.mjs`, `atlas/screens.json` |
 | `build` | `build.mjs` in `mock` | the build of each ref |
 | `app` | `.` | the checkout whose refs are built |
-| `refs` | the pull request's base and head commits | two or more `[name=]<branch, tag or commit>` by spaces; the first is compared with the last |
+| `refs` | the pull request's base and head commits; on a push, the commit pushed | `[name=]<branch, tag or commit>` by spaces: one is its gallery; of two or more the first is compared with the last |
 | `name` | `atlas` | names the comment, the status and the artifact: one per mockup |
 | `workers` | `6` | pages open at once while comparing |
 | `playwright-dir` | empty | a folder with playwright installed; empty installs `playwright@1` and Chromium |
-| `comment` | `true` | `false` leaves the comment and status out; the run's summary has the comment |
+| `comment` | `true` | `false` leaves the comment and status out; the run's summary has the comment. On a push there is no comment, only the status |
 | `token` | `github.token` | writes the comment and the status |
 | `author` | `github-actions[bot]` | the token's login: only a comment by it is edited. With an app's token, `<app>[bot]` |
 
-Outputs: `state` (`success` or `failure`), `comment-url`, `gallery-url`.
+Outputs: `state` (`success` or `failure`), `comment-url` (empty on a push), `gallery-url`.
 
 Two mockups in one app are two steps with different `mock` and `name`: each has its own comment, status and artifact.
 
@@ -120,14 +137,14 @@ Do not switch to `pull_request_target` to get the comment on forks. That event r
 
 Dependabot's pull requests get a token that can only read, as forks do, and GitHub answers 403 to a comment or a status. The action skips both on a run by `dependabot[bot]`; the run's summary has the comment.
 
-The permissions above are all it needs: `contents: read` to check out, `pull-requests: write` for the comment, `statuses: write` for the status.
+The permissions above are all it needs: `contents: read` to check out, `pull-requests: write` for the comment, `statuses: write` for the status. A push needs no more: it writes the status only.
 
 ## In this repository
 
-`.github/workflows/pr-check.yml` runs the action (`uses: ./`) on pull requests that touch it, `flow-mock`, `flow-atlas` or `examples/ready-set-mail`. Here the mockup changes and the app stays at one commit, so each side is built by `examples/ready-set-mail/build-ref.mjs`: that ref's mockup around Ready Set Mail at the pinned commit. Its atlas files are `examples/ready-set-mail/atlas/`. `tests/pr_check_test.mjs` covers the comment, the status and the edit in place against a local stand-in for GitHub.
+`.github/workflows/pr-check.yml` runs the action (`uses: ./`) on pull requests that touch it, `flow-mock`, `flow-atlas` or `examples/ready-set-mail`, and on every push to main. Here the mockup changes and the app stays at one commit, so each ref is built by `examples/build-ref.mjs`: that ref's mockup of one example (`EXAMPLE`) around its app at the pinned commit (`EXAMPLE_APP`). On a push it publishes the galleries of Ready Set Mail and OpenSEO (`flowchad-ready-set-mail`, `flowchad-openseo`, and their statuses on the commit); their atlas files are `examples/<example>/atlas/`. The Prancing Pony's mockup lives in its own repository, which publishes its own gallery (`examples/pony/README.md`). `tests/pr_check_test.mjs` covers the comment, the status and the edit in place against a local stand-in for GitHub.
 
 ## What it is not
 
-It compares two builds of a mockup, not the app's real server: see what `sides.mjs` leaves out in `flow-mock/SKILL.md`. It does not run `flow-gate`, which judges a walk against the rules and needs a walker's judgements. The gallery is an artifact of the run: download it (`gh run download <run> -n flowchad-atlas`) and open `atlas.html`.
+It compares two builds of a mockup, not the app's real server: see what `sides.mjs` leaves out in `flow-mock/SKILL.md`. It does not run `flow-gate`, which judges a walk against the rules and needs a walker's judgements. The gallery is an artifact of the run, not a site: download it (`gh run download <run> -n flowchad-atlas`) and open `atlas.html`. Artifacts expire with the repository's retention (90 days by default).
 
 Not done yet (issue #27): a pass or fail for each flow, pictures of the differences in the comment, runs against the app's dev server, blocking a merge on a difference when a repository asks for it, and building only when the changed files touch the screens.
