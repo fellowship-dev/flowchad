@@ -1,0 +1,515 @@
+{
+ "about": "The 34 flow-scan findings of December 12 and 13, 2026: rules frozen at 7d12e1f, five MIT or Apache-2.0 apps cloned for the first time, every finding in each top 10 read by hand (PR #55, issue #58). The labels were kept as counts per app, not per finding, so the number in an id is a count, not a rank. The seven false ones were: an axios interceptor's toast not followed (2), a second press whose work the first press had already cleared (3), a failure kept in a hook's state and shown by the screen (1), and a request tester that shows error answers on purpose (1). Each class is replayed live in scan-lookalikes.json.",
+ "cases": [
+  {
+   "id": "dec13-librechat-01",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-librechat-02",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-librechat-03",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-librechat-04",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-librechat-05",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: real, but harmless. Still a right call."
+  },
+  {
+   "id": "dec13-librechat-06",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: real, but harmless. Still a right call."
+  },
+  {
+   "id": "dec13-librechat-07",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Read by hand in the source: not a fault."
+  },
+  {
+   "id": "dec13-librechat-08",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Read by hand in the source: not a fault."
+  },
+  {
+   "id": "dec13-librechat-09",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Read by hand in the source: not a fault."
+  },
+  {
+   "id": "dec13-librechat-10",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "danny-avila/LibreChat",
+    "folder": "client",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Read by hand in the source: not a fault."
+  },
+  {
+   "id": "dec13-openhands-01",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "All-Hands-AI/OpenHands",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 1 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-01",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-02",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-03",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-04",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-05",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-06",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-07",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-08",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-09",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-chatbot-ui-10",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "mckaywrigley/chatbot-ui",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-apisix-dashboard-01",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "apache/apisix-dashboard",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 3 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Read by hand in the source: not a fault."
+  },
+  {
+   "id": "dec13-apisix-dashboard-02",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "apache/apisix-dashboard",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 3 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Read by hand in the source: not a fault."
+  },
+  {
+   "id": "dec13-apisix-dashboard-03",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "apache/apisix-dashboard",
+    "folder": null,
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 3 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Read by hand in the source: not a fault."
+  },
+  {
+   "id": "dec13-prefect-01",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-prefect-02",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-prefect-03",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-prefect-04",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-prefect-05",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-prefect-06",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-prefect-07",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-prefect-08",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-prefect-09",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: a real fault."
+  },
+  {
+   "id": "dec13-prefect-10",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "repo": "PrefectHQ/prefect",
+    "folder": "ui-v2",
+    "rulesAt": "7d12e1f",
+    "finding": "one of the 10 read in the app's top 10"
+   },
+   "expected": {
+    "verdict": "finding"
+   },
+   "why": "Read by hand in the source: real, but harmless. Still a right call."
+  }
+ ]
+}

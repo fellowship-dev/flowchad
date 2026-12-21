@@ -1,0 +1,290 @@
+{
+ "about": "Outputs recorded from earlier runs, one per case id. A run of the scan on the live cases (run_scan.mjs) gives the rest.",
+ "outputs": {
+  "dec13-librechat-01": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-librechat-02": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-librechat-03": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-librechat-04": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-librechat-05": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-librechat-06": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-librechat-07": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-librechat-08": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-librechat-09": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-librechat-10": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-openhands-01": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-01": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-02": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-03": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-04": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-05": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-06": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-07": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-08": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-09": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-chatbot-ui-10": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-apisix-dashboard-01": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-apisix-dashboard-02": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-apisix-dashboard-03": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-01": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-02": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-03": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-04": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-05": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-06": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-07": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-08": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-09": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "dec13-prefect-10": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan rules frozen at 7d12e1f, first run on an app it had never seen (PR #55)"
+  },
+  "rsm-delete-account": {
+   "verdict": "finding",
+   "blocker": true,
+   "from": "flow-scan at e520a7f (PR #55), December 12, 2026; ranked list in Ready Set Mail L-155 and Pony contract 2118"
+  },
+  "rsm-cloudflare-last-step": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan at e520a7f (PR #55), December 12, 2026; ranked list in Ready Set Mail L-155 and Pony contract 2118"
+  },
+  "rsm-invite-copied": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan at e520a7f (PR #55), December 12, 2026; ranked list in Ready Set Mail L-155 and Pony contract 2118"
+  },
+  "rsm-reports-not-connected": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan at e520a7f (PR #55), December 12, 2026; ranked list in Ready Set Mail L-155 and Pony contract 2118"
+  },
+  "rsm-create-workspace-twice": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan at e520a7f (PR #55), December 12, 2026; ranked list in Ready Set Mail L-155 and Pony contract 2118"
+  },
+  "rsm-pending-invites-gone": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-scan at e520a7f (PR #55), December 12, 2026; ranked list in Ready Set Mail L-155 and Pony contract 2118"
+  },
+  "pony-room-note-erased": {
+   "verdict": "finding",
+   "blocker": true,
+   "from": "flow-scan at e520a7f (PR #55), December 12, 2026; ranked list in Ready Set Mail L-155 and Pony contract 2118"
+  },
+  "openseo-real-silent-failure-archived-failed": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-real-silent-failure-archived-outdated": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-real-no-way-on-archived-failed": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-real-lost-press-create-name-refused": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-planted-unreachable": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-real-no-unreachable": {
+   "verdict": "none",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-planted-dead-end": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-real-no-dead-end": {
+   "verdict": "none",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-planted-closed-loop": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-real-no-closed-loop": {
+   "verdict": "none",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-planted-swallowed": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "openseo-real-no-swallowed": {
+   "verdict": "none",
+   "blocker": null,
+   "from": "flow-mock explore.mjs on the OpenSEO mockup, judged by examples/openseo/planted.mjs in mockup.yml run 50657730734 (main, 4a187cf)"
+  },
+  "rsm-today-delete-before-told": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock sides.mjs on the Ready Set Mail mockup, judged by examples/ready-set-mail/proposal.mjs in mockup-ready-set-mail.yml run 50657718258 (main, d41ae35)"
+  },
+  "rsm-proposed-delete-before-told": {
+   "verdict": "none",
+   "blocker": null,
+   "from": "flow-mock sides.mjs on the Ready Set Mail mockup, judged by examples/ready-set-mail/proposal.mjs in mockup-ready-set-mail.yml run 50657718258 (main, d41ae35)"
+  },
+  "rsm-today-invite-not-copied": {
+   "verdict": "finding",
+   "blocker": null,
+   "from": "flow-mock sides.mjs on the Ready Set Mail mockup, judged by examples/ready-set-mail/proposal.mjs in mockup-ready-set-mail.yml run 50657718258 (main, d41ae35)"
+  },
+  "rsm-proposed-invite-not-copied": {
+   "verdict": "none",
+   "blocker": null,
+   "from": "flow-mock sides.mjs on the Ready Set Mail mockup, judged by examples/ready-set-mail/proposal.mjs in mockup-ready-set-mail.yml run 50657718258 (main, d41ae35)"
+  }
+ }
+}

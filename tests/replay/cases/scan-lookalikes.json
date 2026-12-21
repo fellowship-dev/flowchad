@@ -1,0 +1,220 @@
+{
+ "about": "Small apps replayed live through the current flow-scan in CI (run_scan.mjs). Each lookalike (alike-) has the shape of a past false finding and must not be reported; each twin (twin-) differs in one place and must be. Written after the December 13 count from the classes it names, never used to tune the scan.",
+ "cases": [
+  {
+   "id": "alike-axios-global-toast",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\", \"@tanstack/react-query\": \"5\", \"axios\": \"1\", \"sonner\": \"1\", \"react-dom\": \"1\"}}",
+     "src/query-client.ts": "import { QueryClient } from '@tanstack/react-query';\nexport const client = new QueryClient();\n",
+     "src/setup.ts": "import axios from 'axios';\nimport { toast } from 'sonner';\naxios.interceptors.response.use((r) => r, (e) => { toast.error('Something went wrong'); return Promise.reject(e); });\n",
+     "src/main.tsx": "import './setup';\nimport { createRoot } from 'react-dom/client';\nimport { Projects } from './Projects';\ncreateRoot(document.getElementById('root')).render(<Projects />);\n",
+     "src/Projects.tsx": "import axios from 'axios';\nimport { useQuery } from '@tanstack/react-query';\nexport function Projects() {\n  const { data, isPending } = useQuery({ queryKey: ['projects'], queryFn: () => axios.get('/api/projects').then((r) => r.data) });\n  if (isPending) return <p>Loading…</p>;\n  return data?.length ? <ul>{data.map((p) => <li key={p.id}>{p.name}</li>)}</ul> : <p>No projects yet</p>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Class of 2 of the 7 false findings: every failed axios request is toasted by an interceptor on the global axios, set up in a file the entry point imports for its side effect. The list's empty state after a failure is told."
+  },
+  {
+   "id": "twin-axios-global-log",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\", \"@tanstack/react-query\": \"5\", \"axios\": \"1\", \"sonner\": \"1\", \"react-dom\": \"1\"}}",
+     "src/query-client.ts": "import { QueryClient } from '@tanstack/react-query';\nexport const client = new QueryClient();\n",
+     "src/setup.ts": "import axios from 'axios';\nimport { toast } from 'sonner';\naxios.interceptors.response.use((r) => r, (e) => { console.error(e); return Promise.reject(e); });\n",
+     "src/main.tsx": "import './setup';\nimport { createRoot } from 'react-dom/client';\nimport { Projects } from './Projects';\ncreateRoot(document.getElementById('root')).render(<Projects />);\n",
+     "src/Projects.tsx": "import axios from 'axios';\nimport { useQuery } from '@tanstack/react-query';\nexport function Projects() {\n  const { data, isPending } = useQuery({ queryKey: ['projects'], queryFn: () => axios.get('/api/projects').then((r) => r.data) });\n  if (isPending) return <p>Loading…</p>;\n  return data?.length ? <ul>{data.map((p) => <li key={p.id}>{p.name}</li>)}</ul> : <p>No projects yet</p>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "finding",
+    "rule": 2
+   },
+   "why": "Twin of alike-axios-global-toast: the interceptor only logs, so \"No projects yet\" after a failure is shown as the truth."
+  },
+  {
+   "id": "alike-axios-instance-toast",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\", \"@tanstack/react-query\": \"5\", \"axios\": \"1\", \"sonner\": \"1\"}}",
+     "src/query-client.ts": "import { QueryClient } from '@tanstack/react-query';\nexport const client = new QueryClient();\n",
+     "src/lib/http.ts": "import axios from 'axios';\nimport { toast } from 'sonner';\nconst http = axios.create({ baseURL: '/api' });\nhttp.interceptors.response.use((r) => r, (e) => { toast.error('Could not save'); return Promise.reject(e); });\nexport default http;\n",
+     "src/Note.tsx": "import http from './lib/http';\nimport { useMutation } from '@tanstack/react-query';\nimport { useState } from 'react';\nexport function Note() {\n  const [text, setText] = useState('');\n  const save = useMutation({ mutationFn: (t) => http.put('/note', { text: t }) });\n  return <form onSubmit={(e) => { e.preventDefault(); save.mutate(text); }}><textarea value={text} onChange={(e) => setText(e.target.value)} /><button disabled={save.isPending}>Save note</button></form>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Class of 2 of the 7 false findings: a save through the app's own axios instance, whose interceptor toasts every failure."
+  },
+  {
+   "id": "twin-axios-instance-log",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\", \"@tanstack/react-query\": \"5\", \"axios\": \"1\", \"sonner\": \"1\"}}",
+     "src/query-client.ts": "import { QueryClient } from '@tanstack/react-query';\nexport const client = new QueryClient();\n",
+     "src/lib/http.ts": "import axios from 'axios';\nimport { toast } from 'sonner';\nconst http = axios.create({ baseURL: '/api' });\nhttp.interceptors.response.use((r) => r, (e) => { console.error(e); return Promise.reject(e); });\nexport default http;\n",
+     "src/Note.tsx": "import http from './lib/http';\nimport { useMutation } from '@tanstack/react-query';\nimport { useState } from 'react';\nexport function Note() {\n  const [text, setText] = useState('');\n  const save = useMutation({ mutationFn: (t) => http.put('/note', { text: t }) });\n  return <form onSubmit={(e) => { e.preventDefault(); save.mutate(text); }}><textarea value={text} onChange={(e) => setText(e.target.value)} /><button disabled={save.isPending}>Save note</button></form>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "finding",
+    "rule": 1
+   },
+   "why": "Twin of alike-axios-instance-toast: the interceptor only logs, so a failed save is told to nobody."
+  },
+  {
+   "id": "alike-second-press-cleared-text",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\", \"@tanstack/react-query\": \"5\"}}",
+     "src/query-client.ts": "import { QueryClient } from '@tanstack/react-query';\nexport const client = new QueryClient();\n",
+     "src/Composer.tsx": "import { useState } from 'react';\nimport { useMutation } from '@tanstack/react-query';\nconst send = async (url, o) => { const r = await fetch(url, o); if (!r.ok) throw new Error('refused'); return r; };\nexport function Composer() {\n  const [text, setText] = useState('');\n  const post = useMutation({ mutationFn: (t) => send('/api/messages', { method: 'POST', body: t }) });\n  const submit = () => { if (!text.trim()) return; const t = text; setText(''); post.mutate(t); };\n  return <div>{post.isError && <p role=\"alert\">Could not send</p>}<textarea value={text} onChange={(e) => setText(e.target.value)} /><button onClick={submit}>Send</button></div>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Class of 3 of the 7 false findings: the first press empties the text before sending, and an empty text sends nothing, so a second press cannot send twice."
+  },
+  {
+   "id": "twin-second-press-kept-text",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\", \"@tanstack/react-query\": \"5\"}}",
+     "src/query-client.ts": "import { QueryClient } from '@tanstack/react-query';\nexport const client = new QueryClient();\n",
+     "src/Composer.tsx": "import { useState } from 'react';\nimport { useMutation } from '@tanstack/react-query';\nconst send = async (url, o) => { const r = await fetch(url, o); if (!r.ok) throw new Error('refused'); return r; };\nexport function Composer() {\n  const [text, setText] = useState('');\n  const post = useMutation({ mutationFn: (t) => send('/api/messages', { method: 'POST', body: t }) });\n  const submit = () => { if (!text.trim()) return; const t = text; post.mutate(t); };\n  return <div>{post.isError && <p role=\"alert\">Could not send</p>}<textarea value={text} onChange={(e) => setText(e.target.value)} /><button onClick={submit}>Send</button></div>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "finding",
+    "rule": 4
+   },
+   "why": "Twin of alike-second-press-cleared-text: the text stays while the first send is under way, so a second press sends it again."
+  },
+  {
+   "id": "alike-second-press-cleared-selection",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\", \"@tanstack/react-query\": \"5\"}}",
+     "src/query-client.ts": "import { QueryClient } from '@tanstack/react-query';\nexport const client = new QueryClient();\n",
+     "src/NewGroup.tsx": "import { useState } from 'react';\nimport { useMutation } from '@tanstack/react-query';\nconst send = async (url, o) => { const r = await fetch(url, o); if (!r.ok) throw new Error('refused'); return r; };\nexport function NewGroup({ people }) {\n  const [picked, setPicked] = useState([]);\n  const create = useMutation({ mutationFn: (ids) => send('/api/groups', { method: 'POST', body: JSON.stringify(ids) }) });\n  const go = () => { if (!picked.length) return; const ids = picked; setPicked([]); create.mutate(ids); };\n  return <div>{create.isError && <p role=\"alert\">Could not create the group</p>}{people.map((p) => <label key={p.id}><input type=\"checkbox\" checked={picked.includes(p.id)} onChange={() => setPicked([...picked, p.id])} />{p.name}</label>)}<button onClick={go}>Create group</button></div>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Class of 3 of the 7 false findings: the first press clears the selection before creating, and an empty selection creates nothing."
+  },
+  {
+   "id": "alike-hook-error-shown",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\"}}",
+     "src/useArchive.ts": "import { useState } from 'react';\nexport function useArchive() {\n  const [error, setError] = useState(null);\n  const archive = async (id) => { setError(null); try { const r = await fetch('/api/items/' + id, { method: 'PATCH', body: '{\"archived\":true}' }); if (!r.ok) throw new Error('Could not archive it'); } catch (e) { setError(e); } };\n  return { archive, error };\n}\n",
+     "src/Item.tsx": "import { useArchive } from './useArchive';\nexport function Item({ id, name }) {\n  const { archive, error } = useArchive();\n  return <div><span>{name}</span>{error && <p role=\"alert\">{error.message}</p>}<button onClick={() => archive(id)}>Archive</button></div>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Class of 1 of the 7 false findings: the failure is kept in a hook's state, and the screen that uses the hook shows it."
+  },
+  {
+   "id": "twin-hook-error-dropped",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\"}}",
+     "src/useArchive.ts": "import { useState } from 'react';\nexport function useArchive() {\n  const [error, setError] = useState(null);\n  const archive = async (id) => { setError(null); try { const r = await fetch('/api/items/' + id, { method: 'PATCH', body: '{\"archived\":true}' }); if (!r.ok) throw new Error('Could not archive it'); } catch (e) { setError(e); } };\n  return { archive, error };\n}\n",
+     "src/Item.tsx": "import { useArchive } from './useArchive';\nexport function Item({ id, name }) {\n  const { archive } = useArchive();\n  return <div><span>{name}</span><button onClick={() => archive(id)}>Archive</button></div>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "finding",
+    "rule": 1
+   },
+   "why": "Twin of alike-hook-error-shown: the screen takes only the action from the hook and drops the error. Also the unread-error rule of issue #58 on a case of its own."
+  },
+  {
+   "id": "alike-request-tester",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\"}}",
+     "src/Tester.tsx": "import { useState } from 'react';\nexport function Tester() {\n  const [url, setUrl] = useState('/'); const [method, setMethod] = useState('GET'); const [result, setResult] = useState(null);\n  const run = async () => {\n    try { const r = await fetch(url, { method }); setResult({ status: r.status, body: await r.text() }); }\n    catch (e) { setResult({ status: 'Could not send', body: e.message }); }\n  };\n  return <div><input value={method} onChange={(e) => setMethod(e.target.value)} /><input value={url} onChange={(e) => setUrl(e.target.value)} /><button onClick={run}>Send request</button>{result && <pre>{result.status} {result.body}</pre>}</div>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Class of 1 of the 7 false findings: a request tester shows whatever status the server answers with, on purpose, and says when the request could not be sent."
+  },
+  {
+   "id": "twin-request-tester-swallowed",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\"}}",
+     "src/Tester.tsx": "import { useState } from 'react';\nexport function Tester() {\n  const [url, setUrl] = useState('/'); const [method, setMethod] = useState('GET'); const [result, setResult] = useState(null);\n  const run = async () => {\n    try { const r = await fetch(url, { method }); setResult({ status: r.status, body: await r.text() }); }\n    catch (e) {  }\n  };\n  return <div><input value={method} onChange={(e) => setMethod(e.target.value)} /><input value={url} onChange={(e) => setUrl(e.target.value)} /><button onClick={run}>Send request</button>{result && <pre>{result.status} {result.body}</pre>}</div>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "finding",
+    "rule": 7
+   },
+   "why": "Twin of alike-request-tester: a request that cannot be sent is caught and dropped after the person pressed Send."
+  },
+  {
+   "id": "alike-setter-throws-to-boundary",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\", \"react-error-boundary\": \"4\"}}",
+     "src/Invoices.tsx": "import { useState, useEffect } from 'react';\nimport { ErrorBoundary } from 'react-error-boundary';\nfunction Invoices() {\n  const [rows, setRows] = useState(null); const [, setCrash] = useState();\n  useEffect(() => { fetch('/api/invoices').then((r) => { if (!r.ok) throw new Error('no'); return r.json(); }).then(setRows).catch((e) => setCrash(() => { throw e; })); }, []);\n  if (!rows) return <p>Loading…</p>;\n  return rows.length ? rows.map((i) => <p key={i.id}>{i.number}</p>) : <p>No invoices yet</p>;\n}\nexport const Page = () => <ErrorBoundary fallback={<p role=\"alert\">Could not load your invoices.</p>}><Invoices /></ErrorBoundary>;\n"
+    }
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Issue #58, rare pattern: the error is thrown from a state setter so the error boundary around the list catches it and says so."
+  },
+  {
+   "id": "alike-error-in-ref-redraw",
+   "skill": "flow-scan",
+   "seen": false,
+   "input": {
+    "files": {
+     "package.json": "{\"dependencies\": {\"react\": \"19\"}}",
+     "src/Members.tsx": "import { useRef, useReducer, useEffect, useState } from 'react';\nexport function Members() {\n  const failed = useRef(null); const [, redraw] = useReducer((n) => n + 1, 0); const [rows, setRows] = useState(null);\n  useEffect(() => { fetch('/api/members').then((r) => { if (!r.ok) throw new Error('no'); return r.json(); }).then(setRows).catch((e) => { failed.current = e; redraw(); }); }, []);\n  if (failed.current) return <p role=\"alert\">Could not load the members.</p>;\n  if (!rows) return <p>Loading…</p>;\n  return rows.length ? rows.map((m) => <p key={m.id}>{m.name}</p>) : <p>No members yet</p>;\n}\n"
+    }
+   },
+   "expected": {
+    "verdict": "none"
+   },
+   "why": "Issue #58, rare pattern: the error is kept in a ref and a forced redraw shows it."
+  }
+ ]
+}
