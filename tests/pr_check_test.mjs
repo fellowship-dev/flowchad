@@ -187,7 +187,8 @@ test('action.yml runs the scripts it names, pins playwright and its actions, and
     const f = path.relative(root, file); const text = fs.readFileSync(file, 'utf8');
     // in any form: `pull_request_target:`, `on: pull_request_target` or `on: [push, pull_request_target]`
     assert.doesNotMatch(text.replace(/(^|\s)#.*$/gm, ''), /\bpull_request_target\b/, `${f} runs on pull_request_target`);
-    for (const m of text.matchAll(/install[^\n]*\bplaywright(@[^\s]*)?/g)) assert.equal(m[1], '@1', `${f} installs playwright without @1`);
+    // each package on an install line: playwright and @playwright/test, both at @1
+    for (const [line] of text.matchAll(/npm install[^\n]*/g)) for (const m of line.matchAll(/(?<=\s)(@playwright\/test|playwright)(@\S*)?(?=\s|$)/g)) assert.equal(m[2], '@1', `${f} installs ${m[1]} without @1`);
   }
 });
 
