@@ -1,0 +1,218 @@
+// browser.mjs — find the browser and the Playwright driver a walk uses, and
+// say exactly how to fix what is missing. Node built-ins only. It never
+// downloads or installs anything: the person runs the fix line themselves.
+//
+//   import { openChromium } from './browser.mjs';
+//   const { chromium, launchOptions, found } = openChromium();   // throws WalkSetupError with .fixes
+//   const browser = await chromium.launch({ headless: true, ...launchOptions });
+//
+// Browser, in this order:
+//   1. FLOWCHAD_BROWSER, an executable you name (any Chromium-based browser)
+//   2. a Chrome, Chromium or Edge installed on this machine
+//   3. a browser Playwright already downloaded (PLAYWRIGHT_BROWSERS_PATH or its cache)
+//   4. a browser your agent runs, at FLOWCHAD_CDP_URL (attached, not launched)
+// Driver: playwright-core or playwright, from PLAYWRIGHT_DIR, the current
+// folder, ~/.flowchad/playwright, or the global npm folder.
+//
+// Every function takes its machine facts (platform, env, home, exists, ...)
+// as options, so tests can fake them.
+
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+
+export const MIN_NODE = 18;
+// The write guard refuses WebSockets from this Playwright version on (guard.mjs).
+export const MIN_PLAYWRIGHT = '1.48.0';
+export const PRIVATE_DIR = '~/.flowchad/playwright';
+
+export class WalkSetupError extends Error {
+  constructor(fixes) {
+    super(`Walk cannot start:\n${fixes.map((f) => `  ${f.item}: ${f.fix}`).join('\n')}`);
+    this.name = 'WalkSetupError';
+    this.fixes = fixes;
+  }
+}
+
+function machine(o = {}) {
+  const platform = o.platform || process.platform;
+  const env = o.env || process.env;
+  return {
+    platform,
+    env,
+    pathApi: platform === 'win32' ? path.win32 : path.posix,
+    home: o.home || os.homedir(),
+    cwd: o.cwd || process.cwd(),
+    execPath: o.execPath || process.execPath,
+    exists: o.exists || ((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } }),
+    listDir: o.listDir || ((p) => { try { return fs.readdirSync(p); } catch { return []; } }),
+  };
+}
+
+const expandHome = (p, home) => (p === '~' ? home : p.startsWith('~/') ? path.join(home, p.slice(2)) : p);
+
+// System browsers per platform, in order of preference.
+export function systemBrowserPaths(opts = {}) {
+  const m = machine(opts);
+  const P = m.pathApi;
+  if (m.platform === 'darwin') {
+    const apps = [
+      ['Google Chrome', 'Google Chrome.app/Contents/MacOS/Google Chrome'],
+      ['Chromium', 'Chromium.app/Contents/MacOS/Chromium'],
+      ['Microsoft Edge', 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge'],
+    ];
+    return ['/Applications', P.join(m.home, 'Applications')].flatMap((dir) =>
+      apps.map(([name, rel]) => ({ name, path: P.join(dir, rel) })));
+  }
+  if (m.platform === 'win32') {
+    const roots = [m.env.PROGRAMFILES, m.env['PROGRAMFILES(X86)'], m.env.LOCALAPPDATA].filter(Boolean);
+    const apps = [
+      ['Google Chrome', 'Google\\Chrome\\Application\\chrome.exe'],
+      ['Chromium', 'Chromium\\Application\\chrome.exe'],
+      ['Microsoft Edge', 'Microsoft\\Edge\\Application\\msedge.exe'],
+    ];
+    return apps.flatMap(([name, rel]) => roots.map((r) => ({ name, path: P.join(r, rel) })));
+  }
+  // Linux and other Unix: well-known names on PATH, then fixed install folders.
+  const names = [
+    ['Google Chrome', 'google-chrome-stable'], ['Google Chrome', 'google-chrome'],
+    ['Chromium', 'chromium'], ['Chromium', 'chromium-browser'],
+    ['Microsoft Edge', 'microsoft-edge-stable'], ['Microsoft Edge', 'microsoft-edge'],
+  ];
+  const dirs = String(m.env.PATH || '').split(':').filter(Boolean);
+  return [
+    ...names.flatMap(([name, bin]) => dirs.map((d) => ({ name, path: P.join(d, bin) }))),
+    { name: 'Google Chrome', path: '/opt/google/chrome/chrome' },
+    { name: 'Microsoft Edge', path: '/opt/microsoft/msedge/msedge' },
+    { name: 'Chromium', path: '/snap/bin/chromium' },
+  ];
+}
+
+// Where Playwright keeps the browsers it downloaded (its documented defaults).
+export function playwrightCacheDir(opts = {}) {
+  const m = machine(opts);
+  const set = m.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (set && set !== '0') return expandHome(set, m.home);
+  if (m.platform === 'darwin') return m.pathApi.join(m.home, 'Library', 'Caches', 'ms-playwright');
+  if (m.platform === 'win32') return m.pathApi.join(m.env.LOCALAPPDATA || m.pathApi.join(m.home, 'AppData', 'Local'), 'ms-playwright');
+  return m.pathApi.join(m.env.XDG_CACHE_HOME || m.pathApi.join(m.home, '.cache'), 'ms-playwright');
+}
+
+// The browser a walk would use, or null. `source` is env | system | playwright | agent.
+export function findBrowser(opts = {}) {
+  const m = machine(opts);
+  const named = m.env.FLOWCHAD_BROWSER;
+  if (named) {
+    const p = expandHome(named, m.home);
+    return m.exists(p)
+      ? { source: 'env', name: 'FLOWCHAD_BROWSER', path: p }
+      : { source: 'env', name: 'FLOWCHAD_BROWSER', path: p, broken: `FLOWCHAD_BROWSER is set to ${p}, which does not exist` };
+  }
+  const system = systemBrowserPaths(opts).find((b) => m.exists(b.path));
+  if (system) return { source: 'system', ...system };
+  const cache = playwrightCacheDir(opts);
+  const builds = m.listDir(cache).filter((d) => /^chromium(_headless_shell)?-\d+$/.test(d)).sort();
+  if (builds.length) return { source: 'playwright', name: `Playwright ${builds.join(', ')}`, path: cache };
+  if (m.env.FLOWCHAD_CDP_URL) return { source: 'agent', name: 'agent browser over CDP', path: m.env.FLOWCHAD_CDP_URL };
+  return null;
+}
+
+// Folders searched for the driver, in order.
+export function driverDirs(opts = {}) {
+  const m = machine(opts);
+  const P = m.pathApi;
+  const prefix = m.env.npm_config_prefix || P.dirname(P.dirname(m.execPath));
+  // npm's global modules: <prefix>/lib/node_modules on Unix, <prefix>/node_modules on Windows.
+  const global = m.platform === 'win32' ? P.dirname(m.execPath) : P.join(prefix, 'lib');
+  return [m.env.PLAYWRIGHT_DIR, m.cwd, expandHome(PRIVATE_DIR, m.home), global]
+    .filter(Boolean).map((d) => expandHome(d, m.home));
+}
+
+const versionAt = (resolved, name) => {
+  let dir = path.dirname(resolved);
+  for (let i = 0; i < 6; i++) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+      if (pkg.name === name) return pkg.version || null;
+    } catch { /* keep climbing */ }
+    dir = path.dirname(dir);
+  }
+  return null;
+};
+
+// { name, version, dir, resolved } for the first driver found, or null.
+export function findPlaywright(opts = {}) {
+  for (const dir of driverDirs(opts)) {
+    const req = createRequire(path.join(dir, 'noop.js'));
+    for (const name of ['playwright-core', 'playwright']) {
+      let resolved;
+      try { resolved = req.resolve(name); } catch { continue; }
+      return { name, version: versionAt(resolved, name), dir, resolved };
+    }
+  }
+  return null;
+}
+
+export const olderThan = (v, min) => {
+  const a = String(v).split('.').map(Number);
+  const b = String(min).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
+  return false;
+};
+
+// The exact fix line for each missing item.
+export function fixFor(item, opts = {}) {
+  const platform = opts.platform || process.platform;
+  if (item === 'node') return `install Node ${MIN_NODE} or later (https://nodejs.org)`;
+  if (item === 'playwright') return `npm install --prefix ${PRIVATE_DIR} playwright-core@1`;
+  if (item === 'playwright-old') return `npm install --prefix ${PRIVATE_DIR} playwright-core@1, then unset PLAYWRIGHT_DIR if it points at the old one`;
+  if (item === 'browser') {
+    const install = platform === 'darwin' ? 'brew install --cask google-chrome'
+      : platform === 'win32' ? 'winget install Google.Chrome'
+      : 'sudo apt-get install -y chromium (or your distribution\'s Chrome or Chromium package)';
+    return `${install}; or set FLOWCHAD_BROWSER to a Chromium-based browser's executable`;
+  }
+  throw new Error(`no fix for ${item}`);
+}
+
+// Everything a launched walk needs, checked together: [{ item, ok, detail, fix }].
+export function walkChecks(opts = {}) {
+  const node = opts.nodeVersion || process.versions.node;
+  const out = [];
+  const nodeOk = Number(String(node).split('.')[0]) >= MIN_NODE;
+  out.push({ item: 'node', ok: nodeOk, detail: `v${node}`, fix: nodeOk ? null : fixFor('node', opts) });
+  const b = findBrowser(opts);
+  if (b && !b.broken) {
+    out.push({ item: 'browser', ok: true, detail: `${b.name} (${b.source}) ${b.path}`, found: b, fix: null });
+  } else {
+    out.push({ item: 'browser', ok: false, detail: b ? b.broken : 'no Chrome, Chromium or Edge found', fix: fixFor('browser', opts) });
+  }
+  const pw = findPlaywright(opts);
+  if (!pw) {
+    out.push({ item: 'playwright', ok: false, detail: 'playwright-core not found', fix: fixFor('playwright', opts) });
+  } else if (pw.version && olderThan(pw.version, MIN_PLAYWRIGHT)) {
+    out.push({ item: 'playwright', ok: false, detail: `${pw.name} ${pw.version} in ${pw.dir} is older than ${MIN_PLAYWRIGHT}`, fix: fixFor('playwright-old', opts) });
+  } else {
+    out.push({ item: 'playwright', ok: true, detail: `${pw.name} ${pw.version || '(version unknown)'} in ${pw.dir}`, found: pw, fix: null });
+  }
+  return out;
+}
+
+// What to pass to chromium.launch for the browser found. A Playwright-downloaded
+// browser needs nothing; an agent's browser is attached, never launched.
+export function launchOptions(found) {
+  if (!found || found.source === 'playwright' || found.source === 'agent') return {};
+  return { executablePath: found.path };
+}
+
+// Load the driver and the launch options, or throw WalkSetupError with the fixes.
+export function openChromium(opts = {}) {
+  const checks = walkChecks(opts);
+  const missing = checks.filter((c) => !c.ok);
+  if (missing.length) throw new WalkSetupError(missing);
+  const found = checks.find((c) => c.item === 'browser').found;
+  const pw = checks.find((c) => c.item === 'playwright').found;
+  const { chromium } = createRequire(pw.resolved)(pw.resolved);
+  return { chromium, found, launchOptions: launchOptions(found), cdpUrl: found.source === 'agent' ? found.path : null };
+}

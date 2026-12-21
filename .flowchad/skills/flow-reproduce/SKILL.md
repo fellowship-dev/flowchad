@@ -285,11 +285,14 @@ GUARD=$(ls .flowchad/skills/flow-walk/scripts/guard.mjs \
 
 Launch a fresh Chromium; that is the mode the guard was verified in. Attach to a running browser over CDP only when the brief asks for it, and pass `{ attachedOverCDP: true }` so the report carries that as residual risk.
 
-```javascript
-import { chromium } from 'playwright-core';
-const { installGuard } = await import(path.resolve(GUARD));
+Run `node <flow-walk>/scripts/doctor.mjs --walk` (next to the guard) first; when it exits 1, stop and show its fix lines.
 
-const browser = await chromium.launch({ headless: true });
+```javascript
+const { installGuard } = await import(path.resolve(GUARD));
+const { openChromium } = await import(path.resolve(path.dirname(GUARD), 'browser.mjs'));
+const { chromium, launchOptions } = openChromium(); // the installed Chrome, or the fix lines; never a download
+
+const browser = await chromium.launch({ headless: true, ...launchOptions });
 const context = await browser.newContext({
   serviceWorkers: 'block', // service-worker requests do not pass through the guard
   recordVideo: { dir: SNAPSHOT_DIR, size: { width: 1280, height: 720 } },
