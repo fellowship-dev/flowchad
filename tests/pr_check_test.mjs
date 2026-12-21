@@ -4,8 +4,10 @@
 // server here. No browser:
 //   node tests/pr_check_test.mjs
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CheckError, context, marker, post, summarize, waysOf } from '../.flowchad/skills/flow-mock/scripts/pr-check.mjs';
@@ -181,6 +183,18 @@ test('action.yml runs the scripts it names, pins playwright and its actions, and
     assert.doesNotMatch(text.replace(/(^|\s)#.*$/gm, ''), /\bpull_request_target\b/, `${f} runs on pull_request_target`);
     for (const m of text.matchAll(/install[^\n]*\bplaywright(@[^\s]*)?/g)) assert.equal(m[1], '@1', `${f} installs playwright without @1`);
   }
+});
+
+test('action.yml stops on pull_request_target before it builds anything', () => {
+  const action = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
+  const setup = action.slice(action.indexOf('id: setup'));
+  const lines = setup.slice(setup.indexOf('run: |\n') + 'run: |\n'.length).split('\n');
+  const script = lines.slice(0, lines.findIndex((l) => l.trim() && !l.startsWith('        '))).map((l) => l.slice(8)).join('\n');
+  const env = { PATH: process.env.PATH, MOCK: '/nowhere', BUILD: '', NAME: 'atlas', GIVEN: 'a b', OUT: path.join(os.tmpdir(), 'flowchad-prt'), GITHUB_OUTPUT: '/dev/null' };
+  const target = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...env, GITHUB_EVENT_NAME: 'pull_request_target' } });
+  assert.equal(target.status, 2); assert.match(target.stdout, /never run on pull_request_target/);
+  const pr = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...env, GITHUB_EVENT_NAME: 'pull_request' } });
+  assert.doesNotMatch(pr.stdout, /pull_request_target/, 'pull_request goes on to its own checks');
 });
 
 await pending;

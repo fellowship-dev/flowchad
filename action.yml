@@ -74,6 +74,8 @@ runs:
         OUT: ${{ runner.temp }}/flowchad-pr-check
       run: |
         set -eu
+        # It builds and runs the head's code: never with the write token and secrets of pull_request_target.
+        [ "$GITHUB_EVENT_NAME" = pull_request_target ] && { echo "::error::flowchad: never run on pull_request_target: it would build the head's code with a token that writes and the repository's secrets; use pull_request (docs/pr-check.md)"; exit 2; }
         case "$NAME" in ''|*[!A-Za-z0-9._-]*) echo "::error::flowchad: \"$NAME\" is not a name: letters, digits, dots, dashes and underscores"; exit 2 ;; esac
         build="${BUILD:-$MOCK/build.mjs}"
         for need in "$build" "$MOCK/flows" "$MOCK/atlas/plan.mjs" "$MOCK/atlas/screens.json"; do

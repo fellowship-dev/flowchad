@@ -143,7 +143,7 @@ async function main([command, ...argv]) {
   }
   if (command === 'post') {
     const e = process.env;
-    const done = await post({ api: e.GITHUB_API_URL || 'https://api.github.com', token: e.GITHUB_TOKEN, repo: e.GITHUB_REPOSITORY, pr: e.PR_NUMBER, sha: e.HEAD_SHA || read(given('status')).sha, name: given('name'), author: e.COMMENT_AUTHOR || 'github-actions[bot]', comment: fs.readFileSync(given('comment'), 'utf8'), status: read(given('status')) });
+    const done = await post({ api: e.GITHUB_API_URL || 'https://api.github.com', token: e.GITHUB_TOKEN, repo: e.GITHUB_REPOSITORY, pr: e.PR_NUMBER, sha: read(given('status')).sha || e.HEAD_SHA, name: given('name'), author: e.COMMENT_AUTHOR || 'github-actions[bot]', comment: fs.readFileSync(given('comment'), 'utf8'), status: read(given('status')) });
     process.stdout.write(`${done.edited ? 'edited' : 'wrote'} ${done.url}\n`);
     return;
   }

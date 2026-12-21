@@ -114,7 +114,7 @@ Two mockups in one app are two steps with different `mock` and `name`: each has 
 
 Use `pull_request`. On a pull request from a fork GitHub gives that event a token that can only read and no secrets, so the head's code, which the check runs, can reach nothing. The action sees the fork and leaves the comment in the run's summary instead of on the pull request.
 
-Do not switch to `pull_request_target` to get the comment on forks. That event runs with a token that can write and with the repository's secrets, and this check builds and runs the head's code: a fork could change `build.mjs` and take both. The action itself needs no secret.
+Do not switch to `pull_request_target` to get the comment on forks. That event runs with a token that can write and with the repository's secrets, and this check builds and runs the head's code: a fork could change `build.mjs` and take both. The action itself needs no secret, and it refuses to run on `pull_request_target`: it stops at its first step with an error, before it checks out or builds anything.
 
 Dependabot's pull requests get a token that can only read, as forks do, and GitHub answers 403 to a comment or a status. The action skips both on a run by `dependabot[bot]`; the run's summary has the comment.
 
