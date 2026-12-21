@@ -1,0 +1,383 @@
+{
+ "from": "The way to each state of ../flows, from ../found.json (flow-mock). \"*\" is every build.",
+ "screens": {
+  "delete.closed": {
+   "*": {
+    "scenario": "usual",
+    "steps": [],
+    "whatIf": false
+   }
+  },
+  "delete.checking": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.listed": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "previewDeletion"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.left_behind": {
+   "*": {
+    "scenario": "left-behind",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "previewDeletion"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.unchecked": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "fail",
+      "call": "previewDeletion"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.typed_checking": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "fill",
+      "name": "her email",
+      "values": {
+       "textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"
+      }
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.typed_unchecked": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "fail",
+      "call": "previewDeletion"
+     },
+     {
+      "do": "fill",
+      "name": "her email",
+      "values": {
+       "textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"
+      }
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.typed": {
+   "*": {
+    "scenario": "left-behind",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "previewDeletion"
+     },
+     {
+      "do": "fill",
+      "name": "her email",
+      "values": {
+       "textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"
+      }
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.deleting": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "previewDeletion"
+     },
+     {
+      "do": "fill",
+      "name": "her email",
+      "values": {
+       "textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.refused": {
+   "*": {
+    "scenario": "others-remain",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "previewDeletion"
+     },
+     {
+      "do": "fill",
+      "name": "her email",
+      "values": {
+       "textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "deleteAccount"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.failed": {
+   "*": {
+    "scenario": "cloudflare-down",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "previewDeletion"
+     },
+     {
+      "do": "fill",
+      "name": "her email",
+      "values": {
+       "textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "deleteAccount"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "delete.deleted": {
+   "*": {
+    "scenario": "usual",
+    "steps": [
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "previewDeletion"
+     },
+     {
+      "do": "fill",
+      "name": "her email",
+      "values": {
+       "textbox:Type your email, nora@lanternbooks.example, to confirm": "nora@lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Delete my account"
+     },
+     {
+      "do": "answer",
+      "call": "deleteAccount"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "invite.ready": {
+   "*": {
+    "scenario": "sole-member",
+    "steps": [],
+    "whatIf": false
+   }
+  },
+  "invite.creating": {
+   "*": {
+    "scenario": "sole-member",
+    "steps": [
+     {
+      "do": "fill",
+      "name": "an email",
+      "values": {
+       "textbox:Email": "milo@lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create invite link"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "invite.failed": {
+   "*": {
+    "scenario": "sole-member",
+    "steps": [
+     {
+      "do": "fill",
+      "name": "an email",
+      "values": {
+       "textbox:Email": "milo@lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create invite link"
+     },
+     {
+      "do": "fail",
+      "call": "createInvite"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "invite.link": {
+   "*": {
+    "scenario": "sole-member",
+    "steps": [
+     {
+      "do": "fill",
+      "name": "an email",
+      "values": {
+       "textbox:Email": "milo@lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create invite link"
+     },
+     {
+      "do": "answer",
+      "call": "createInvite"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "invite.copied": {
+   "*": {
+    "scenario": "sole-member",
+    "steps": [
+     {
+      "do": "fill",
+      "name": "an email",
+      "values": {
+       "textbox:Email": "milo@lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create invite link"
+     },
+     {
+      "do": "answer",
+      "call": "createInvite"
+     },
+     {
+      "do": "click",
+      "control": "button:Copy"
+     }
+    ],
+    "whatIf": false
+   }
+  },
+  "invite.not_copied": {
+   "*": {
+    "scenario": "no-clipboard",
+    "steps": [
+     {
+      "do": "fill",
+      "name": "an email",
+      "values": {
+       "textbox:Email": "milo@lanternbooks.example"
+      }
+     },
+     {
+      "do": "click",
+      "control": "button:Create invite link"
+     },
+     {
+      "do": "answer",
+      "call": "createInvite"
+     },
+     {
+      "do": "click",
+      "control": "button:Copy"
+     }
+    ],
+    "whatIf": false
+   }
+  }
+ }
+}

@@ -1,10 +1,12 @@
 name: flowchad
 
-# The app's mockup at two or more git refs, side by side, in one HTML file kept with the run:
-# on a pull request its base beside its head, and on demand any refs (Run workflow, refs:
-# "main develop my-branch"). Built from the app's own components around the made-up server
-# in .flowchad/mock/, with flowchad pinned to one commit. Nothing is deployed or sent.
-# Written by flowchad's adopt.mjs; the lines marked ADAPT are this app's.
+# The app's mockup at two or more git refs, side by side, in one atlas kept with the run: on a
+# pull request its base beside its head, with one comment that lists the states that changed
+# and the commit status flowchad/atlas; on demand any refs (Run workflow, refs: "main develop
+# my-branch"), with the comment in the run's summary. Built from the app's own components
+# around the made-up server in .flowchad/mock/, by flowchad's action at one pinned commit.
+# Nothing is deployed. Written by flowchad's adopt.mjs; the lines marked ADAPT are this app's.
+# pull_request, never pull_request_target: the head's code is run (flowchad's docs/pr-check.md).
 on:
   pull_request:
     paths:
@@ -20,6 +22,8 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
+  statuses: write
 
 concurrency:
   group: flowchad-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
@@ -31,7 +35,6 @@ jobs:
     timeout-minutes: 30
     env:
       FLOWCHAD: __FLOWCHAD_SHA__
-      SKILLS: .flowchad/flowchad/.flowchad/skills
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../tools
       ESBUILD_DIR: ${{ github.workspace }}/../tools
     steps:
@@ -43,6 +46,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # The mockup imports flowchad's runtime from here; the same commit as the action below.
       - name: Get flowchad at the commit this app pins
         run: |
           git init -q .flowchad/flowchad
@@ -54,35 +58,10 @@ jobs:
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
           npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
           npx playwright install --with-deps --only-shell chromium
-      - name: The refs to put side by side
-        env:
-          EVENT: ${{ github.event_name }}
-          GIVEN: ${{ inputs.refs }}
-          BASE_REF: ${{ github.base_ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_REF: ${{ github.head_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            base_label=$(printf %s "$BASE_REF" | tr -c 'A-Za-z0-9._-' '-')
-            head_label=$(printf %s "$HEAD_REF" | tr -c 'A-Za-z0-9._-' '-')
-            echo "REFS=base-$base_label=$BASE_SHA head-$head_label=$HEAD_SHA" >> "$GITHUB_ENV"
-          else
-            echo "REFS=$(printf %s "$GIVEN" | tr -s ' \n' '  ')" >> "$GITHUB_ENV"
-          fi
-      # A ref is checked before git sees it (refs.mjs); the words are split, never globbed.
-      - name: Build each ref, take every screen, write the page and read it
-        run: set -f; bash "$SKILLS/flow-atlas/scripts/compare-refs.sh" --app . --mock .flowchad/mock --out out $REFS
-      - uses: actions/upload-artifact@v4
-        if: always()
+      # Builds each ref, writes the atlas and reads it, compares the base with the head, keeps
+      # it all as the artifact flowchad-atlas, and writes the comment and the status.
+      - uses: fellowship-dev/flowchad@__FLOWCHAD_SHA__
         with:
-          name: flowchad-atlas
-          path: out/atlas.html
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: flowchad-shots
-          path: |
-            out/shots
-            out/check
-            out/built/refs.json
+          mock: .flowchad/mock
+          refs: ${{ inputs.refs }}
+          playwright-dir: ${{ env.PLAYWRIGHT_DIR }}

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CheckError, context, marker, post, summarize } from '../.flowchad/skills/flow-mock/scripts/pr-check.mjs';
+import { CheckError, context, marker, post, summarize, waysOf } from '../.flowchad/skills/flow-mock/scripts/pr-check.mjs';
 
 let failures = 0; let pending = Promise.resolve();
 const test = (name, fn) => { const run = async () => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } }; pending = pending.then(run); };
@@ -59,6 +59,31 @@ test('a long list stops in the comment and goes on in the gallery; a description
   assert.match(comment, /And 15 more, in the gallery\./);
   assert.ok(comment.length < 65536); assert.ok(status.description.length <= 140);
   assert.ok(comment.split('\n').filter((l) => l.startsWith('| `')).every((l) => l.length < 500));
+});
+
+test('the atlas\'s ways: one way for every build is compared, a way of a build\'s own is not comparable', () => {
+  const ways = waysOf({ screens: {
+    'cart.empty': { '*': { scenario: 'usual', steps: [] } },
+    'cart.full': { '*': { scenario: 'usual', steps: ['Add'] }, 'head-main': { scenario: 'usual', steps: ['Add', 'Add'] } },
+    'cart.old': { '*': { scenario: 'usual', steps: [], nearest: true } },
+    'cart.new': { 'head-main': { scenario: 'usual', steps: [] } },
+  } });
+  assert.deepEqual(ways.paths, { 'cart.empty': { scenario: 'usual', steps: [] } });
+  assert.deepEqual(ways.apart, ['cart.full', 'cart.old', 'cart.new']);
+  assert.throws(() => waysOf({}), CheckError);
+  const { comment, status } = summarize({ name: 'shop', refs: refs(), ways, sides: sides({ 'cart.empty': SAME, 'cart.full': { verdict: 'unknown', says: 'never found a way' } }) });
+  assert.equal(status.state, 'success', 'not comparable never fails');
+  assert.match(comment, /`cart\.full` \| Not comparable \| its way differs by build/);
+  assert.match(status.description, /0 of 1 states differ, 1 is the same; 1 is not comparable\./);
+});
+
+test('an atlas that was not written, or misses a screen, fails it; with more refs the first and last are compared', () => {
+  assert.match(summarize({ name: 'shop', refs: refs(), sides: sides({ 'a.b': SAME }), atlas: 'none' }).status.description, /no atlas was written/);
+  assert.match(summarize({ name: 'shop', refs: refs(), sides: sides({ 'a.b': SAME }), atlas: 'missing' }).status.description, /misses a screen/);
+  const three = { refs: [...refs().refs.slice(0, 1), { name: 'mid', ref: 'm', sha: 'c'.repeat(40), dir: '/x/m', built: true }, ...refs().refs.slice(1)] };
+  const { comment, status } = summarize({ name: 'shop', refs: three, sides: sides({ 'a.b': SAME }) });
+  assert.match(comment, /`base` at 1111111 beside `head` at 2222222/); assert.match(comment, /Of 3 refs/);
+  assert.equal(status.sha, '2222222bbbb');
 });
 
 test('a name that could break the marker is refused', () => {
@@ -142,7 +167,9 @@ test('GitHub refusing is an error, and bad input never reaches it', async () => 
 
 test('action.yml runs the scripts it names, pins playwright and its actions, and never uses pull_request_target', () => {
   const action = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
-  for (const script of action.matchAll(/\$SKILLS\/([\w./-]+\.mjs)/g)) assert.ok(fs.existsSync(path.join(root, '.flowchad/skills', script[1])), `${script[1]} is not there`);
+  assert.match(action, /compare-refs\.sh/, 'one pipeline: the action runs compare-refs.sh');
+  assert.match(fs.readFileSync(path.join(root, '.flowchad/skills/flow-atlas/templates/compare-refs.yml'), 'utf8'), /uses: fellowship-dev\/flowchad@__FLOWCHAD_SHA__/, 'the workflow adopt.mjs writes runs the action');
+  for (const script of action.matchAll(/\$SKILLS\/([\w./-]+\.(?:mjs|sh))/g)) assert.ok(fs.existsSync(path.join(root, '.flowchad/skills', script[1])), `${script[1]} is not there`);
   assert.match(action, /playwright@1\b/);
   for (const uses of action.matchAll(/uses:\s*(\S+)/g)) assert.match(uses[1], /@v\d+$/, `${uses[1]} is not pinned`);
   const workflows = path.join(root, '.github/workflows');

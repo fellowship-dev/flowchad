@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 // pr-check.mjs — what a pull request's check says of a mockup at its base and its head:
 // one comment that lists only the states that are not the same, and a commit status.
-// The repository's action.yml runs it after refs.mjs, sides.mjs and page.mjs.
+// The repository's action.yml runs it after flow-atlas's compare-refs.sh and sides.mjs.
 //
+//   node pr-check.mjs ways --screens <atlas/screens.json> --out <ways.json>
 //   node pr-check.mjs summary --name <name> --refs <refs.json> [--sides <sides.json>]
-//                     [--charts ok|disagree] [--gallery <url>] [--run <url>] --out <folder>
+//                     [--ways <ways.json>] [--charts ok|disagree] [--atlas ok|missing|none]
+//                     [--gallery <url>] [--run <url>] --out <folder>
 //   node pr-check.mjs post --name <name> --comment <comment.md> --status <status.json>
 //
-// summary writes comment.md and status.json ({ state, description, sha }). The status fails
-// when a side was not built, the head's charts and tables disagree, or a state could not
-// be compared; a state that differs never fails it: showing that is the point.
+// ways turns the atlas's screens.json into what sides.mjs reads: the way under "*" of each
+// state, the same in every build. A state with a way of a build's own cannot be compared
+// by one way, and is listed as not comparable (ways.json: { paths, apart }).
+// summary writes comment.md and status.json ({ state, description, sha }). The first ref
+// is the base and the last the head. The status fails when a ref was not built, the
+// head's charts and tables disagree, the atlas was not written or misses a screen, or a
+// state could not be compared; a state that differs, or is not comparable, never fails it.
 // post sets the commit status on the head's commit (status.json's sha, or HEAD_SHA), then
 // finds this check's comment by its marker and its author and edits it, or writes it once.
 // It reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN, PR_NUMBER, COMMENT_AUTHOR
@@ -30,24 +36,41 @@ export const context = (name) => `flowchad/${name}`;
 // A comment holds at most 65536 characters: rows past these are left to the gallery.
 const ROWS = 40;
 const SAYS = 400;
-const VERDICT = { differs: 'Differs', moving: 'Still changing', unknown: 'Not compared' };
+const VERDICT = { differs: 'Differs', moving: 'Still changing', unknown: 'Not compared', apart: 'Not comparable' };
+const APART = 'its way differs by build in atlas/screens.json, so one way cannot bring both sides to it';
+
+// The way to each state that is the same in every build, as sides.mjs reads a report.
+export function waysOf(screens) {
+  const all = screens?.screens; if (!all || typeof all !== 'object') throw new CheckError('screens.json has no screens: see flow-atlas, "Any refs side by side"');
+  const paths = {}; const apart = [];
+  for (const [id, by] of Object.entries(all)) {
+    const { nearest, ...way } = by?.['*'] || {};
+    if (Object.keys(by || {}).length === 1 && by['*'] && !nearest) paths[id] = way; else apart.push(id);
+  }
+  return { paths, apart };
+}
 
 const cell = (text) => String(text ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').replace(/</g, '&lt;').trim();
 const cut = (text, most) => (text.length > most ? `${text.slice(0, most).replace(/\s+\S*$/, '')}…` : text);
 const short = (sha) => (sha ? String(sha).slice(0, 7) : 'unknown');
 
-export function summarize({ name, refs, sides = null, charts = 'ok', gallery = null, run = null }) {
+export function summarize({ name, refs, sides = null, ways = null, charts = 'ok', atlas = 'ok', gallery = null, run = null }) {
   if (!NAME.test(name || '')) throw new CheckError(`"${name}" is not a name for the check: letters, digits, dots, dashes and underscores`);
   const list = refs?.refs; if (!Array.isArray(list)) throw new CheckError('refs.json has no refs: make it with refs.mjs');
   const lines = [marker(name), `### Flowchad: ${name}`, ''];
-  const sidesOf = list.map((r) => `\`${cell(r.name)}\` at ${short(r.sha)}`).join(' beside ');
+  const sidesOf = [list[0], list[list.length - 1]].filter(Boolean).map((r) => `\`${cell(r.name)}\` at ${short(r.sha)}`).join(' beside ');
   const fails = [];
   for (const r of list.filter((x) => !x.built)) fails.push(`${r.name} was not built: ${r.why || 'no reason given'}`);
   if (charts !== 'ok') fails.push('the head’s charts and tables disagree (flowfile.mjs --check)');
+  else if (atlas === 'none') fails.push('no atlas was written (compare-refs.sh, in the run)');
+  else if (atlas !== 'ok') fails.push('the atlas misses a screen or does not read right (its end, and the run, say what)');
   let states = []; let sum = null;
   if (sides) {
-    states = Object.entries(sides.states || {}).map(([id, s]) => ({ id, ...s }));
-    sum = sumOf(states);
+    const apart = new Set(ways?.apart || []);
+    states = Object.entries(sides.states || {}).map(([id, s]) => (apart.has(id) ? { id, verdict: 'apart', says: APART } : { id, ...s }));
+    const off = states.filter((s) => s.verdict === 'apart').length;
+    sum = sumOf(states.filter((s) => s.verdict !== 'apart'));
+    if (off) sum = `${sum.replace(/\.$/, '')}; ${off} ${off === 1 ? 'is' : 'are'} not comparable.`;
     const unknown = states.filter((s) => s.verdict === 'unknown').length;
     if (unknown) fails.push(`${unknown} ${unknown === 1 ? 'state' : 'states'} could not be compared`);
   } else if (!fails.length) fails.push('nothing was compared: sides.mjs wrote no sides.json');
@@ -55,6 +78,7 @@ export function summarize({ name, refs, sides = null, charts = 'ok', gallery = n
   const description = cut(state === 'success' ? sum : `${fails[0]}${fails.length > 1 ? `, and ${fails.length - 1} more` : ''}`, 139);
 
   lines.push(`${sidesOf}.`, '');
+  if (list.length > 2) lines.push(`Of ${list.length} refs, the first and the last are compared; the atlas has them all.`, '');
   if (sum) lines.push(`**${sum}**`, '');
   if (fails.length) lines.push('The check fails:', '', ...fails.map((f) => `- ${cell(f)}`), '');
   const shown = states.filter((s) => s.verdict !== 'same');
@@ -64,10 +88,10 @@ export function summarize({ name, refs, sides = null, charts = 'ok', gallery = n
     if (shown.length > ROWS) lines.push('', `And ${shown.length - ROWS} more, in the gallery.`);
     lines.push('');
   } else if (sides) lines.push('No state differs.', '');
-  const links = [gallery && `[the gallery, every state of both](${gallery}) (open \`page/index.html\`)`, run && `[the run](${run})`].filter(Boolean);
+  const links = [gallery && `[the atlas, every state of each ref](${gallery}) (open \`atlas.html\`)`, run && `[the run](${run})`].filter(Boolean);
   if (links.length) lines.push(`See ${links.join(' and ')}.`, '');
   lines.push('<sub>A mockup of the app’s own components around a made-up server, at the base and the head of this pull request. This comment is edited on every push.</sub>');
-  const head = list.find((r) => r.name === 'head') || list[list.length - 1];
+  const head = list[list.length - 1];
   return { comment: `${lines.join('\n')}\n`, status: { state, description, context: context(name), sha: head?.sha || null } };
 }
 
@@ -100,10 +124,17 @@ export async function post({ api, token, repo, pr, sha, name, author = 'github-a
 async function main([command, ...argv]) {
   const given = (n) => { const i = argv.indexOf(`--${n}`); return i < 0 ? null : argv[i + 1]; };
   const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (command === 'ways') {
+    if (!given('screens') || !given('out')) throw new CheckError('usage: pr-check.mjs ways --screens <atlas/screens.json> --out <ways.json>');
+    const ways = waysOf(read(given('screens')));
+    fs.writeFileSync(given('out'), `${JSON.stringify(ways, null, 1)}\n`);
+    process.stdout.write(`${Object.keys(ways.paths).length} states by one way${ways.apart.length ? `; not comparable, a way of a build's own: ${ways.apart.join(', ')}` : ''}\n`);
+    return;
+  }
   if (command === 'summary') {
-    const out = given('out'); if (!out || !given('refs')) throw new CheckError('usage: pr-check.mjs summary --name <name> --refs <refs.json> [--sides <sides.json>] [--charts ok|disagree] [--gallery <url>] [--run <url>] --out <folder>');
-    const sidesFile = given('sides');
-    const { comment, status } = summarize({ name: given('name'), refs: read(given('refs')), sides: sidesFile && fs.existsSync(sidesFile) ? read(sidesFile) : null, charts: given('charts') || 'ok', gallery: given('gallery') || null, run: given('run') || null });
+    const out = given('out'); if (!out || !given('refs')) throw new CheckError('usage: pr-check.mjs summary --name <name> --refs <refs.json> [--sides <sides.json>] [--ways <ways.json>] [--charts ok|disagree] [--atlas ok|missing|none] [--gallery <url>] [--run <url>] --out <folder>');
+    const maybe = (file) => (file && fs.existsSync(file) ? read(file) : null);
+    const { comment, status } = summarize({ name: given('name'), refs: read(given('refs')), sides: maybe(given('sides')), ways: maybe(given('ways')), charts: given('charts') || 'ok', atlas: given('atlas') || 'ok', gallery: given('gallery') || null, run: given('run') || null });
     fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, 'comment.md'), comment);
     fs.writeFileSync(path.join(out, 'status.json'), `${JSON.stringify({ ...status, ...(given('run') ? { target: given('run') } : {}) }, null, 1)}\n`);
@@ -116,7 +147,7 @@ async function main([command, ...argv]) {
     process.stdout.write(`${done.edited ? 'edited' : 'wrote'} ${done.url}\n`);
     return;
   }
-  throw new CheckError('usage: pr-check.mjs summary|post …');
+  throw new CheckError('usage: pr-check.mjs ways|summary|post …');
 }
 
 if (isCommand(import.meta.url)) {

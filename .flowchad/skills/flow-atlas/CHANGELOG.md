@@ -1,5 +1,13 @@
 # Flow Atlas changes
 
+## 2026-12-20 — The workflow runs flowchad's PR check
+
+The workflow `adopt.mjs` writes (`templates/compare-refs.yml`) now runs flowchad's action
+(`action.yml`), which wraps `compare-refs.sh`: the same atlas, and also one comment on the
+pull request with the states that changed and the commit status `flowchad/atlas`. It needs
+`pull-requests: write` and `statuses: write`. `compare-refs.sh` takes `--build`, a build
+other than `<mock>/build.mjs`. An app that adopted before pins a new commit to get it.
+
 ## 2026-12-17 — Any refs side by side, and the app keeps its own mockup
 
 Every build of an atlas of mockups can be a git ref of the app: any branch, tag or

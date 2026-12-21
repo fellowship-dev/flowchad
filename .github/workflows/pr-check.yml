@@ -1,8 +1,8 @@
 name: pr check
 
 # The repository's own action (action.yml) on its own pull requests: Ready Set Mail's mockup
-# as the base of the pull request has it beside the head's, one comment with the states that
-# changed, the gallery kept with the run, and the status flowchad/ready-set-mail.
+# as the base of the pull request has it beside the head's in one atlas kept with the run, one
+# comment with the states that changed, and the status flowchad/ready-set-mail.
 # Here the mockup changes and the app stays at one commit, so each side is built by
 # examples/ready-set-mail/build-ref.mjs; an app passes its own .flowchad/mock/build.mjs.
 on:
@@ -10,6 +10,7 @@ on:
     paths:
       - action.yml
       - .flowchad/skills/flow-mock/**
+      - .flowchad/skills/flow-atlas/**
       - .flowchad/skills/flow-walk/scripts/flowfile.mjs
       - .flowchad/skills/flow-diff/scripts/compare.mjs
       - examples/ready-set-mail/**
@@ -52,4 +53,5 @@ jobs:
         with:
           mock: examples/ready-set-mail
           build: examples/ready-set-mail/build-ref.mjs
+          name: ready-set-mail
           workers: '12'
