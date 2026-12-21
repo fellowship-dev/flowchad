@@ -1,14 +1,31 @@
 <p align="center">
-  <img src="flowchad-v1-icon.png" alt="Flowchad" width="120" />
+  <img src="flowchad-v1-icon.png" alt="Flowchad" width="80" />
 </p>
 
 <h1 align="center">Flowchad</h1>
 
 <p align="center">
-  <strong>Drop-in AI QA for any web project.</strong>
+  <strong>Your tests pass. Your users don't.</strong>
   <br />
-  Walk user flows like a first-time user, judge them against opinionated rules with sources, measure the path to value, and gate them before a human tests.
+  Walk your flows before they do.
 </p>
+
+<p align="center">Flowchad walks every change like a first-time user and shows the exact screen where people drop off.</p>
+
+<p align="center">
+  <img src="docs/images/pony-before-after.png" width="600" alt="The Prancing Pony's Connect your first agent screen on a phone, today beside a proposed change. Today the line under the heading reads: Give your agent an identity it can use in a Pony workspace. You review its access before approving. The proposal reads: Connect Codex so it can manage an agent on your account. Its Connect an agent button has a raised edge, and Sign out is bold instead of underlined." />
+  <br />
+  <sub>One screen of <a href="https://prancingpony.chat">the Prancing Pony</a>, today beside a pull request that proposes a change, built from its own components by <a href=".github/workflows/readme-picture.yml">CI</a>.</sub>
+</p>
+
+```bash
+claude plugin install flowchad --marketplace Fellowship-dev/flowchad   # Claude Code: skills and subagent
+npx skills add Fellowship-dev/flowchad --skill '*'                     # other agents: skills only
+```
+
+**First value, no browser:** `/flowchad:flow-scan` (`/flow-scan` after a `skills` CLI install) reads the repository, with no setup and no browser, and ranks the places where a screen leaves people stuck or misled: failed requests nobody is told about, empty states shown as the truth, stuck buttons.
+
+**Flow-Driven Development:** the flow is the spec, the walk is the test, and real usage is the judge.
 
 <p align="center">
   <a href="#getting-started">Getting Started</a> &middot;
@@ -22,11 +39,7 @@
 
 ## Getting Started
 
-```bash
-claude plugin install flowchad --marketplace Fellowship-dev/flowchad
-```
-
-One line installs every skill and the subagent in Claude Code. Other agents: see [Install](#install).
+Drop-in AI QA for any web project: walk user flows like a first-time user, judge them against opinionated rules with sources, measure the path to value, and gate them before a human tests. Install with one of the two lines above, then follow the [Quick Start](#quick-start); details on each install are under [Install](#install).
 
 ---
 

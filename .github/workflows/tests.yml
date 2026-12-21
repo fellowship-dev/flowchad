@@ -47,6 +47,7 @@ jobs:
       - run: node tests/scan_test.mjs
       - run: node tests/pr_check_test.mjs
       - run: node tests/manifest_test.mjs
+      - run: node tests/readme_test.mjs
       - run: node tests/axe_vendor_test.mjs
       - run: node tests/replay_test.mjs
       - run: node tests/doctor_test.mjs

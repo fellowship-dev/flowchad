@@ -12,3 +12,8 @@ mockup is pinned to a flowchad commit from before the mount contract (`mock.gall
 pins a flowchad commit with the gallery on push, calls `mock.gallery` in `entry.js`, and
 runs the action from `flowchad.yml` with `push: branches: [main]` and `statuses: write`
 (`docs/pr-check.md`).
+
+`readme-picture.mjs` is the one thing kept here: `.github/workflows/readme-picture.yml`
+builds the Pony's mockup at two commits, with the flowchad commit the Pony pins, and
+this puts one state of both side by side for the README's first screen
+(`docs/images/pony-before-after.png`, a copy of the run's `readme-picture` artifact).

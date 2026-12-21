@@ -1,0 +1,92 @@
+name: README picture
+
+# The picture on the README's first screen, made here and never by hand: the Prancing
+# Pony's mockup (public, fellowship-dev/prancing-pony, .flowchad/mock/) built at two
+# commits with the flowchad commit the Pony pins, every screen taken on two phones by
+# compare-refs.sh, and one state of both put side by side (examples/pony/readme-picture.mjs).
+# The PNG is kept with the run; docs/images/pony-before-after.png is a copy of one, taken
+# with `gh run download <run> -n readme-picture`. Nothing is sent to the Pony's repository.
+on:
+  pull_request:
+    paths:
+      - examples/pony/readme-picture.mjs
+      - .github/workflows/readme-picture.yml
+  workflow_dispatch:
+    inputs:
+      today:
+        description: The Pony commit for the left side
+        default: 8b5a22b75a4967f80b667784a32fa73a7534ae09
+      proposed:
+        description: The Pony commit for the right side (its mockup and flow files are used)
+        default: 66b27ae50f29dd3c16fa5496d8ebcf7aab6b4574
+      state:
+        description: The state to show, as compare-refs.sh names its shots
+        default: onboarding-agents
+
+permissions:
+  contents: read
+
+concurrency:
+  group: readme-picture-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  picture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Pony main and PR 40's head (66b27ae): "Connect your first agent".
+      TODAY: ${{ inputs.today || '8b5a22b75a4967f80b667784a32fa73a7534ae09' }}
+      PROPOSED: ${{ inputs.proposed || '66b27ae50f29dd3c16fa5496d8ebcf7aab6b4574' }}
+      STATE: ${{ inputs.state || 'onboarding-agents' }}
+      PONY: ${{ github.workspace }}/../pony
+      # where the Pony's mockup build looks for flowchad, as in the Pony's own workflow
+      PINNED: ${{ github.workspace }}/../pony/.flowchad/flowchad
+      PLAYWRIGHT_DIR: ${{ github.workspace }}/../tools
+      ESBUILD_DIR: ${{ github.workspace }}/../tools
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Get the Pony at both commits
+        run: |
+          for sha in "$TODAY" "$PROPOSED"; do [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "not a full commit: $sha"; exit 2; }; done
+          git init -q "$PONY" && cd "$PONY"
+          git remote add origin https://github.com/fellowship-dev/prancing-pony
+          git fetch -q --depth 1 origin "$TODAY" "$PROPOSED" && git checkout -q "$PROPOSED"
+      - name: Get flowchad at the commit the Pony pins
+        run: |
+          pin=$(sed -n 's/^ *FLOWCHAD: *\([0-9a-f]\{40\}\) *$/\1/p' "$PONY/.github/workflows/flowchad.yml")
+          test -n "$pin" || { echo "no FLOWCHAD pin in the Pony's workflow"; exit 2; }
+          echo "flowchad $pin"
+          git init -q "$PINNED" && git -C "$PINNED" fetch -q --depth 1 https://github.com/fellowship-dev/flowchad "$pin" && git -C "$PINNED" checkout -q FETCH_HEAD
+      - name: Get the esbuild the Pony names, and a browser, outside both checkouts
+        run: |
+          esbuild=$(node -p "require('$PONY/package.json').devDependencies.esbuild")
+          mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
+          npm init -y >/dev/null && npm install --no-audit --no-fund "esbuild@$esbuild" playwright@1
+          npx playwright install --with-deps --only-shell chromium
+      # Exit 1 means a screen somewhere was missed or the page says something is wrong; the
+      # two shots this needs are checked by readme-picture.mjs, which stops if either is missing.
+      - name: Build both commits and take every screen
+        run: |
+          cd "$PONY"
+          bash "$PINNED/.flowchad/skills/flow-atlas/scripts/compare-refs.sh" --app . --mock .flowchad/mock --out "$GITHUB_WORKSPACE/out" "today=$TODAY" "proposed=$PROPOSED" || test $? -eq 1
+      - name: Put the state side by side
+        run: |
+          node examples/pony/readme-picture.mjs --today "out/shots/today-$STATE-390x844.jpg" --proposed "out/shots/proposed-$STATE-390x844.jpg" --out out/readme-picture/pony-before-after.png
+          printf 'today %s\nproposed %s\nstate %s\nflowchad %s\n' "$TODAY" "$PROPOSED" "$STATE" "$(git -C "$PINNED" rev-parse HEAD)" > out/readme-picture/made-from.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: readme-picture
+          path: out/readme-picture
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: readme-picture-shots
+          path: |
+            out/shots
+            out/built/refs.json

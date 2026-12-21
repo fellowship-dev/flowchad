@@ -18,6 +18,12 @@ const frontmatter = (file) => {
   return Object.fromEntries(m[1].split('\n').map((l) => l.match(/^([a-z_]+):\s*(.*)$/)).filter(Boolean).map((x) => [x[1], x[2].trim()]));
 };
 
+// The two documented install lines, made from plugin.json: the one source for every test that checks them.
+export function installLines(plugin) {
+  const repo = String(plugin.repository ?? '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
+  return { install: `claude plugin install ${plugin.name} --marketplace ${repo}`, skills: `npx skills add ${repo} --skill '*'` };
+}
+
 // Returns a list of problems; empty means the manifests are sound.
 export function checkManifests(root) {
   const errors = [];
@@ -86,15 +92,15 @@ export function checkManifests(root) {
   if (fs.existsSync(path.join(root, 'plugin.json'))) errors.push('plugin.json at the repo root: the manifest lives in .claude-plugin/');
 
   // The README's install line must name this plugin and this repository.
-  const repo = String(plugin.repository ?? '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
-  const line = `claude plugin install ${plugin.name} --marketplace ${repo}`;
+  const { install: line, skills: skillsLine } = installLines(plugin);
   const readme = fs.existsSync(path.join(root, 'README.md')) ? fs.readFileSync(path.join(root, 'README.md'), 'utf8') : '';
   if (!readme.includes(line)) errors.push(`README.md: missing the install line "${line}"`);
-  if (!readme.includes(`npx skills add ${repo} --skill '*'`)) errors.push(`README.md: missing the skills CLI line for other agents`);
+  if (!readme.includes(skillsLine)) errors.push(`README.md: missing the skills CLI line for other agents`);
 
   return errors;
 }
 
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
 
@@ -141,3 +147,4 @@ fails('a README without the install line', (d) => fs.writeFileSync(path.join(d, 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall passed');
+}
