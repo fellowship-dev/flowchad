@@ -398,7 +398,8 @@ export function installMock(config) {
 
   function gallery({ render, unmount = () => {} }) {
     let mounted = false;
-    window.mount = async ({ story, props } = {}) => {
+    // what can go wrong at once: a story that is not there, a second one, an app that throws
+    const begin = ({ story, props } = {}) => {
       if (!Object.hasOwn(config.scenarios, story ?? '')) throw new Error(`Unknown story: ${story}. The stories are the scenarios: ${Object.keys(config.scenarios).join(', ')}`);
       if (mounted) throw new Error('This mockup mounts one story a visit: go to the page again for another');
       mounted = true; sent = !!props?.steps;
@@ -406,14 +407,16 @@ export function installMock(config) {
       config.scenarios[story]();
       if (!asked.still && !sent) letTimeRun();
       render();
-      await start();
-      if (trouble) throw new Error(`The story did not get where it was sent: ${trouble}`);
     };
+    const finish = async () => { await start(); if (trouble) throw new Error(`The story did not get where it was sent: ${trouble}`); };
+    window.mount = async (params) => { begin(params); await finish(); };
     window.unmount = async () => { await unmount(); };
-    // what a host page sent in the frame's name: mounted now, and the host is told by changed()
+    // What a host page sent in the frame's name is mounted now. An app that throws stops
+    // the page's own script, as it would without a mockup; the host is told by changed().
     let carried = null; try { carried = JSON.parse(window.name); } catch { /* not in a host page */ }
     if (!carried || typeof carried !== 'object') return null;
-    return window.mount({ story: Object.keys(config.scenarios)[0], ...carried }).catch(() => {});
+    begin({ story: Object.keys(config.scenarios)[0], ...carried });
+    return finish().catch(() => {});
   }
 
   const mock = {
