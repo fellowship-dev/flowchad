@@ -68,9 +68,10 @@
     }
    },
    "expected": {
-    "verdict": "finding"
+    "verdict": "finding",
+    "rule": 7
    },
-   "why": "Twin of alike-axios-instance-toast: the interceptor only logs, so a failed save is told to nobody. No rule is named: flow-scan's table fits both rule 1 (told to nobody) and rule 7 (dropped after a press)."
+   "why": "Twin of alike-axios-instance-toast: the interceptor only logs, so a failed save is told to nobody and the typed note is lost after the person pressed Save: rule 7, a failure dropped after a person acted."
   },
   {
    "id": "alike-second-press-cleared-text",
@@ -149,9 +150,10 @@
     }
    },
    "expected": {
-    "verdict": "finding"
+    "verdict": "finding",
+    "rule": 1
    },
-   "why": "Twin of alike-hook-error-shown: the screen takes only the action from the hook and drops the error. Also the unread-error rule of issue #58 on a case of its own. No rule is named: flow-scan's table fits both rule 1 (told to nobody) and rule 7 (dropped after a press)."
+   "why": "Twin of alike-hook-error-shown: the screen takes only the action from the hook and drops the error, so a failed Archive is told to nobody. Rule 1, as for a press-only mutation nobody shows in tests/scan_test.mjs, and the unread-error rule of issue #58 (an error kept that nothing draws)."
   },
   {
    "id": "alike-request-tester",

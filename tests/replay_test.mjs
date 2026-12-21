@@ -16,12 +16,14 @@ const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e
 
 const c = (id, expected, seen = false) => ({ id, skill: 'flow-scan', seen, input: {}, expected, why: 'x' });
 const CASES = [
-  c('a', { verdict: 'finding' }), c('b', { verdict: 'finding', rule: 4 }), c('c', { verdict: 'none' }),
+  c('a', { verdict: 'finding' }), c('b', { verdict: 'finding', rule: 4 }), c('h', { verdict: 'finding', rule: 4 }), c('i', { verdict: 'finding', rule: 4 }), c('c', { verdict: 'none' }),
   c('d', { verdict: 'none' }), c('e', { verdict: 'none' }, true), c('f', { verdict: 'finding' }, true),
 ];
 const OUT = {
   a: { verdict: 'finding', rules: [1] }, // right
   b: { verdict: 'finding', rules: [1], blocker: false }, // wrong rule
+  h: { verdict: 'finding', rules: [4] }, // right
+  i: { verdict: 'finding', rules: [1, 4], blocker: false }, // the rule, and another beside it
   c: { verdict: 'none' }, // right
   d: { verdict: 'finding', rules: [8], blocker: true }, // false blocker
   e: { verdict: 'finding', blocker: null }, // wrong, no rank recorded
@@ -39,21 +41,21 @@ const cli = (cases, outputs, published) => {
 };
 
 test('each kind of wrong call is caught, and right calls are not', () => {
-  assert.deepEqual(CASES.map((x) => judge(x, OUT[x.id])?.wrong ?? null), [null, 'rule 1 where rule 4 was expected', null, 'a finding where there is none', 'a finding where there is none', 'missed']);
+  assert.deepEqual(CASES.map((x) => judge(x, OUT[x.id])?.wrong ?? null), [null, 'rule 1 where only rule 4 was expected', null, 'rule 1, 4 where only rule 4 was expected', null, 'a finding where there is none', 'a finding where there is none', 'missed']);
 });
 
 test('the summary counts wrong calls, false blockers and both per 20, for all and for blind cases', () => {
   const { lines } = score(CASES, OUT);
   assert.deepEqual(lines, [
-    'All 6 cases: 4 wrong calls and 1 false blockers, 13.3 and 3.3 per 20 cases; 1 of the wrong calls have no recorded rank.',
-    'Blind 4 cases: 2 wrong calls and 1 false blockers, 10.0 and 5.0 per 20 cases.',
+    'All 8 cases: 5 wrong calls and 1 false blockers, 12.5 and 2.5 per 20 cases; 1 of the wrong calls have no recorded rank.',
+    'Blind 6 cases: 3 wrong calls and 1 false blockers, 10.0 and 3.3 per 20 cases.',
   ]);
 });
 
 test('a published score that matches passes; one out of date fails with the line to write', () => {
   const { lines } = score(CASES, OUT);
   assert.equal(cli(CASES, OUT, `# Score\n\n${lines.join('\n\n')}\n`).status, 0);
-  const r = cli(CASES, OUT, '# Score\n\nAll 6 cases: 0 wrong calls.\n');
+  const r = cli(CASES, OUT, '# Score\n\nAll 8 cases: 0 wrong calls.\n');
   assert.equal(r.status, 1); assert.match(r.stdout, /does not publish this score/); assert.ok(r.stdout.includes(lines[0]));
 });
 

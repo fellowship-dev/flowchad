@@ -4,8 +4,9 @@
 //
 //   node tests/replay/score.mjs --outputs <a.json> [--outputs <b.json> …] [--cases <dir>] [--published <file>]
 //
-// A call is wrong when the output says "finding" where none was expected, says "none"
-// where one was, or names other rules than the expected one. A false blocker is a wrong
+// A call is wrong when the output says "finding" where none was expected (a lookalike
+// with any finding at all), says "none" where one was, or, where a rule is expected,
+// names any rule besides it: an extra finding under another rule is a wrong call too. A false blocker is a wrong
 // "finding" that the tool ranked at the top. With --published, the file must contain
 // each summary line exactly as printed, so a published score cannot drift from the set.
 //
@@ -59,7 +60,8 @@ export function judge(c, o) {
   const e = c.expected;
   if (e.verdict === 'none') return o.verdict === 'none' ? null : { wrong: 'a finding where there is none', blocker: o.blocker ?? null };
   if (o.verdict === 'none') return { wrong: 'missed', blocker: false };
-  if (e.rule !== undefined && !(o.rules || []).includes(e.rule)) return { wrong: `rule ${(o.rules || []).join(', ') || 'unknown'} where rule ${e.rule} was expected`, blocker: o.blocker ?? null };
+  const rules = o.rules || [];
+  if (e.rule !== undefined && (rules.length !== 1 || rules[0] !== e.rule)) return { wrong: `rule ${rules.join(', ') || 'unknown'} where only rule ${e.rule} was expected`, blocker: o.blocker ?? null };
   return null;
 }
 

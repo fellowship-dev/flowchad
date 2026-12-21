@@ -5,7 +5,8 @@
 //
 //   node tests/replay/run_scan.mjs [--out <outputs.json>]
 //
-// Node built-ins only. Exit: 0 every case was scanned, 3 a scan broke.
+// Node built-ins only. Exit: 0 every case was scanned in full, 3 a scan broke or
+// scanned only a part (scan exit 4).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,7 +28,8 @@ export function scanCase(c) {
       const f = path.join(dir, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text);
     }
     const r = spawnSync('node', [SCAN, dir, '--json'], { encoding: 'utf8' });
-    if (r.status !== 0 && r.status !== 4) return { error: `scan exited ${r.status}: ${(r.stderr || r.stdout).trim().split('\n')[0]}` };
+    // Exit 4 is a partial scan: it judged only some of the case, so it is no result.
+    if (r.status !== 0) return { error: `scan exited ${r.status}${r.status === 4 ? ' (only a part was scanned)' : ''}: ${(r.stderr || r.stdout).trim().split('\n')[0]}` };
     const { findings } = JSON.parse(r.stdout);
     return { verdict: findings.length ? 'finding' : 'none', rules: [...new Set(findings.map((f) => f.rule))].sort(), kinds: findings.map((f) => f.kind), blocker: findings.some(blocker), says: findings.map((f) => f.says) };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
