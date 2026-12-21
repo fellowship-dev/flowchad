@@ -30,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-export const RULES_VERSION = '0.5.0';
+export const RULES_VERSION = '0.6.0';
 export const EXIT = { PASS: 0, FAIL: 1, INCOMPLETE: 1, INPUT: 2, 'PASS-WITH-OVERRIDES': 3 };
 
 // The rule that states the value moment was reached. It is never overridden:
@@ -171,7 +171,7 @@ export function gateOptionsFromConfig(cfg, { target, notBefore } = {}) {
 export const STEP_MEASURES = new Set([
   'decisions', 'fields', 'clicks', 'words', 'reading_time_s', 'scroll_before_primary_vh',
   'horizontal_overflow_px', 'controls', 'non_task_elements', 'wait_ms', 'wait_feedback',
-  'wait_progress', 'dead_end', 'revisit',
+  'wait_progress', 'dead_end', 'revisit', 'access_critical', 'access_serious',
 ]);
 const READING_WPM = 238;
 const REACHED = new Set(['pass', 'slow']);

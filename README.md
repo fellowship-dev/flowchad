@@ -537,3 +537,5 @@ npx skills add Fellowship-dev/flowchad --skill '*' -g
 ## License
 
 MIT
+
+Third-party: flow-walk ships one unmodified file of axe-core, the accessibility checker it runs on every walked state, under the MPL-2.0. Its license, notice, version and sha256 are in `.flowchad/skills/flow-walk/vendor/axe-core/`.

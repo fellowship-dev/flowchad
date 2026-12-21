@@ -1,0 +1,2 @@
+# The pinned accessibility checker is hashed byte for byte (vendor/axe-core/PIN).
+.flowchad/skills/flow-walk/vendor/axe-core/axe.min.js -text

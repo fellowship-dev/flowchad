@@ -13,7 +13,8 @@ same flow. A number that gets worse needs a stated reason in the report.
 ## Where each number comes from
 
 - **Measured** by `scripts/measure.mjs` in the page, at each width, right after
-  the screenshot of that width.
+  the screenshot of that width; the accessibility counts by `scripts/a11y.mjs`
+  at the same moment.
 - **Counted** by the walker while performing the step.
 - **Judged** by the walker looking at the screen; record what was counted in
   the list next to the number (for example `non_task: ["plan badge", "promo
@@ -38,6 +39,8 @@ same flow. A number that gets worse needs a stated reason in the report.
 | `wait_progress` | judged | For waits over 10 s: whether progress, an estimate, or "you can leave this page" was shown. |
 | `dead_end` | judged | The screen has no action toward the value moment. |
 | `revisit` | judged | The screen or question was already completed in this walk and came back without the person asking. |
+| `access_critical` | measured | Per width: elements with a violation the pinned accessibility checker rates critical (WCAG level A and AA rules, `scripts/a11y.mjs`). Absent when the checker could not run on the page; never recorded as `0` then. |
+| `access_serious` | measured | Per width: the same, for violations rated serious. Moderate and minor ones are listed in the step's `accessibility` evidence only. |
 
 Per-width measures are objects keyed by width: `{"1440": 0, "375": 1.4}`.
 

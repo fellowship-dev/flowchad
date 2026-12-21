@@ -28,6 +28,7 @@ The argument is the flow id (filename without `.yml`) or `all`. Uses the most re
 7. **Config** — load `config.yml` for platform type, timing thresholds, business goals
 8. **Previous snapshot** — the walk before the latest one for the same flow id, if any, for the "What improved" and counts comparison
 9. **Rules** — `flow-walk/rules/` and `.flowchad/rules/`; the walk's `rule_results` say which failed where
+9a. **Accessibility** — each step's `accessibility` evidence and its `access_critical` and `access_serious` measures
 10. **Gate** — the output of `flow-gate/scripts/gate.mjs` for each flow (run it if the walk did not)
 
 ## Analysis Process
@@ -174,6 +175,13 @@ A measure that got worse needs a reason in one line. Thresholds come only from r
 | Rule | Severity | Result | Where | What was seen |
 |---|---|---|---|---|
 | {id} | blocker / should-fix / later | fail / accepted ({reason}) | {step, width} | "{exact words}" or the measure |
+
+## Accessibility
+| Flow | Step | Rule (checker) | Impact | Elements (1440 · 375) | Selectors | Help |
+|---|---|---|---|---|---|---|
+| {id} | {N, screen} | {violation id} | critical / serious / moderate / minor | {count per width} | {first targets} | {help_url} |
+
+From each step's `accessibility` evidence (flow-walk, `scripts/a11y.mjs`), every impact, sorted critical first. Critical ones are also launch blockers (ACC-01) and serious ones should-fix (ACC-02); moderate and minor appear only here. Give the total per impact against the previous walk; a count that grew needs a reason in one line. List `frames_not_checked` and any `accessibility.errors` under residual risk. A clean table is evidence from an automated checker, not an accessibility audit.
 
 ## Not covered by a rule
 - {finding with no rule, worded without the product's nouns}: candidate if it can be worded generally and has a source or a second independent flow

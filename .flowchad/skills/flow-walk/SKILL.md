@@ -203,22 +203,29 @@ For each step in the flow:
 
    ```javascript
    import { measureStep, mergeWidths } from './scripts/measure.mjs'; // relative to this skill's folder
+   import { auditPage, mergeAudits } from './scripts/a11y.mjs';
 
    // the first input this screen needs, not the submit button (rules/primary-action.md);
    // with no selector, measure.mjs takes the first required input, and falls back
    // to the primary action only when the step has no input
    const primary = step.primary || firstInputStepOnThisScreen?.selector;
    const perWidth = {};
+   const perAudit = {};
    for (const width of viewports) {
      await page.setViewportSize({ width, height: heightFor(width) });
      // a picture of somewhere else does not get the state's name
      const shot = step.state && stepResult.state.seen === step.state ? shotName(step.state, { width, visit }) : `step-${nn}-${step.action}@${width}.png`;
      await page.screenshot({ path: `${snapshotDir}/${shot}` });
      perWidth[width] = await measureStep(page, { primary }); // words, scroll before primary, overflow
+     perAudit[width] = await auditPage(page); // accessibility violations of this state at this width
    }
    await page.setViewportSize({ width: viewports[0], height: heightFor(viewports[0]) });
-   stepResult.measures = mergeWidths(perWidth);
+   const audit = mergeAudits(perAudit);
+   stepResult.measures = { ...mergeWidths(perWidth), ...audit.measures }; // access_critical, access_serious
+   stepResult.accessibility = audit.accessibility;
    ```
+
+   **Accessibility is checked on every walked state, with nothing to install.** `scripts/a11y.mjs` injects the one pinned copy of axe-core in `vendor/axe-core/` (version and sha256 in its `PIN`; it refuses a file that does not match) and runs the WCAG level A and AA rules. It records, per rule: id, impact, element count per width, up to ten target selectors (redacted like URLs; never page text or HTML) and the help link. Gate treatment is conservative: only `critical` violations fail the gate (`ACC-01`, a blocker), `serious` ones are known rough edges (`ACC-02`), and `moderate` and `minor` ones are reported with the step and compared with the previous walk. If the checker cannot run on the page, the step gets `accessibility.errors` and no counts, and the gate reports ACC-01 as not judged (INCOMPLETE), never as clean. A child frame it cannot check is listed in `frames_not_checked`; put it in the report's residual risk.
 
 3b. **Count and judge the step measures** (`references/measures.md`): add `decisions`, `fields`, `clicks`, `non_task_elements` with the `non_task` list, `wait_ms` with `wait_feedback` and `wait_progress`, `dead_end` and `revisit` to `stepResult.measures`, and the step's `screen` (path, or a short screen name). Record each on every step, `false` and `0` included: the gate counts a missing value as not measured, never as zero. Counting rules decide; when unsure, count it and say why in the list.
 
@@ -377,9 +384,19 @@ Create a dated snapshot directory:
         "horizontal_overflow_px": { "1440": 0, "375": 0 },
         "decisions": 1, "fields": 0, "clicks": 0,
         "non_task_elements": 1, "non_task": ["newsletter banner"],
-        "wait_ms": 1200, "wait_feedback": true, "dead_end": false, "revisit": false
+        "wait_ms": 1200, "wait_feedback": true, "dead_end": false, "revisit": false,
+        "access_critical": { "1440": 0, "375": 0 }, "access_serious": { "1440": 2, "375": 2 }
       },
       "words": ["Create your account", "Sign up"],
+      "accessibility": {
+        "checker": "axe-core 4.14.1",
+        "ruleset": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+        "violations": [
+          { "id": "color-contrast", "impact": "serious", "count": { "1440": 2, "375": 2 }, "targets": [".hint"], "help": "Elements must meet minimum color contrast ratio thresholds", "help_url": "https://dequeuniversity.com/rules/axe/4.14/color-contrast" }
+        ],
+        "frames_not_checked": [],
+        "rules_by_impact": { "critical": 0, "serious": 1, "moderate": 0, "minor": 0 }
+      },
       "console_errors": [],
       "failed_requests": [],
       "blocked_writes": [],
@@ -428,6 +445,8 @@ Create a dated snapshot directory:
 `kind` is `screens` (default), `docs`, `agent` or `map`; docs and agent walks record flow-level `measures` (`commands_to_install`, `unanswered_questions`, `wrong_turns`) directly. `steps[].measures` and `rule_results` are new in 0.5.0; older snapshots without them load, but the gate reports their blockers as not judged.
 
 `steps[].state` is there when the flow's step names a state: `{ "expected": "book.times", "seen": "book.times" }`. The gate fails a walk whose page was in another state, whatever the step's status says, and reports INCOMPLETE when the page names none or the step's status is `error`.
+
+`steps[].accessibility` and the `access_critical` and `access_serious` measures are new in rules 0.6.0; a walk without them gets ACC-01 as not judged.
 
 `steps[].screenshots` maps width to file. Snapshots written before this schema have a single `screenshot` string instead; downstream skills accept both.
 
@@ -491,6 +510,7 @@ Surface: staging.example.com (write-allowed-test)
 Goal reached: no — stopped at step 3 (/signup)
 Results: 3/4 passed, 1 slow · typed 1 · clicks 1 · first value: not reached
 Rules: 2 failed (FOLD-01 blocker, NOISE-01) · screens 3 · decisions 2 · scroll before primary 375: 1.4
+Accessibility: critical 0 · serious 2 (color-contrast, step 1) · moderate 0 · minor 0
 Console errors: 2 (step 4) · failed requests: 1 (POST /api/signup 500)
 Snapshot: .flowchad/snapshots/2026-03-20-sign-up/
 ```

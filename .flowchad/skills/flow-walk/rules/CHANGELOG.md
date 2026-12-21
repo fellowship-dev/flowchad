@@ -4,6 +4,17 @@ Every change to the rule set, newest first. Each line names the rule ids it
 touches, so a rule's history can be found with a search for its id. The lint
 fails if a rule id never appears here.
 
+## 0.6.0 (2026-12-20)
+
+Added:
+
+- Accessibility: ACC-01 (blocker, critical violations) and ACC-02
+  (should-fix, serious violations), decided by the counts the pinned
+  accessibility checker records on every walked state (`scripts/a11y.mjs`).
+  Moderate and minor violations are reported without a rule. Basis: WCAG 2.2
+  level AA conformance and the checker's published impact definitions; the
+  zero thresholds are FlowChad's own standard.
+
 ## 0.5.0 (2026-11-15)
 
 First rule set. Seeded from the maintainer's field notes of November 2026

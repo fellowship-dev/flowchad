@@ -25,6 +25,7 @@ basis is a hunch, and hunches are not admitted.
 | [errors.md](errors.md) | `ERR` | Errors and dead ends |
 | [docs-cold-start.md](docs-cold-start.md) | `DOCS` | A fresh reader or agent installing from the docs |
 | [agent-experience.md](agent-experience.md) | `AGENT` | Agents acting for a person: access, commands, errors |
+| [accessibility.md](accessibility.md) | `ACC` | Violations found by the shipped accessibility checker |
 | [CHANGELOG.md](CHANGELOG.md) | | Every rule added, changed, retired or not admitted |
 
 Measures named by rules are defined in
