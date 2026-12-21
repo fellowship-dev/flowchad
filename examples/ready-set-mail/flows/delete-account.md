@@ -18,10 +18,10 @@ stateDiagram-v2
     state "delete.typed<br/>Email typed, all listed" as typed
     state "delete.deleting<br/>Deleting the account" as deleting
     state "delete.refused<br/>Refused: others remain" as refused
-    state "delete.failed<br/>Could not delete it, and why" as failed
+    state "delete.failed<br/>Could not delete it" as failed
     state "delete.deleted<br/>Account deleted" as deleted
     [*] --> closed
-    closed --> checking : Delete my account, under Danger zone
+    closed --> checking : Delete my account
     checking --> listed : the server says what goes
     checking --> leftbehind : and what stays active
     checking --> unchecked : the server fails
@@ -32,7 +32,7 @@ stateDiagram-v2
     typedchecking --> deleting : Delete my account. FAULT, nothing said what goes
     unchecked --> typedunchecked : type your email
     unchecked --> closed : Cancel, Close, Escape, outside
-    typedunchecked --> closed : Cancel, Close, Escape, outside
+    typedunchecked --> deleting : Delete my account. FAULT, nothing said what goes
     listed --> typed : type your email
     listed --> closed : Cancel, Close, Escape, outside
     leftbehind --> typed : type your email
@@ -75,7 +75,7 @@ stateDiagram-v2
 | `delete.typed_checking` | `delete.typed` / `delete.typed_unchecked` | server: says what goes / fails |
 | `delete.typed_checking` | `delete.deleting` | you: Delete my account. **Fault:** the person was not told that the list is still coming |
 | `delete.unchecked` | `delete.typed_unchecked` / `delete.closed` | you: type your email / Cancel |
-| `delete.typed_unchecked` | `delete.closed` | you: Cancel |
+| `delete.typed_unchecked` | `delete.deleting` | you: Delete my account. **Fault:** the person was not told that the list did not load |
 | `delete.listed` | `delete.typed` / `delete.closed` | you: type your email / Cancel |
 | `delete.left_behind` | `delete.typed` / `delete.closed` | you: type your email / Cancel |
 | `delete.typed` | `delete.deleting` / `delete.closed` | you: Delete my account / Cancel |
