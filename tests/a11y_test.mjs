@@ -131,7 +131,8 @@ await test('accessibility.exclude selectors are left out of the check', async ()
   const { accessibility: a, measures } = mergeAudits(per);
   assert.deepEqual(measures.access_critical, { 1440: 0, 375: 0 }, JSON.stringify(a.violations));
   assert.deepEqual(a.excluded, ['#email', '#pay', 'img']);
-  assert.ok(a.violations.some((v) => v.id === 'color-contrast'), 'the rest is still checked');
+  // the rest of the page is still checked: the document-level serious ones remain
+  assert.ok(measures.access_serious[1440] > 0 && a.violations.some((v) => v.id === 'html-has-lang'), JSON.stringify(a.violations.map((v) => v.id)));
 });
 
 await test('a page the checker cannot run on records no counts, never zero', async () => {
