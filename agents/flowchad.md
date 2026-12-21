@@ -102,8 +102,10 @@ each width, non-task elements (name them), waits with their duration and
 whether status was shown, dead ends and revisits; and time to the value
 moment. Numbers, not adjectives: they are compared with the previous walk.
 At each width, also run the shipped accessibility check (`scripts/a11y.mjs`,
-one pinned axe-core file): a critical violation fails the gate, a serious one
-is a rough edge, and moderate and minor ones are reported.
+one pinned axe-core file): a critical violation in the page's own document
+fails the gate, a serious one is a rough edge, and moderate and minor ones and
+child-frame violations are reported. Without the script, record no counts: the
+gate then lists the accessibility rules as not evaluated.
 
 When a screen states a fact (a record is valid, a check passed, a value to
 copy, a total), check it against an independent source. An untrue statement

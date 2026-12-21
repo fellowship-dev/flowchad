@@ -173,6 +173,11 @@ export const STEP_MEASURES = new Set([
   'horizontal_overflow_px', 'controls', 'non_task_elements', 'wait_ms', 'wait_feedback',
   'wait_progress', 'dead_end', 'revisit', 'access_critical', 'access_serious',
 ]);
+// Measures a walk may lack: walks recorded before rules 0.6.0, a page the
+// accessibility checker could not run on, a walk without the shipped scripts.
+// A rule judged only by these is "not evaluated" when they are missing: listed
+// as residual risk, never a gap that makes the gate INCOMPLETE.
+export const OPTIONAL_MEASURES = new Set(['access_critical', 'access_serious']);
 const READING_WPM = 238;
 const REACHED = new Set(['pass', 'slow']);
 
@@ -332,6 +337,18 @@ function checkOverrides(results, rules, now) {
   return overrides;
 }
 
+// Why a rule judged only by optional measures could not be evaluated.
+function missingWhy(rule, fm) {
+  const steps = fm.upto;
+  const has = (s) => rule.thresholds.every((t) => s.measures && s.measures[t.measure] !== undefined);
+  const measured = steps.filter(has).length;
+  const errored = steps.filter((s) => !has(s) && s.accessibility && s.accessibility.errors).map((s) => s.index);
+  if (!steps.length) return 'no steps were walked';
+  if (errored.length) return `the accessibility checker could not run on step ${errored.join(', ')}`;
+  if (!measured) return 'the walk recorded no accessibility measures (recorded before rules 0.6.0, or without scripts/a11y.mjs)';
+  return `measured on ${measured} of ${steps.length} steps`;
+}
+
 export function evaluate(results, rules, opts = {}) {
   const now = Number.isFinite(opts.now) ? opts.now : Date.now();
   const walkedAt = Date.parse(results.timestamp || '');
@@ -402,7 +419,8 @@ export function evaluate(results, rules, opts = {}) {
   const overrides = checkOverrides(results, rules, now);
 
   // 5. classify
-  const failedBlockers = []; const notJudged = []; const roughEdges = []; const accepted = [];
+  const failedBlockers = []; const notJudged = []; const roughEdges = []; const accepted = []; const notEvaluated = [];
+  const optionalOnly = (rule) => rule.thresholds.length > 0 && rule.thresholds.every((t) => OPTIONAL_MEASURES.has(t.measure));
   for (const rule of [...rules.values()].sort((a, b) => a.id.localeCompare(b.id))) {
     if (rule.retired) continue;
     const applies = rule.applies.some((a) => scopes.has(a));
@@ -413,6 +431,8 @@ export function evaluate(results, rules, opts = {}) {
     if (status === 'fail' && overrides.has(rule.id)) accepted.push({ ...item, ...overrides.get(rule.id) });
     else if (status === 'fail' && rule.severity === 'blocker') failedBlockers.push(item);
     else if (status === 'fail') roughEdges.push(item);
+    // judged by the checker's counts only: a walker's pass or n/a without them is not evidence
+    else if (applies && optionalOnly(rule) && !(e && e.sources.has('measure'))) notEvaluated.push({ ...item, reason: missingWhy(rule, fm) });
     else if (status === 'not judged' && rule.severity === 'blocker' && applies) notJudged.push(item);
   }
   for (const id of overrides.keys()) if (!accepted.some((a) => a.id === id)) notes.push(`override for ${id} not used: the rule did not fail`);
@@ -471,7 +491,7 @@ export function evaluate(results, rules, opts = {}) {
     flow: results.flow, name: results.name, value_moment: results.value_moment || null,
     kind: results.kind || 'screens', timestamp: results.timestamp || null,
     target: walkedUrl, surface: results.surface?.mode || null, commit: results.surface?.commit || results.commit || null,
-    status, reasons, failed_blockers: failedBlockers, not_judged: notJudged, rough_edges: roughEdges,
+    status, reasons, failed_blockers: failedBlockers, not_judged: notJudged, not_evaluated: notEvaluated, rough_edges: roughEdges,
     accepted_exceptions: accepted, not_covered: results.not_covered || [], notes,
     value_reached: fm.valueReached, measures, previous_timestamp: opts.previous?.timestamp || null,
     rules_version: RULES_VERSION,
@@ -660,6 +680,11 @@ export function renderMarkdown(r, { record = false } = {}) {
   for (const m of r.measures) L.push(`| \`${R(m.measure)}\` | ${fmt(m.previous)} | ${fmt(m.now)} | ${delta(m.previous, m.now)} |`);
   if (!r.value_reached) L.push('', 'The value moment was not reached; totals cover every step walked.');
   L.push('');
+  if (r.not_evaluated?.length) {
+    L.push('### Not evaluated (residual risk)', '', 'These rules need measures this walk did not record. The gate did not judge them; nothing here says they pass.', '');
+    for (const b of r.not_evaluated) L.push(`- **${b.id}** (${b.severity}) ${R(b.title)} — ${R(b.reason)}`);
+    L.push('');
+  }
   if (r.not_covered.length) {
     L.push('### Not covered by a rule', '', 'Candidates for a new rule (see flow-walk/rules/README.md § Admission test):', '');
     for (const n of r.not_covered) L.push(`- ${R(typeof n === 'string' ? n : n.observed || JSON.stringify(n))}`);

@@ -13,9 +13,15 @@ reported with the step and compared with the previous walk; they do not
 affect the gate. An automated checker finds only part of what makes a screen
 inaccessible, so a clean result is evidence, not proof.
 
+Only the page's own document counts. Violations inside child frames (payment
+fields, captchas, chat widgets) are reported, not counted, and selectors in
+`accessibility.exclude` in `.flowchad/config.yml` are skipped. A walk without
+the counts (an older walk, or a page the checker could not run on) leaves
+both rules not evaluated: residual risk in the report, not a gap in the gate.
+
 ### ACC-01 · No critical accessibility violations
 
-- **Rule:** No walked state has a violation that the shipped accessibility checker rates critical, at any width.
+- **Rule:** No walked state has a violation that the shipped accessibility checker rates critical, at any width, in the page's own document.
 - **Check:** Read `access_critical` for each width of each step, measured by `scripts/a11y.mjs`. Fail the step for any count above zero and name the rule ids and selectors from its `accessibility` evidence.
 - **Measure:** `access_critical`
 - **Threshold:** `access_critical = 0`
@@ -30,7 +36,7 @@ inaccessible, so a clean result is evidence, not proof.
 
 ### ACC-02 · No serious accessibility violations
 
-- **Rule:** No walked state has a violation that the shipped accessibility checker rates serious, at any width.
+- **Rule:** No walked state has a violation that the shipped accessibility checker rates serious, at any width, in the page's own document.
 - **Check:** Read `access_serious` for each width of each step, measured by `scripts/a11y.mjs`. Fail the step for any count above zero and name the rule ids and selectors from its `accessibility` evidence.
 - **Measure:** `access_serious`
 - **Threshold:** `access_serious = 0`

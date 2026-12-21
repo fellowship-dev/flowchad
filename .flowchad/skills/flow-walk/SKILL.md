@@ -217,7 +217,7 @@ For each step in the flow:
      const shot = step.state && stepResult.state.seen === step.state ? shotName(step.state, { width, visit }) : `step-${nn}-${step.action}@${width}.png`;
      await page.screenshot({ path: `${snapshotDir}/${shot}` });
      perWidth[width] = await measureStep(page, { primary }); // words, scroll before primary, overflow
-     perAudit[width] = await auditPage(page); // accessibility violations of this state at this width
+     perAudit[width] = await auditPage(page, { exclude: config.accessibility?.exclude }); // accessibility violations of this state at this width
    }
    await page.setViewportSize({ width: viewports[0], height: heightFor(viewports[0]) });
    const audit = mergeAudits(perAudit);
@@ -225,7 +225,7 @@ For each step in the flow:
    stepResult.accessibility = audit.accessibility;
    ```
 
-   **Accessibility is checked on every walked state, with nothing to install.** `scripts/a11y.mjs` injects the one pinned copy of axe-core in `vendor/axe-core/` (version and sha256 in its `PIN`; it refuses a file that does not match) and runs the WCAG level A and AA rules. It records, per rule: id, impact, element count per width, up to ten target selectors (redacted like URLs; never page text or HTML) and the help link. Gate treatment is conservative: only `critical` violations fail the gate (`ACC-01`, a blocker), `serious` ones are known rough edges (`ACC-02`), and `moderate` and `minor` ones are reported with the step and compared with the previous walk. If the checker cannot run on the page, the step gets `accessibility.errors` and no counts, and the gate reports ACC-01 as not judged (INCOMPLETE), never as clean. A child frame it cannot check is listed in `frames_not_checked`; put it in the report's residual risk.
+   **Accessibility is checked on every walked state, with nothing to install.** `scripts/a11y.mjs` injects the one pinned copy of axe-core in `vendor/axe-core/` (version and sha256 in its `PIN`; it refuses a file that does not match) and runs the WCAG level A and AA rules. It records, per rule: id, impact, element count per width, up to ten target selectors (redacted like URLs; never page text or HTML) and the help link. Gate treatment is conservative: only `critical` violations in the page's own document fail the gate (`ACC-01`, a blocker), `serious` ones are known rough edges (`ACC-02`), and `moderate` and `minor` ones are reported with the step and compared with the previous walk. Violations inside child frames (payment fields, captchas, chat widgets) carry a `frame` and are reported, never counted. Selectors in `accessibility.exclude` in `.flowchad/config.yml` are left out of the check. If the checker cannot run on the page, the step gets `accessibility.errors` and no counts; the gate then lists ACC-01 and ACC-02 as not evaluated (residual risk), not as a gap and never as clean. A child frame it cannot check is listed in `frames_not_checked`; put it in the report's residual risk.
 
 3b. **Count and judge the step measures** (`references/measures.md`): add `decisions`, `fields`, `clicks`, `non_task_elements` with the `non_task` list, `wait_ms` with `wait_feedback` and `wait_progress`, `dead_end` and `revisit` to `stepResult.measures`, and the step's `screen` (path, or a short screen name). Record each on every step, `false` and `0` included: the gate counts a missing value as not measured, never as zero. Counting rules decide; when unsure, count it and say why in the list.
 
@@ -446,7 +446,7 @@ Create a dated snapshot directory:
 
 `steps[].state` is there when the flow's step names a state: `{ "expected": "book.times", "seen": "book.times" }`. The gate fails a walk whose page was in another state, whatever the step's status says, and reports INCOMPLETE when the page names none or the step's status is `error`.
 
-`steps[].accessibility` and the `access_critical` and `access_serious` measures are new in rules 0.6.0; a walk without them gets ACC-01 as not judged.
+`steps[].accessibility` and the `access_critical` and `access_serious` measures are new in rules 0.6.0; a walk without them (older walks, or the agent's direct-Playwright fallback) gets ACC-01 and ACC-02 as not evaluated: the gate does not hold the walk for them and the report names them as residual risk.
 
 `steps[].screenshots` maps width to file. Snapshots written before this schema have a single `screenshot` string instead; downstream skills accept both.
 

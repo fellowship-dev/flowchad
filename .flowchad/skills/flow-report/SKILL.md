@@ -181,7 +181,7 @@ A measure that got worse needs a reason in one line. Thresholds come only from r
 |---|---|---|---|---|---|---|
 | {id} | {N, screen} | {violation id} | critical / serious / moderate / minor | {count per width} | {first targets} | {help_url} |
 
-From each step's `accessibility` evidence (flow-walk, `scripts/a11y.mjs`), every impact, sorted critical first. Critical ones are also launch blockers (ACC-01) and serious ones should-fix (ACC-02); moderate and minor appear only here. Give the total per impact against the previous walk; a count that grew needs a reason in one line. List `frames_not_checked` and any `accessibility.errors` under residual risk. A clean table is evidence from an automated checker, not an accessibility audit.
+From each step's `accessibility` evidence (flow-walk, `scripts/a11y.mjs`), every impact, sorted critical first. Critical ones are also launch blockers (ACC-01) and serious ones should-fix (ACC-02); moderate and minor appear only here. Give the total per impact against the previous walk; a count that grew needs a reason in one line. Violations with a `frame` come from a child frame (often a third party): list them, but they are not counted and do not block. List `frames_not_checked`, any `accessibility.errors` and the gate's `not_evaluated` rules under residual risk. A clean table is evidence from an automated checker, not an accessibility audit.
 
 ## Not covered by a rule
 - {finding with no rule, worded without the product's nouns}: candidate if it can be worded generally and has a source or a second independent flow

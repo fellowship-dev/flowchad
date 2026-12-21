@@ -6,11 +6,18 @@
 //   for (const width of viewports) {
 //     await page.setViewportSize({ width, height: heightFor(width) });
 //     await page.screenshot({ path: ... });
-//     perWidth[width] = await auditPage(page);
+//     perWidth[width] = await auditPage(page, { exclude }); // config accessibility.exclude
 //   }
 //   const { measures, accessibility } = mergeAudits(perWidth);
 //   Object.assign(stepResult.measures, measures); // access_critical, access_serious per width
 //   stepResult.accessibility = accessibility;     // rule ids, impact, counts, targets, help links
+//
+// Only the page's own document counts toward access_critical/access_serious.
+// Violations inside child frames (payment fields, captchas, chat widgets) are
+// listed with their `frame` and reported, never counted: the product team
+// cannot fix a third party's markup. `exclude` takes CSS selectors (the
+// project's `accessibility.exclude` in .flowchad/config.yml) that are left
+// out of the check in every frame.
 //
 // The same page and the same file give the same result: WCAG level A and AA
 // rules only, violations sorted, no page text, no HTML. Reads only: no clicks,
@@ -58,9 +65,9 @@ const selector = (t) => clean(Array.isArray(t) ? t.join(' >>> ') : t); // shadow
 const helpUrl = (u) => String(u || '').split(/[?#]/)[0];
 
 // Runs inside one frame. Must stay self-contained (it is serialized).
-async function runInFrame({ version, ruleset }) {
+async function runInFrame({ version, ruleset, exclude }) {
   if (!window.axe || window.axe.version !== version) return { error: 'checker not loaded' };
-  const r = await window.axe.run(document, {
+  const r = await window.axe.run(exclude.length ? { exclude } : document, {
     runOnly: { type: 'tag', values: ruleset },
     resultTypes: ['violations'],
     iframes: false,
@@ -78,7 +85,7 @@ async function runInFrame({ version, ruleset }) {
 
 const loaded = (frame, version) => frame.evaluate((v) => !!window.axe && window.axe.version === v, version);
 
-async function auditFrame(page, frame, axe) {
+async function auditFrame(page, frame, axe, exclude) {
   if (!(await loaded(frame, axe.version))) {
     let failure = null;
     await frame.evaluate(axe.source).catch((e) => { failure = e; });
@@ -90,7 +97,7 @@ async function auditFrame(page, frame, axe) {
     }
     if (!(await loaded(frame, axe.version))) throw failure || new Error('checker could not be loaded into the page');
   }
-  const out = await frame.evaluate(runInFrame, { version: axe.version, ruleset: RULESET });
+  const out = await frame.evaluate(runInFrame, { version: axe.version, ruleset: RULESET, exclude });
   if (out.error) throw new Error(out.error);
   return out.violations;
 }
@@ -99,9 +106,10 @@ async function auditFrame(page, frame, axe) {
 // `error` and no counts (the gate then treats the step as not measured, never
 // as clean). A child frame that cannot be checked (closed, detached, refused)
 // is listed in `frames_not_checked` and the rest still counts.
-export async function auditPage(page, { dir } = {}) {
+export async function auditPage(page, { dir, exclude = [] } = {}) {
   const axe = loadAxe(dir);
-  const result = { checker: `axe-core ${axe.version}`, ruleset: RULESET, violations: [], frames_not_checked: [] };
+  const skip = [...new Set((Array.isArray(exclude) ? exclude : [exclude]).map(String).filter((x) => x.trim()))].sort();
+  const result = { checker: `axe-core ${axe.version}`, ruleset: RULESET, ...(skip.length ? { excluded: skip } : {}), violations: [], frames_not_checked: [] };
   const main = page.mainFrame();
   const frames = [main, ...page.frames().filter((f) => f !== main)
     .map((f) => ({ f, where: clean(f.url()) }))
@@ -111,9 +119,9 @@ export async function auditPage(page, { dir } = {}) {
     const where = frame === main ? null : clean(frame.url()); // URLs redacted as in guard.mjs
     let found;
     try {
-      found = await auditFrame(page, frame, axe);
+      found = await auditFrame(page, frame, axe, skip);
     } catch (e) {
-      if (frame === main) return { checker: result.checker, ruleset: RULESET, error: clean(e?.message || e) };
+      if (frame === main) return { checker: result.checker, ruleset: RULESET, ...(skip.length ? { excluded: skip } : {}), error: clean(e?.message || e) };
       result.frames_not_checked.push(where);
       continue;
     }
@@ -131,7 +139,9 @@ export async function auditPage(page, { dir } = {}) {
     }
   }
   result.violations.sort(byImpactThenId);
-  result.counts = Object.fromEntries(IMPACTS.map((i) => [i, result.violations.filter((v) => v.impact === i).reduce((a, v) => a + v.count, 0)]));
+  // the page's own document only; child frames are reported, not counted
+  const own = result.violations.filter((v) => !v.frame);
+  result.counts = Object.fromEntries(IMPACTS.map((i) => [i, own.filter((v) => v.impact === i).reduce((a, v) => a + v.count, 0)]));
   return result;
 }
 
@@ -142,14 +152,15 @@ function byImpactThenId(a, b) {
 }
 
 // { "1440": audit, "375": audit } -> the step's accessibility evidence.
-// measures: `access_critical` and `access_serious` per width, only when every
-// width was checked (a missing measure is "not measured", never zero).
+// measures: `access_critical` and `access_serious` per width, from the page's
+// own document, only when every width was checked (a missing measure is "not
+// measured", never zero).
 // accessibility: one entry per rule (and frame), with its count at each width.
 export function mergeAudits(perWidth) {
   const widths = Object.keys(perWidth);
   const audits = widths.map((w) => perWidth[w]);
   if (!widths.length) return { measures: {}, accessibility: null };
-  const accessibility = { checker: audits[0].checker, ruleset: RULESET, violations: [], frames_not_checked: [] };
+  const accessibility = { checker: audits[0].checker, ruleset: RULESET, ...(audits[0].excluded ? { excluded: audits[0].excluded } : {}), violations: [], frames_not_checked: [] };
   const errors = Object.fromEntries(widths.filter((w) => perWidth[w].error).map((w) => [w, perWidth[w].error]));
   if (Object.keys(errors).length) accessibility.errors = errors;
   const byKey = new Map();

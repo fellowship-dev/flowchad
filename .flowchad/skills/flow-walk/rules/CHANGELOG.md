@@ -13,7 +13,10 @@ Added:
   accessibility checker records on every walked state (`scripts/a11y.mjs`).
   Moderate and minor violations are reported without a rule. Basis: WCAG 2.2
   level AA conformance and the checker's published impact definitions; the
-  zero thresholds are FlowChad's own standard.
+  zero thresholds are FlowChad's own standard. Only the page's own document
+  counts; child frames are reported. A walk without the counts (recorded
+  under 0.5.0, or a page the checker could not run on) lists both rules as
+  not evaluated, not as a gap.
 
 ## 0.5.0 (2026-11-15)
 

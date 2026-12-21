@@ -112,11 +112,26 @@ await test('the check sends nothing over the network and the guard sees no write
   assert.deepEqual(log.failed_requests, []);
 });
 
-await test('a child frame is checked and named', async () => {
-  await page.setContent(`${CLEAN.replace('</main>', '<iframe title="embed" srcdoc="<html lang=en><title>e</title><img src=x.gif>"></iframe></main>')}`);
-  const { accessibility: a } = await walkWidths(page, [1440]);
+await test('a violating child frame is reported with its frame, never counted, and does not block', async () => {
+  await page.setContent(`${CLEAN.replace('</main>', '<iframe title="embed" srcdoc="<html lang=en><title>e</title><img src=x.gif><button></button>"></iframe></main>')}`);
+  const { accessibility: a, measures } = await walkWidths(page);
   const img = a.violations.find((v) => v.id === 'image-alt');
-  assert.ok(img && img.frame, JSON.stringify(a.violations));
+  assert.ok(img && img.frame && img.impact === 'critical', JSON.stringify(a.violations));
+  assert.deepEqual(measures, { access_critical: { 1440: 0, 375: 0 }, access_serious: { 1440: 0, 375: 0 } });
+  assert.ok(a.violations.every((v) => v.frame), 'only the frame has violations');
+});
+
+await test('accessibility.exclude selectors are left out of the check', async () => {
+  await page.setContent(BROKEN);
+  const per = {};
+  for (const w of [1440, 375]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    per[w] = await auditPage(page, { exclude: ['#pay', 'img', '#email'] });
+  }
+  const { accessibility: a, measures } = mergeAudits(per);
+  assert.deepEqual(measures.access_critical, { 1440: 0, 375: 0 }, JSON.stringify(a.violations));
+  assert.deepEqual(a.excluded, ['#email', '#pay', 'img']);
+  assert.ok(a.violations.some((v) => v.id === 'color-contrast'), 'the rest is still checked');
 });
 
 await test('a page the checker cannot run on records no counts, never zero', async () => {
@@ -129,7 +144,7 @@ await test('a page the checker cannot run on records no counts, never zero', asy
   assert.ok(accessibility.errors[1440]);
 });
 
-await test('the gate fails a walk whose state has a critical violation, from the recorded measures alone', async () => {
+await test('the gate fails a walk whose own page has a critical violation and passes one whose only violations are in a child frame', async () => {
   const rules = loadRules([path.join(ROOT, '.flowchad/skills/flow-walk/rules')]);
   const blockers = [...rules.values()].filter((r) => r.severity === 'blocker' && !r.retired && r.applies.some((x) => x === 'step' || x === 'flow') && r.id !== 'ACC-01');
   const step = async (index, html, extra = {}) => {
@@ -150,8 +165,10 @@ await test('the gate fails a walk whose state has a critical violation, from the
     timestamp: new Date(Date.now() - 60000).toISOString(), config: { url: 'https://www.example.com' },
     goal_reached: true, steps, rule_results: blockers.map((r) => ({ id: r.id, result: 'pass' })),
   });
-  const clean = evaluate(walk([await step(1, CLEAN), await step(2, CLEAN, { first_value: true })]), rules, { target: 'https://www.example.com' });
+  const FRAMED = CLEAN.replace('</main>', '<iframe title="pay" srcdoc="<html lang=en><title>p</title><button></button>"></iframe></main>');
+  const clean = evaluate(walk([await step(1, FRAMED), await step(2, CLEAN, { first_value: true })]), rules, { target: 'https://www.example.com' });
   assert.equal(clean.status, 'PASS', clean.reasons.join('; '));
+  assert.deepEqual(clean.not_evaluated, []);
   const broken = evaluate(walk([await step(1, CLEAN), await step(2, BROKEN, { first_value: true })]), rules, { target: 'https://www.example.com' });
   assert.equal(broken.status, 'FAIL');
   const f = broken.failed_blockers.find((b) => b.id === 'ACC-01');

@@ -74,12 +74,36 @@ test('ACC-01 is judged by the measure alone when every step was checked', () => 
   const r = evaluate(walk({ rule_results: without(['ACC-01']) }), rules);
   assert.equal(r.status, 'PASS', r.reasons.join('; '));
 });
-test('a step the checker could not run on leaves ACC-01 not judged: INCOMPLETE, never a pass', () => {
+test('a step the checker could not run on: ACC-01 not evaluated, a residual risk, never a gap or a pass', () => {
   const w = walk({ rule_results: without(['ACC-01']) });
-  delete w.steps[2].measures.access_critical;
+  delete w.steps[2].measures.access_critical; delete w.steps[2].measures.access_serious;
+  w.steps[2].accessibility = { checker: 'axe-core 4.14.1', errors: { 1440: 'checker could not be loaded into the page' } };
   const r = evaluate(w, rules);
-  assert.equal(r.status, 'INCOMPLETE');
-  assert.ok(r.reasons.some((x) => /blocker ACC-01 not judged/.test(x)), r.reasons.join('; '));
+  assert.equal(r.status, 'PASS', r.reasons.join('; '));
+  assert.ok(!r.not_judged.some((x) => x.id === 'ACC-01'));
+  const ne = r.not_evaluated.find((x) => x.id === 'ACC-01');
+  assert.ok(ne, JSON.stringify(r.not_evaluated)); assert.match(ne.reason, /could not run on step 3/);
+  assert.match(renderMarkdown(r), /### Not evaluated \(residual risk\)[\s\S]*ACC-01[\s\S]*could not run on step 3/);
+});
+test('a walk recorded before rules 0.6.0 (no accessibility measures) still passes, with ACC not evaluated', () => {
+  const w = walk({ rule_results: without(['ACC-01']) });
+  for (const s of w.steps) { delete s.measures.access_critical; delete s.measures.access_serious; }
+  const r = evaluate(w, rules);
+  assert.equal(r.status, 'PASS', r.reasons.join('; '));
+  assert.deepEqual(r.not_evaluated.map((x) => x.id), ['ACC-01', 'ACC-02']);
+  assert.match(r.not_evaluated[0].reason, /no accessibility measures/);
+});
+test('a walker cannot pass ACC-01 by hand: without the counts it is not evaluated', () => {
+  const w = walk();
+  for (const s of w.steps) { delete s.measures.access_critical; delete s.measures.access_serious; }
+  const r = evaluate(w, rules);
+  assert.ok(r.not_evaluated.some((x) => x.id === 'ACC-01'));
+  assert.match(renderMarkdown(r), /### Not evaluated/);
+});
+test('a walk with every count measured lists nothing as not evaluated', () => {
+  const r = evaluate(walk(), rules);
+  assert.deepEqual(r.not_evaluated, []);
+  assert.ok(!renderMarkdown(r).includes('### Not evaluated'));
 });
 
 test('threshold parsing', () => {
