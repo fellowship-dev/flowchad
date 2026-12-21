@@ -10,8 +10,9 @@ name: flowchad
 # Nothing is deployed. Written by flowchad's adopt.mjs; the lines marked ADAPT are this app's.
 # pull_request, never pull_request_target: the head's code is run (flowchad's docs/pr-check.md).
 on:
-  # Every push to main, with no paths: the newest gallery is always of main's head, so how far
-  # it lags is the commits between them (flowchad's docs/pr-check.md).
+  # Every push to main, with no paths: the gallery is of the latest commit of main; a push
+  # cancels the build still running for an older commit. How far it lags is the commits
+  # between them (flowchad's docs/pr-check.md).
   push:
     branches: [main] # ADAPT: the default branch
   pull_request:

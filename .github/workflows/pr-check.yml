@@ -8,7 +8,8 @@ name: pr check
 # Here the mockup changes and the app stays at one commit, so each ref is built by
 # examples/build-ref.mjs; an app passes its own .flowchad/mock/build.mjs.
 on:
-  # No paths: every commit of main has its gallery (docs/pr-check.md, how far a gallery lags).
+  # No paths: the gallery is of the latest commit of main; a push cancels the build still
+  # running for an older commit (docs/pr-check.md, how far a gallery lags).
   push:
     branches: [main]
   pull_request:

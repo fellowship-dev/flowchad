@@ -14,7 +14,7 @@ Run by hand (`workflow_dispatch`) with `refs`, it puts any two or more refs in t
 
 On a push to main the same action builds that one commit: every state of its flow files, with no picker and nothing compared. It keeps the gallery as the artifact `flowchad-<name>` of that run, sets the status `flowchad/<name>` on the commit ("Gallery of main at 1a2b3c4."), and writes the full commit id in the run's summary. Given one ref by hand, it does the same for that ref. The status fails when the commit was not built, its charts and tables disagree, or the atlas could not be written or misses a screen.
 
-The push has no paths, so every commit of main gets a gallery. How far the newest gallery lags main is the commits between the two:
+The push has no paths, so the gallery is of the latest commit of main: a push cancels the build still running for an older commit, and that commit gets no gallery. How far the newest gallery lags main is the commits between the two:
 
 ```sh
 built=$(gh run list --workflow flowchad.yml --branch main --event push --status success --limit 1 --json headSha -q '.[0].headSha')
@@ -50,8 +50,9 @@ Run `adopt.mjs` (`flow-mock/references/setup.md`): it writes `.github/workflows/
 name: flowchad
 
 on:
-  # Every push to main, with no paths: the newest gallery is always of main's head, so how far
-  # it lags is the commits between them (flowchad's docs/pr-check.md).
+  # Every push to main, with no paths: the gallery is of the latest commit of main; a push
+  # cancels the build still running for an older commit. How far it lags is the commits
+  # between them (flowchad's docs/pr-check.md).
   push:
     branches: [main] # ADAPT: the default branch
   pull_request:

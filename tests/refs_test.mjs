@@ -119,7 +119,7 @@ test('adopt: the example copied in, its imports of flowchad pointed at the pinne
   const flow = fs.readFileSync(path.join(target, '.github/workflows/flowchad.yml'), 'utf8');
   assert.doesNotMatch(flow, /default: main/, 'a manual run names its refs');
   assert.match(flow, /\n {2}push:\n {4}branches: \[main\]/, 'every push to main publishes its gallery');
-  assert.doesNotMatch(flow.slice(flow.indexOf('  push:'), flow.indexOf('  pull_request:')), /paths:/, 'no paths on push: the gallery is of every commit of main');
+  assert.doesNotMatch(flow.slice(flow.indexOf('  push:'), flow.indexOf('  pull_request:')), /paths:/, 'no paths on push: the gallery is of the latest commit of main');
   const mock = fs.readFileSync(path.join(target, '.flowchad/mock/mock.js'), 'utf8');
   assert.match(mock, /from '\.\.\/flowchad\/\.flowchad\/skills\/flow-mock\/runtime\/mock\.js'/); assert.doesNotMatch(mock, /\.\.\/\.\.\/\.flowchad/);
   assert.match(fs.readFileSync(path.join(target, '.github/workflows/flowchad.yml'), 'utf8'), new RegExp(`FLOWCHAD: ${mainSha.slice(0, 7)}`));
