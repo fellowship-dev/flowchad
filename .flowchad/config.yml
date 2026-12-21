@@ -38,8 +38,11 @@
 #   password: $TEST_PASSWORD
 
 # Analytics integration (optional — enables metrics collection)
+# Analytics (optional; /flow-usage reads this block)
+# provider: whose export /flow-usage reads. The key stays in the app's own
+#   environment, never here (flow-usage/references/providers.md).
 # analytics:
-#   provider: posthog  # posthog | mixpanel | amplitude | segment
+#   provider: posthog  # posthog | mixpanel | none
 #   mcp: true          # connect via MCP server if available
 
 # Optional tools (flowchad doctor offers each once, when the repository shows it,

@@ -82,6 +82,35 @@ Decided: A, the owner, 2026-12-01.
 | Tables | Headings start with "States" and "Transitions", plus "before" or "after" when there are two charts. With no word they belong to the proposal. |
 | Caused by | Starts with who moves the flow on: `you` (or person, user, visitor, agent) or anything else, such as `server:`, another person included. Causes split by ` / ` pair with the targets. A state the person cannot leave is a wait. |
 | Decision | Two options or more, a recommendation and its basis. A line `Decided: …` closes it. |
+| Matches | Optional. How `/flow-usage` finds a state in analytics data; see below. |
+
+## Matches
+
+A state may say what it looks like in the app's analytics: one event, one page
+view or one click. `/flow-usage` uses it to count people through the chart.
+
+```markdown
+## Matches
+
+| State | Match |
+| --- | --- |
+| `book.times` | page `/book/*` |
+| `book.details` | click `Pick this time` |
+| `book.saving` | click `#book-button` |
+| `book.confirmed` | event `booking_confirmed` |
+```
+
+| Kind | Matches |
+|---|---|
+| `event` | an event with exactly this name |
+| `page` | a page view whose path fits: `*` is one path segment, `**` any number; no query string |
+| `click` | an autocaptured click on an element with this text (any case), or with this id when it starts with `#` |
+
+An app that adds its own events names them `<flow>.<state>.<verb>`, such as
+`book.confirmed.viewed`. Such an event matches its state without a row. A
+state with neither shows as "no event matched" in the usage snapshot. A flow
+without a Matches table is still a valid flow file. `--check` fails on a row
+it cannot read, a match to a state no file has, and two matches for one state.
 
 ## Reading them
 

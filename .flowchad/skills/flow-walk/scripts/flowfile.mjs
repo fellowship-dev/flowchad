@@ -171,7 +171,7 @@ export const proposal = (charts) => charts.find((c) => c.role === 'after') || ch
 export function parseFlowFile(text, id) {
   const lines = text.split(/\r?\n/);
   const charts = []; const titles = [];
-  const tables = { states: new Map(), transitions: new Map() };
+  const tables = { states: new Map(), transitions: new Map() }; const matchTables = [];
   let heading = '';
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -180,6 +180,7 @@ export function parseFlowFile(text, id) {
       heading = h[1];
       const t = heading.match(/^(States|Transitions)\b(.*)$/i);
       if (t) tables[t[1].toLowerCase()].set(roleOf(t[2]), tableAfter(lines, i + 1));
+      if (/^Matches\b/i.test(heading)) matchTables.push(...tableAfter(lines, i + 1));
     }
     for (const th of line.matchAll(/<th[^>]*>(.*?)<\/th>/gi)) titles.push(th[1]);
     if (/^\s*```mermaid\s*$/.test(line)) {
@@ -219,7 +220,26 @@ export function parseFlowFile(text, id) {
       };
     }),
     decisions: decisions(text),
+    ...matchRows(matchTables),
   };
+}
+
+// What a state looks like in analytics data: one event, page view or click
+// (references/flow-files.md, "Matches"). Without a row, an event named
+// `<flow>.<state>.<verb>` matches the state by its name.
+export const MATCH_KINDS = ['event', 'page', 'click'];
+export const conventionEvent = (stateId, name) => typeof name === 'string'
+  && name.startsWith(`${stateId}.`) && /^[a-z0-9_]+$/.test(name.slice(stateId.length + 1));
+
+function matchRows(rows) {
+  const matches = []; const match_errors = [];
+  for (const [state = '', cell = ''] of rows) {
+    const ids = ticked(state);
+    const m = cell.match(/^(event|page|click)\s+`([^`]+)`$/);
+    if (ids.length !== 1 || !m) { match_errors.push(`cannot read the match row "${state} | ${cell}": one \`state id\`, then event, page or click and its value in backticks`); continue; }
+    matches.push({ id: ids[0], kind: m[1], value: m[2] });
+  }
+  return { matches, match_errors };
 }
 
 // Every flow in these files and folders; a file with no state chart is skipped.
@@ -376,6 +396,13 @@ export function scoreFlows(flows, { value = [] } = {}) {
     const ids = f.value_ids.length ? f.value_ids : value;
     const problems = shared.filter((s) => s.flow === f.id).map(({ kind, text }) => ({ kind, text }));
     for (const id of f.value_ids) if (!known.has(id)) problems.push({ kind: 'unknown state', text: `the value moment names ${id}, which no flow file has` });
+    for (const text of f.match_errors || []) problems.push({ kind: 'match', text });
+    const matched = new Set();
+    for (const m of f.matches || []) {
+      if (!known.has(m.id)) problems.push({ kind: 'match', text: `a match names ${m.id}, which no flow file has` });
+      if (matched.has(m.id)) problems.push({ kind: 'match', text: `${m.id} has two matches; a state has one` });
+      matched.add(m.id);
+    }
     for (const d of f.decisions) {
       if (d.decided) continue;
       const lacks = [d.options.length < 2 && 'two options', !d.recommended && 'a recommendation', !d.basis && 'a basis'].filter(Boolean);
