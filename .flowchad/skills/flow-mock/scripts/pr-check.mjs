@@ -7,7 +7,8 @@
 //   node pr-check.mjs ways --screens <atlas/screens.json> --out <ways.json>
 //   node pr-check.mjs summary --name <name> --refs <refs.json> [--sides <sides.json>]
 //                     [--ways <ways.json>] [--charts ok|disagree] [--atlas ok|missing|none]
-//                     [--gallery <url>] [--run <url>] --out <folder>
+//                     [--gallery <url>] [--run <url>] [--flows-before <folder> --flows-after <folder>]
+//                     --out <folder>
 //   node pr-check.mjs post --name <name> --comment <comment.md> --status <status.json>
 //
 // ways turns the atlas's screens.json into what sides.mjs reads: the way under "*" of each
@@ -23,6 +24,10 @@
 // and nor do two refs that are not comparable at all (sides.json's `apart` with side
 // "before": a base built before flowchad's mount contract, when the pull request moves
 // flowchad's pin). A proposal that does not mount (`apart` of any other side) fails it.
+// With the flow files of the first and the last ref (--flows-before, --flows-after), a
+// comparison's comment also shows each flow that changed as one colored state diagram, with
+// the shortest path to its value moment before and after (flow-diff's chart-diff.mjs). It
+// never fails the status, and a gallery leaves it out.
 // post sets the commit status on the head's commit (status.json's sha, or HEAD_SHA), then
 // finds this check's comment by its marker and its author and edits it, or writes it once.
 // Without PR_NUMBER (a push) it sets the status only.
@@ -34,6 +39,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { sumOf } from './page.mjs';
+import { sectionOf } from '../../flow-diff/scripts/chart-diff.mjs';
 
 export class CheckError extends Error {}
 
@@ -86,7 +92,7 @@ function galleryOf({ name, ref, charts, atlas, gallery, run }) {
   return { comment: `${lines.join('\n')}\n`, status: { state, description, context: context(name), sha: ref.sha || null } };
 }
 
-export function summarize({ name, refs, sides = null, ways = null, charts = 'ok', atlas = 'ok', gallery = null, run = null }) {
+export function summarize({ name, refs, sides = null, ways = null, charts = 'ok', atlas = 'ok', gallery = null, run = null, flows = '' }) {
   if (!NAME.test(name || '')) throw new CheckError(`"${name}" is not a name for the check: letters, digits, dots, dashes and underscores`);
   const list = refs?.refs; if (!Array.isArray(list) || !list.length) throw new CheckError('refs.json has no refs: make it with refs.mjs');
   if (list.length === 1) return galleryOf({ name, ref: list[0], charts, atlas, gallery, run });
@@ -119,6 +125,7 @@ export function summarize({ name, refs, sides = null, ways = null, charts = 'ok'
     if (shown.length > ROWS) lines.push('', `And ${shown.length - ROWS} more, in the gallery.`);
     lines.push('');
   } else if (sides && !sides.apart) lines.push('No state differs.', '');
+  if (flows) lines.push(flows.trimEnd(), '');
   const links = [gallery && `[the atlas, every state of each ref](${gallery}) (open \`atlas.html\`)`, run && `[the run](${run})`].filter(Boolean);
   if (links.length) lines.push(`See ${links.join(' and ')}.`, '');
   lines.push('<sub>A mockup of the app’s own components around a made-up server, at the base and the head of this pull request. This comment is edited on every push.</sub>');
@@ -165,9 +172,9 @@ async function main([command, ...argv]) {
     return;
   }
   if (command === 'summary') {
-    const out = given('out'); if (!out || !given('refs')) throw new CheckError('usage: pr-check.mjs summary --name <name> --refs <refs.json> [--sides <sides.json>] [--ways <ways.json>] [--charts ok|disagree] [--atlas ok|missing|none] [--gallery <url>] [--run <url>] --out <folder>');
+    const out = given('out'); if (!out || !given('refs')) throw new CheckError('usage: pr-check.mjs summary --name <name> --refs <refs.json> [--sides <sides.json>] [--ways <ways.json>] [--charts ok|disagree] [--atlas ok|missing|none] [--gallery <url>] [--run <url>] [--flows-before <folder> --flows-after <folder>] --out <folder>');
     const maybe = (file) => (file && fs.existsSync(file) ? read(file) : null);
-    const { comment, status } = summarize({ name: given('name'), refs: read(given('refs')), sides: maybe(given('sides')), ways: maybe(given('ways')), charts: given('charts') || 'ok', atlas: given('atlas') || 'ok', gallery: given('gallery') || null, run: given('run') || null });
+    const { comment, status } = summarize({ name: given('name'), refs: read(given('refs')), sides: maybe(given('sides')), ways: maybe(given('ways')), charts: given('charts') || 'ok', atlas: given('atlas') || 'ok', gallery: given('gallery') || null, run: given('run') || null, flows: given('flows-after') ? sectionOf(given('flows-before'), given('flows-after')) : '' });
     fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, 'comment.md'), comment);
     fs.writeFileSync(path.join(out, 'status.json'), `${JSON.stringify({ ...status, ...(given('run') ? { target: given('run') } : {}) }, null, 1)}\n`);

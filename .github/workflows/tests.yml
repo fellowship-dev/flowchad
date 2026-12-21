@@ -47,6 +47,7 @@ jobs:
       - run: node tests/refs_test.mjs
       - run: node tests/scan_test.mjs
       - run: node tests/pr_check_test.mjs
+      - run: node tests/chart_diff_test.mjs
       - run: node tests/manifest_test.mjs
       - run: node tests/readme_test.mjs
       - run: node tests/axe_vendor_test.mjs
@@ -143,10 +144,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # Playwright stays out of the repo: flowchad ships no dependencies.
+      # Playwright stays out of the repo: flowchad ships no dependencies. Mermaid draws the
+      # chart diff's diagram as GitHub does (tests/chart_diff_page_test.mjs).
       - run: |
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
-          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 @playwright/test@1
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 @playwright/test@1 mermaid@11
           npx playwright install --with-deps chromium
       # The runner's own Google Chrome too, launched the way a walk launches it.
       - run: node tests/guard_test.mjs
@@ -161,3 +163,4 @@ jobs:
       - run: node tests/mockup_atlas_page_test.mjs
       - run: node tests/a11y_test.mjs
       - run: node tests/gallery_test.mjs
+      - run: node tests/chart_diff_page_test.mjs
