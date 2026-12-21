@@ -116,6 +116,14 @@ test('adopt: the example copied in, its imports of flowchad pointed at the pinne
   assert.match(said, /ADAPT|adapt/); assert.match(said, /compare-refs\.sh --app \. --mock \.flowchad\/mock --out out main HEAD/);
 });
 
+test('of refs, an open decision the plan maps no screens for waits as a card of words, with no screens yet', () => {
+  const d = atlasData({ flows: flows(), plan: { title: 'Refs' }, shots: refShots() });
+  assert.deepEqual(d.cards, []); assert.deepEqual(d.waiting.map((c) => c.id), ['DM-1']); assert.ok(d.waiting[0].title);
+  const html = renderAtlas(d, fake);
+  assert.match(html, /data-waiting="DM-1"[\s\S]*?No screens yet/); assert.doesNotMatch(html, /data-card=/); assert.match(html, /1 decision waiting/);
+  assert.throws(() => atlasData({ flows: flows(), plan: { title: 'Refs', cards: { 'DM-1': { A: { build: 'head', state: 'demo.start' } } } }, shots: refShots() }), /DM-1 B has no screen/, 'a mapped card is held to its screens');
+});
+
 test('the plan adopt writes takes pictures of refs as they come, held to the last ref', async () => {
   const file = path.join(tmp, 'adopted-plan.mjs'); fs.writeFileSync(file, atlasPlan());
   const plan = await import(pathToFileURL(file).href);

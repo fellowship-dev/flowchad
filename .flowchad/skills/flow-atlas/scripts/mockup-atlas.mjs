@@ -61,11 +61,14 @@ function arrow(chart, [from, to, label]) {
 }
 
 // Every open decision is a card, and each of its options shows a screen that was taken.
-export function cardsOf(flows, plan, has) {
-  const mapped = plan.cards || {}; const cards = [];
+// Of git refs (a pull request's check), a decision the plan maps no screens for is older than
+// the refs, not theirs to fail: it is listed as waiting, with no screens yet. Otherwise it fails.
+export function cardsOf(flows, plan, has, { refs = false } = {}) {
+  const mapped = plan.cards || {}; const cards = []; const waiting = [];
   for (const f of flows) for (const d of f.decisions || []) {
     if (d.decided) continue;
     const screens = mapped[d.id];
+    if (!screens && refs) { waiting.push({ id: d.id, anchor: `card-${slug(d.id).toLowerCase()}`, title: d.title, flow: f.id }); continue; }
     if (!screens) throw new AtlasError(`${d.id} is open and has no screens: map each option to { build, state } in the plan's cards, or close it`);
     if (d.choices.length < 2 || d.choices.length > 4) throw new AtlasError(`${d.id} has ${d.choices.length} options: a card shows two to four`);
     if (new Set(d.choices.map((c) => c.key)).size !== d.choices.length) throw new AtlasError(`${d.id} names an option twice`);
@@ -80,7 +83,7 @@ export function cardsOf(flows, plan, has) {
   }
   const known = new Set(cards.map((c) => c.id));
   for (const id of Object.keys(mapped)) if (!known.has(id)) throw new AtlasError(`the plan maps screens for ${id}, which is no open decision of these flow files`);
-  return cards;
+  return refs ? { cards, waiting } : cards;
 }
 
 // The builds of git refs, as refs.mjs made them: each its own, labelled by its ref (by its
@@ -117,7 +120,7 @@ export function atlasData({ flows, plan, shots }) {
   });
   const all = groups.flatMap((g) => g.states);
   for (const a of groups.flatMap((g) => g.states.flatMap((s) => s.next).concat(g.entries))) if (a.to && !ids.has(a.to)) a.to = null;
-  const cards = cardsOf(flows, plan, has);
+  const { cards, waiting } = shots.refs ? cardsOf(flows, plan, has, { refs: true }) : { cards: cardsOf(flows, plan, has), waiting: [] };
   const of = builds.find((b) => b.name === proposed).kind === 'ref' ? `of ${builds.find((b) => b.name === proposed).label}` : 'of the proposal';
   const gaps = [
     ...(shots.refs || []).filter((r) => !r.built).map((r) => `${r.ref}: not built: ${r.why}`),
@@ -128,7 +131,7 @@ export function atlasData({ flows, plan, shots }) {
   const used = new Set([...all.flatMap((s) => s.frames.map((f) => f.shot)), ...cards.flatMap((c) => c.options.map((o) => o.shot))].filter(Boolean));
   return {
     title: plan.title, intro: plan.intro || '', source: plan.source || '', catchup, taken: shots.taken || '',
-    builds, groups, cards, gaps, proposed,
+    builds, groups, cards, waiting, gaps, proposed,
     pick: shown.length > 2 || shown.some((b) => b.kind === 'ref') ? { left: shown[0].name, right: shown.length > 1 && shown[0].name === proposed ? shown[1].name : proposed, builds: shown.map((b) => ({ name: b.name, label: b.label, sha: b.sha || '' })) } : null,
     complete: all.every((s) => has(proposed, s.id)),
     count: `${all.filter((s) => has(proposed, s.id)).length} of ${all.length} states of the flow files have a screen ${of} at both sizes.`,
@@ -160,6 +163,13 @@ function arrowLine(a, flowOf) {
   return `<li>${a.label ? `${esc(a.label)} → ` : ''}${where}</li>`;
 }
 
+function waitingHtml(c) {
+  return `<article class="card waiting" id="${c.anchor}" data-waiting="${esc(c.id)}">
+<h3><span class="id">${esc(c.id)}</span> ${esc(c.title)}</h3>
+<p class="muted">No screens yet: the plan maps none to its options.</p>
+</article>`;
+}
+
 function cardHtml(c) {
   return `<article class="card" id="${c.anchor}" data-card="${esc(c.id)}">
 <h3><span class="id">${esc(c.id)}</span> ${esc(c.title)}</h3>
@@ -173,6 +183,7 @@ ${c.recommended ? `<p class="basis">Recommend <b>${esc(c.recommended)}</b>.${c.b
 }
 
 export function renderAtlas(data, pictures) {
+  const waiting = data.waiting || []; const decisions = data.cards.length + waiting.length;
   const flowOf = (id) => data.groups.find((g) => g.states.some((s) => s.id === id))?.name;
   const index = data.groups.map((g) => `<li><a href="#${g.anchor}">${esc(g.name)}</a> <span class="muted">${g.states.length} screens</span>${g.value ? `<br><span class="muted">${ticks(g.value)}</span>` : ''}</li>`).join('');
   const flows = data.groups.map((g) => `<section class="flow" id="${g.anchor}">
@@ -195,8 +206,8 @@ ${data.pick ? picker(data.pick) : ''}
 <div class="sizes" role="group" aria-label="Phone">${Object.keys(SIZES).map((size, i) => `<button type="button" data-size="${size}" aria-pressed="${i === 0}">${size.replace('x', ' × ')}</button>`).join('')}</div>
 </header>
 ${data.catchup.length ? `<section class="catchup" aria-label="Catch up"><h2>Catch up</h2><ul>${data.catchup.map((t) => `<li>${ticks(t)}</li>`).join('')}</ul></section>` : ''}
-<nav class="index" aria-label="Flows"><h2>Flows</h2><ol>${index}</ol>${data.cards.length ? `<p><a href="#decisions">${data.cards.length} decision${data.cards.length === 1 ? '' : 's'} waiting</a> · ` : '<p>'}<a href="#gaps">What is not here</a></p></nav>
-${data.cards.length ? `<section id="decisions" class="cards"><h2>Decisions</h2><p class="muted">One decision a card. Choose an option, then copy the answer and send it back where you were asked.</p>${data.cards.map(cardHtml).join('\n')}<p class="answer all">All answers: <output id="allAnswers"></output> <button type="button" class="copy" data-all>Copy all</button></p></section>` : ''}
+<nav class="index" aria-label="Flows"><h2>Flows</h2><ol>${index}</ol>${decisions ? `<p><a href="#decisions">${decisions} decision${decisions === 1 ? '' : 's'} waiting</a> · ` : '<p>'}<a href="#gaps">What is not here</a></p></nav>
+${decisions ? `<section id="decisions" class="cards"><h2>Decisions</h2>${data.cards.length ? `<p class="muted">One decision a card. Choose an option, then copy the answer and send it back where you were asked.</p>${data.cards.map(cardHtml).join('\n')}<p class="answer all">All answers: <output id="allAnswers"></output> <button type="button" class="copy" data-all>Copy all</button></p>` : ''}${waiting.map(waitingHtml).join('\n')}</section>` : ''}
 ${flows}
 <section id="gaps" class="gaps"><h2>What is not here</h2><p class="muted">${esc(data.count)}</p>${data.gaps.length ? `<ul>${data.gaps.map((g) => `<li>${ticks(g)}</li>`).join('')}</ul>` : '<p>Nothing.</p>'}${data.source ? `<p class="muted">${ticks(data.source)}</p>` : ''}</section>`;
   const shots = Object.fromEntries(data.used.map((key) => [key, pictures(key)]));
@@ -227,7 +238,7 @@ async function main(argv) {
   const data = atlasData({ flows: readFlowFiles([flowDir]), plan, shots });
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   fs.writeFileSync(out, renderAtlas(data, picturesIn(shotDir, shots)));
-  process.stdout.write(`${out}: ${data.groups.length} flows, ${data.cards.length} decisions, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB. ${data.count}\n`);
+  process.stdout.write(`${out}: ${data.groups.length} flows, ${data.cards.length + (data.waiting || []).length} decisions, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB. ${data.count}\n`);
   for (const g of data.gaps) process.stdout.write(`  not here: ${g}\n`);
   // a state of the flow files without its screen fails, as a screen that was missed does
   if ((shots.missed || []).length || !data.complete) process.exitCode = 1;
