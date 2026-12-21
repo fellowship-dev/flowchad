@@ -120,8 +120,6 @@ export function diffFlows(beforeFlows, afterFlows) {
       value: (after || before).flow.value_ids,
       before: steps(before), after: steps(after),
       ...d,
-      // the charts themselves, for the diagram
-      charts: { before: before?.chart || null, after: after?.chart || null },
     };
   }).filter((f) => changed(f) || f.before?.states !== f.after?.states || String(f.before?.path) !== String(f.after?.path));
 }
@@ -221,8 +219,7 @@ function main(argv) {
   const given = (n) => { const i = argv.indexOf(`--${n}`); return i < 0 ? null : argv[i + 1]; };
   if (!given('before') || !given('after')) throw new MapError('usage: chart-diff.mjs --before <flows folder> --after <flows folder> [--json] [--most <chars>]');
   if (argv.includes('--json')) {
-    const flows = diffFlows(readSide(given('before')), readSide(given('after'))).map(({ charts, ...f }) => f);
-    process.stdout.write(`${JSON.stringify(flows, null, 1)}\n`);
+    process.stdout.write(`${JSON.stringify(diffFlows(readSide(given('before')), readSide(given('after'))), null, 1)}\n`);
     return;
   }
   process.stdout.write(sectionOf(given('before'), given('after'), { most: Number(given('most')) || MOST }) || 'No flow changed.\n');
