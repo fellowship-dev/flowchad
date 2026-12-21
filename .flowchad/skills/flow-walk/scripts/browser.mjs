@@ -251,3 +251,18 @@ export async function startBrowser({ headless = true, attachTo = null, ...opts }
   const browser = url ? await chromium.connectOverCDP(url) : await chromium.launch({ headless, ...options });
   return { browser, attachedOverCDP: !!url };
 }
+
+// A walk says it is a walk: its user agent ends with WALK_MARK. PostHog and
+// Mixpanel both keep the user agent the browser sends ($raw_user_agent,
+// $mp_raw_user_agent), so /flow-usage leaves walks out of the counts.
+export const WALK_MARK = 'flowchad-walk';
+export const markUserAgent = (ua) => (String(ua).includes(WALK_MARK) ? String(ua) : `${ua} ${WALK_MARK}`);
+
+// The browser's own user agent, marked: browser.newContext({ userAgent: await walkUserAgent(browser) }).
+export async function walkUserAgent(browser) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    return markUserAgent(await page.evaluate(() => navigator.userAgent));
+  } finally { await context.close(); }
+}

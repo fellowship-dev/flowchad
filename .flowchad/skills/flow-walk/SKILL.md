@@ -74,7 +74,7 @@ node "$DOCTOR" --walk   # exit 1 = a fix line to show
 Launch a fresh browser. That is the mode the write guard was verified in, and it never inherits someone's signed-in tabs or cookies. `scripts/browser.mjs` finds it in this order: `FLOWCHAD_BROWSER`, the Chrome, Chromium or Edge installed on the machine (launched by its path), a browser Playwright already downloaded, then the agent's browser at `FLOWCHAD_CDP_URL`. Attach to a running browser over CDP only when the brief asks for it (for example a human-assisted step in their own window) or when the agent's browser is the only one; then pass `{ attachedOverCDP: true }` to `installGuard` so every step's `unguarded` notes carry it into the report's residual risk.
 
 ```javascript
-import { startBrowser } from './scripts/browser.mjs'; // throws WalkSetupError with .fixes, never a download
+import { startBrowser, walkUserAgent } from './scripts/browser.mjs'; // throws WalkSetupError with .fixes, never a download
 
 // Attaches only when the brief asks (attachTo) or the agent's browser is the only one; see residual risk.
 const { browser, attachedOverCDP } = await startBrowser({
@@ -125,6 +125,7 @@ const heightFor = (w) => (flow.viewport && w === flow.viewport.width && flow.vie
 const context = await browser.newContext({
   viewport: { width: viewports[0], height: heightFor(viewports[0]) },
   serviceWorkers: 'block', // always: service-worker requests do not pass through the write guard
+  userAgent: await walkUserAgent(browser), // scripts/browser.mjs: marks the walk, so /flow-usage leaves it out of the app's analytics
   recordVideo: {
     dir: snapshotDir,
     size: { width: 1280, height: 720 }

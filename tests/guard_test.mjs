@@ -14,7 +14,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { installGuard } from '../.flowchad/skills/flow-walk/scripts/guard.mjs';
-import { findBrowser, launchOptions } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
+import { findBrowser, launchOptions, walkUserAgent, WALK_MARK } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
 
 const require = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'));
 const { chromium } = require('playwright');
@@ -23,6 +23,7 @@ function server() {
   const seen = { writes: [], upgrades: 0 };
   const s = http.createServer((req, res) => {
     let body = '';
+    seen.agents = [...(seen.agents || []), req.headers['user-agent'] || ''];
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) seen.writes.push(`${req.method} ${req.url}`);
@@ -87,7 +88,7 @@ async function scenario(browser, attachedOverCDP, label) {
   const liveBase = `http://127.0.0.1:${live.port}`;
   const testHost = `localhost:${test.port}`;
   const testBase = `http://${testHost}`;
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const context = await browser.newContext({ serviceWorkers: 'block', userAgent: await walkUserAgent(browser) });
   const guard = await installGuard(context, { [testHost]: 'local-copy' }, { attachedOverCDP });
   const page = await context.newPage();
 
@@ -117,6 +118,8 @@ async function scenario(browser, attachedOverCDP, label) {
   report.testGuardLog = guard.take();
   await context.close();
 
+  const walkAgents = [...(live.seen.agents || []), ...(test.seen.agents || [])];
+
   // control: same browser, no serviceWorkers block, no guard
   const c2 = await browser.newContext();
   const p2 = await c2.newPage();
@@ -139,6 +142,8 @@ async function scenario(browser, attachedOverCDP, label) {
     [`${label}: writes to the declared local-copy host went through`, test.seen.writes.length >= 4],
     [`${label}: external host POST was blocked`, report.liveGuardLog.blocked_writes.some((b) => b.where.startsWith('example.com'))],
     [`${label}: without serviceWorkers block, a service worker write bypasses context.route (control)`, report.swWithoutBlockReachedServer.includes('POST /sw-post')],
+    [`${label}: every request of the walk carries the walk mark in its user agent`,
+      walkAgents.length > 0 && walkAgents.every((a) => a.endsWith(` ${WALK_MARK}`))],
     [`${label}: unguarded notes ${attachedOverCDP ? 'name the CDP mode' : 'are empty'}`,
       attachedOverCDP ? report.testGuardLog.unguarded.some((n) => n.includes('CDP')) : report.testGuardLog.unguarded.length === 0],
   ];

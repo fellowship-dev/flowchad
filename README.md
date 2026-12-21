@@ -60,6 +60,7 @@ Drop-in AI QA for any web project: walk user flows like a first-time user, judge
 | `/flow-gate sign-up` | PASS / FAIL / INCOMPLETE before a human tests: blocker rules, measures against the last walk, known rough edges; `--changed` lists the flows a diff touches |
 | `/flow-reproduce <issue-ref>` | Reproduces a customer-reported bug in-browser and attaches evidence to the issue |
 | `/flow-atlas [--after <change>]` | Visual map of an app or website by user flow: screenshots, entry points, transitions, branches and outcomes; optional findings and build comparisons. `--mockups`: an atlas of flow-mock builds, today beside a proposal on two phones, with decision cards |
+| `/flow-usage join` | A flow's state chart against a recorded PostHog or Mixpanel export: conversion on each edge, the state where most people stop, and the moves people made that the chart lacks. Counts only; walks left out |
 | `/flow-mock <name>` | A mockup made of the app's own components around a made-up server, every state one tap away, its state chart checked by clicking; any git refs of it side by side, kept in the app with a pull request workflow (`adopt.mjs`) |
 
 ## Quick Start
@@ -538,7 +539,7 @@ This is a [known bug](https://github.com/vercel-labs/skills/issues/337) — `ski
 
 **Workaround — remove by skill names, then re-add:**
 ```bash
-npx skills remove flow-scan flow-walk flow-report flow-add flow-update flow-suggest flow-diff flow-diagram flow-reproduce flow-pulse flow-gate flow-atlas flow-mock flowchad-setup evidence-upload -y
+npx skills remove flow-scan flow-walk flow-report flow-add flow-update flow-suggest flow-diff flow-diagram flow-reproduce flow-pulse flow-gate flow-atlas flow-mock flow-usage flowchad-setup evidence-upload -y
 npx skills add Fellowship-dev/flowchad --skill '*'
 ```
 

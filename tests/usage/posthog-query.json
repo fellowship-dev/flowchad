@@ -1,0 +1,316 @@
+{
+ "columns": [
+  "event",
+  "timestamp",
+  "distinct_id",
+  "properties",
+  "elements_chain"
+ ],
+ "types": [
+  [
+   "event",
+   "String"
+  ],
+  [
+   "timestamp",
+   "DateTime64(6, 'UTC')"
+  ],
+  [
+   "distinct_id",
+   "String"
+  ],
+  [
+   "properties",
+   "String"
+  ],
+  [
+   "elements_chain",
+   "String"
+  ]
+ ],
+ "results": [
+  [
+   "$pageview",
+   "2026-12-01T14:00:00.000+00:00",
+   "anon-7f3a9c01",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-0\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-01T14:00:20.000+00:00",
+   "anon-7f3a9c01",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-0\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T14:00:40.000+00:00",
+   "anon-7f3a9c01",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-0\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "join.room.entered",
+   "2026-12-01T14:01:00.000+00:00",
+   "anon-7f3a9c01",
+   "{\"$current_url\":\"https://rooms.example.test/r/abc?ref=mail\",\"$pathname\":\"/r/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-0\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-01T15:00:00.000+00:00",
+   "anon-7f3a9c02",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-1\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T15:00:20.000+00:00",
+   "anon-7f3a9c02",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-1\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "join.room.entered",
+   "2026-12-01T15:00:40.000+00:00",
+   "anon-7f3a9c02",
+   "{\"$current_url\":\"https://rooms.example.test/r/abc?ref=mail\",\"$pathname\":\"/r/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-1\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-01T16:00:00.000+00:00",
+   "ana.perez@example.com",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-2\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T16:00:20.000+00:00",
+   "ana.perez@example.com",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-2\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "join.room.entered",
+   "2026-12-01T16:00:40.000+00:00",
+   "ana.perez@example.com",
+   "{\"$current_url\":\"https://rooms.example.test/r/abc?ref=mail\",\"$pathname\":\"/r/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-2\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-01T17:00:00.000+00:00",
+   "anon-7f3a9c04",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-3\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T17:00:20.000+00:00",
+   "anon-7f3a9c04",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-3\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "join.room.entered",
+   "2026-12-01T17:00:40.000+00:00",
+   "anon-7f3a9c04",
+   "{\"$current_url\":\"https://rooms.example.test/r/abc?ref=mail\",\"$pathname\":\"/r/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-3\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-01T18:00:00.000+00:00",
+   "anon-7f3a9c05",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-4\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T18:00:20.000+00:00",
+   "anon-7f3a9c05",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-4\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "join.room.entered",
+   "2026-12-01T18:00:40.000+00:00",
+   "anon-7f3a9c05",
+   "{\"$current_url\":\"https://rooms.example.test/r/abc?ref=mail\",\"$pathname\":\"/r/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-4\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-01T19:00:00.000+00:00",
+   "anon-7f3a9c06",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-5\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T19:00:20.000+00:00",
+   "anon-7f3a9c06",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-5\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "join.room.entered",
+   "2026-12-01T19:00:40.000+00:00",
+   "anon-7f3a9c06",
+   "{\"$current_url\":\"https://rooms.example.test/r/abc?ref=mail\",\"$pathname\":\"/r/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-5\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-01T20:00:00.000+00:00",
+   "anon-7f3a9c07",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-6\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T20:00:20.000+00:00",
+   "anon-7f3a9c07",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-6\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "$pageview",
+   "2026-12-01T21:00:00.000+00:00",
+   "bruno.diaz@example.com",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-7\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T21:00:20.000+00:00",
+   "bruno.diaz@example.com",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-7\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "$rageclick",
+   "2026-12-01T21:00:40.000+00:00",
+   "bruno.diaz@example.com",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-7\"}",
+   "button:nth-child=\"1\"nth-of-type=\"1\"text=\"Enter\""
+  ],
+  [
+   "$pageview",
+   "2026-12-01T22:00:00.000+00:00",
+   "anon-7f3a9c09",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-8\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T22:00:20.000+00:00",
+   "anon-7f3a9c09",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-8\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "$pageview",
+   "2026-12-01T23:00:00.000+00:00",
+   "anon-7f3a9c10",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-9\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-01T23:00:20.000+00:00",
+   "anon-7f3a9c10",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-9\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "$pageview",
+   "2026-12-02T00:00:00.000+00:00",
+   "anon-7f3a9c11",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-10\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-02T01:00:00.000+00:00",
+   "anon-7f3a9c12",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-11\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-02T02:00:00.000+00:00",
+   "anon-7f3a9c13",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-12\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-02T02:00:20.000+00:00",
+   "anon-7f3a9c13",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc/full?ref=mail\",\"$pathname\":\"/i/abc/full\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-12\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-02T03:00:00.000+00:00",
+   "anon-7f3a9c14",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-13\"}",
+   null
+  ],
+  [
+   "join.room.entered",
+   "2026-12-02T03:00:20.000+00:00",
+   "anon-7f3a9c14",
+   "{\"$current_url\":\"https://rooms.example.test/r/abc?ref=mail\",\"$pathname\":\"/r/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-13\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-02T04:00:00.000+00:00",
+   "anon-7f3a9c15",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-14\"}",
+   null
+  ],
+  [
+   "join.room.entered",
+   "2026-12-02T04:00:20.000+00:00",
+   "anon-7f3a9c15",
+   "{\"$current_url\":\"https://rooms.example.test/r/abc?ref=mail\",\"$pathname\":\"/r/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-14\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-02T05:00:00.000+00:00",
+   "walker-0000001",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 flowchad-walk\",\"$session_id\":\"s-15\"}",
+   null
+  ],
+  [
+   "$autocapture",
+   "2026-12-02T05:00:20.000+00:00",
+   "walker-0000001",
+   "{\"$current_url\":\"https://rooms.example.test/i/abc?ref=mail\",\"$pathname\":\"/i/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 flowchad-walk\",\"$session_id\":\"s-15\",\"$event_type\":\"click\"}",
+   "button.btn.btn-primary:attr__class=\"btn btn-primary\"attr_id=\"join-button\"nth-child=\"2\"nth-of-type=\"1\"text=\"Join\";div.card:nth-child=\"1\"nth-of-type=\"1\""
+  ],
+  [
+   "join.room.entered",
+   "2026-12-02T05:00:40.000+00:00",
+   "walker-0000001",
+   "{\"$current_url\":\"https://rooms.example.test/r/abc?ref=mail\",\"$pathname\":\"/r/abc\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 flowchad-walk\",\"$session_id\":\"s-15\"}",
+   null
+  ],
+  [
+   "$pageview",
+   "2026-12-02T06:00:00.000+00:00",
+   "anon-7f3a9c16",
+   "{\"$current_url\":\"https://rooms.example.test/pricing?ref=mail\",\"$pathname\":\"/pricing\",\"$ip\":\"203.0.113.7\",\"$host\":\"rooms.example.test\",\"$raw_user_agent\":\"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"$session_id\":\"s-16\"}",
+   null
+  ]
+ ],
+ "hasMore": false,
+ "limit": 100,
+ "offset": 0
+}

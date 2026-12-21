@@ -284,7 +284,7 @@ Launch a fresh Chromium; that is the mode the guard was verified in. Attach to a
 
 ```javascript
 const { installGuard } = await import(path.resolve(GUARD));
-const { startBrowser } = await import(path.resolve(path.dirname(GUARD), 'browser.mjs'));
+const { startBrowser, walkUserAgent } = await import(path.resolve(path.dirname(GUARD), 'browser.mjs'));
 // The installed Chrome, or the agent's browser over CDP when it is the only one (or the
 // brief asks); WalkSetupError with the fix lines when neither works. Never a download.
 const { browser, attachedOverCDP } = await startBrowser({
@@ -293,6 +293,7 @@ const { browser, attachedOverCDP } = await startBrowser({
 });
 const context = await browser.newContext({
   serviceWorkers: 'block', // service-worker requests do not pass through the guard
+  userAgent: await walkUserAgent(browser), // marks the walk, so /flow-usage leaves it out of the app's analytics
   recordVideo: { dir: SNAPSHOT_DIR, size: { width: 1280, height: 720 } },
 });
 // Only hosts declared writable in config.yml; every other host is read-only-live.

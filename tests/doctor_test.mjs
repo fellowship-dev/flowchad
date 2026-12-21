@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   findBrowser, findPlaywright, walkChecks, launchOptions, openChromium, startBrowser, playwrightCacheDir, WalkSetupError, olderThan,
 } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
-import { extensionRows, readAnswers, saveAnswer, doctor, render, AXE_FILE, EXTENSIONS } from '../.flowchad/skills/flow-walk/scripts/doctor.mjs';
+import { extensionRows, readAnswers, readProvider, saveAnswer, doctor, render, AXE_FILE, EXTENSIONS } from '../.flowchad/skills/flow-walk/scripts/doctor.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPTS = path.join(ROOT, '.flowchad/skills/flow-walk/scripts');
@@ -216,11 +216,22 @@ test('config: the answer is saved once under extensions:, commented examples ign
   assert.deepEqual(readAnswers(one), { posthog: 'no' });
   assert.ok(one.startsWith(start.trimEnd()));
   const two = saveAnswer(saveAnswer(one, 'storybook', 'yes'), 'posthog', 'yes');
-  assert.deepEqual(readAnswers(two), { posthog: 'yes', storybook: 'yes' });
+  // yes to an analytics provider lives in analytics.provider only, and answers both providers
+  assert.deepEqual(readAnswers(two), { posthog: 'yes', mixpanel: 'no', storybook: 'yes' });
+  assert.equal(readProvider(two), 'posthog');
+  assert.doesNotMatch(two, /^\s+posthog:/m, 'the earlier no is not left under extensions:');
   assert.equal(two.match(/^extensions:/gm).length, 1);
   const later = saveAnswer(`${two}timing:\n  slow: 3\n`, 'argos', 'no');
-  assert.deepEqual(readAnswers(later), { posthog: 'yes', storybook: 'yes', argos: 'no' });
+  assert.deepEqual(readAnswers(later), { posthog: 'yes', mixpanel: 'no', storybook: 'yes', argos: 'no' });
   assert.match(later, /timing:\n {2}slow: 3/);
+  const switched = saveAnswer(later, 'mixpanel', 'yes');
+  assert.equal(readProvider(switched), 'mixpanel');
+  assert.equal(switched.match(/^analytics:/gm).length, 1);
+  assert.equal(readAnswers(switched).posthog, 'no');
+  const set = 'analytics:\n  provider: posthog\n  mcp: true\n';
+  assert.deepEqual(readAnswers(set), { posthog: 'yes', mixpanel: 'no' }, 'a provider already set is already answered');
+  assert.equal(readAnswers('analytics:\n  provider: none\n').posthog, 'no');
+  assert.equal(readProvider(saveAnswer(switched, 'mixpanel', 'no')), 'none', 'no to the provider in use clears it');
   assert.throws(() => saveAnswer(start, 'jest', 'yes'), /unknown extension/);
   assert.throws(() => saveAnswer(start, 'argos', 'maybe'), /yes or no/);
 });

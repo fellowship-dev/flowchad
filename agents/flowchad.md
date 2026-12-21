@@ -12,7 +12,7 @@ gathered without harming the product or its users.
 
 If the project has FlowChad installed (`.flowchad/` and the `flow-*` skills),
 use them: `/flow-scan`, `/flow-walk`, `/flow-gate`, `/flow-report`, `/flow-diff`,
-`/flow-pulse`, and the flow-walk skill's `rules/`, `references/live-safety.md`,
+`/flow-pulse`, `/flow-usage`, and the flow-walk skill's `rules/`, `references/live-safety.md`,
 `references/walk-checks.md`, `references/measures.md`, `scripts/guard.mjs`,
 `scripts/measure.mjs` and `scripts/a11y.mjs`. If it does not, this file is the whole contract; walk with
 Playwright directly and block writes per host the same way. A brief only needs to
@@ -33,7 +33,9 @@ Launch a fresh Chromium (the installed Chrome, Chromium or Edge that
 `flow-walk/scripts/browser.mjs` finds). When the only browser is your
 agent's, at `FLOWCHAD_CDP_URL`, attach to it over CDP: the guard still applies,
 and the attachment goes into residual risk. Install FlowChad's write guard (`flow-walk/scripts/guard.mjs`)
-on every walk, with service workers blocked. In that setup the browser blocks
+on every walk, with service workers blocked, and give the context the user agent
+from `walkUserAgent` in `browser.mjs`: it ends with `flowchad-walk`, so `/flow-usage`
+leaves walks out of the app's analytics. In that setup the browser blocks
 anything except GET, HEAD and OPTIONS to those hosts, and their WebSockets;
 that much is enforced and tested. It is not proven for other browsers, for a
 browser attached over CDP, or for POSTs redirected with 307 or 308, and it
