@@ -116,7 +116,8 @@ runs:
         SKILLS: ${{ github.action_path }}/.flowchad/skills
         FLOWS: ${{ steps.setup.outputs.flows }}
       run: |
-        if node "$SKILLS/flow-walk/scripts/flowfile.mjs" "$FLOWS" --check; then echo "charts=ok"; else echo "charts=disagree"; fi >> "$GITHUB_OUTPUT"
+        if node "$SKILLS/flow-walk/scripts/flowfile.mjs" "$FLOWS" --check; then charts=ok; else charts=disagree; fi
+        echo "charts=$charts" >> "$GITHUB_OUTPUT"
 
     - name: Build the base and the head
       shell: bash
