@@ -19,6 +19,7 @@ on:
       - .flowchad/skills/flow-atlas/**
       - .flowchad/skills/flow-walk/scripts/flowfile.mjs
       - .flowchad/skills/flow-diff/scripts/compare.mjs
+      - .flowchad/skills/flow-diff/scripts/chart-diff.mjs
       - examples/ready-set-mail/**
       - examples/build-ref.mjs
       - .github/workflows/pr-check.yml

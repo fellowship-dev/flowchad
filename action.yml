@@ -1,5 +1,5 @@
 name: Flowchad PR check
-description: An app's mockup at a pull request's base and head, side by side in one atlas kept with the run, one comment with the states that changed, and a commit status; on a push, the gallery of that commit.
+description: An app's mockup at a pull request's base and head, side by side in one atlas kept with the run, one comment with the states that changed and a colored diff of the flow charts, and a commit status; on a push, the gallery of that commit.
 author: Fellowship
 branding:
   icon: layers
@@ -175,6 +175,28 @@ runs:
           ${{ steps.setup.outputs.out }}/built/refs.json
         if-no-files-found: warn
 
+    # The flow files of the first and the last ref as git has them, for the comment's colored
+    # chart diff (flow-diff's chart-diff.mjs). A ref without them is a side with no flows.
+    # A gallery compares nothing, so it has no chart diff.
+    - name: The flow files at the first and the last ref
+      if: steps.setup.outputs.mode == 'compare'
+      shell: bash
+      env:
+        MOCK: ${{ inputs.mock }}
+        OUT: ${{ steps.setup.outputs.out }}
+      run: |
+        set -u
+        [ -f "$OUT/built/refs.json" ] || exit 0
+        for side in first last; do
+          sha=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).refs; process.stdout.write((process.argv[2] === "first" ? r[0] : r[r.length - 1])?.sha || "")' "$OUT/built/refs.json" "$side")
+          mkdir -p "$OUT/flows-$side"
+          [ -n "$sha" ] || continue
+          git ls-tree --full-tree --name-only "$sha" -- "$(git rev-parse --show-prefix)${MOCK#./}/flows/" 2>/dev/null | while IFS= read -r f; do
+            case "$f" in *.md) git show "$sha:$f" > "$OUT/flows-$side/${f##*/}" ;; esac
+          done
+        done
+        exit 0
+
     - name: What the check says
       id: summary
       shell: bash
@@ -186,10 +208,14 @@ runs:
         ATLAS: ${{ steps.atlas.outputs.atlas }}
         GALLERY: ${{ steps.gallery.outputs.artifact-url }}
         RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        MODE: ${{ steps.setup.outputs.mode }}
       run: |
         set -eu
+        flows=()
+        [ "$MODE" = compare ] && flows=(--flows-before "$OUT/flows-first" --flows-after "$OUT/flows-last")
         node "$SKILLS/flow-mock/scripts/pr-check.mjs" summary --name "$NAME" --refs "$OUT/built/refs.json" --sides "$OUT/found/sides.json" \
-          --ways "$OUT/ways.json" --charts "$CHARTS" --atlas "$ATLAS" --gallery "$GALLERY" --run "$RUN" --out "$OUT"
+          --ways "$OUT/ways.json" --charts "$CHARTS" --atlas "$ATLAS" --gallery "$GALLERY" --run "$RUN" \
+          ${flows[@]+"${flows[@]}"} --out "$OUT"
         cat "$OUT/comment.md" >> "$GITHUB_STEP_SUMMARY"
         echo "state=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).state)' "$OUT/status.json")" >> "$GITHUB_OUTPUT"
 

@@ -148,3 +148,17 @@ first build on the left and the second on the right, changed states first.
 
 The pictures can show signed-in data: keep the output out of git
 (`.flowchad/compare/`) unless the data is made up.
+
+## What a change did to the flow charts
+
+The pull request check (`docs/pr-check.md`) shows each flow file that a pull
+request changed as one colored state diagram, with the shortest path to the
+value moment before and after. To see it without the check, give two folders of
+flow files, for example the base's extracted with `git show`:
+
+```bash
+node <this skill>/scripts/chart-diff.mjs --before base/flows --after .flowchad/mock/flows
+```
+
+It prints the Markdown section (`--json` for the diff itself). It reads the
+files with `flow-walk/scripts/flowfile.mjs` and counts paths with its scoring.
