@@ -17,6 +17,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = path.join(ROOT, 'tests/usage');
 const SCRIPT = path.join(ROOT, '.flowchad/skills/flow-usage/scripts/usage.mjs');
 const FLOWFILE = path.join(ROOT, '.flowchad/skills/flow-walk/scripts/flowfile.mjs');
+const DOCTOR = path.join(ROOT, '.flowchad/skills/flow-walk/scripts/doctor.mjs');
 const EXPORTS = { posthog: 'posthog-query.json', mixpanel: 'mixpanel-export.ndjson' };
 let failures = 0;
 const test = (name, fn) => {
@@ -115,6 +116,32 @@ test('a provider is read from analytics.provider in the config', () => {
   assert.equal(JSON.parse(r.stdout).provider, 'mixpanel');
 });
 
+test('a leak in the snapshot makes the command exit 2 and write nothing', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-usage-'));
+  const flows = path.join(tmp, 'flows'); fs.mkdirSync(flows);
+  fs.writeFileSync(path.join(flows, 'join-room.md'), flowText.replace('Pick a name', 'Pick a name, or write to help@example.org'));
+  const out = path.join(tmp, 'out');
+  const r = spawnSync(process.execPath, [SCRIPT, 'join-room', '--flows', flows, '--export', path.join(DIR, EXPORTS.posthog),
+    '--provider', 'posthog', '--out', out, '--config', path.join(tmp, 'none.yml')], { encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /refused to write: an email/);
+  assert.ok(!fs.existsSync(out) || fs.readdirSync(out).length === 0, 'a snapshot was written');
+});
+
+test('doctor --save posthog=yes is the provider flow-usage reads', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-usage-'));
+  const cfg = path.join(tmp, '.flowchad', 'config.yml');
+  fs.mkdirSync(path.dirname(cfg));
+  fs.writeFileSync(cfg, `name: demo\nflow_files: ${DIR}\n`);
+  const saved = spawnSync(process.execPath, [DOCTOR, '--repo', tmp, '--save', 'posthog=yes'], { encoding: 'utf8' });
+  assert.equal(saved.status, 0, saved.stderr);
+  const r = spawnSync(process.execPath, [SCRIPT, 'join-room', '--export', path.join(DIR, EXPORTS.posthog), '--config', cfg,
+    '--out', path.join(tmp, 'out'), '--json'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).provider, 'posthog');
+  assert.equal(JSON.parse(r.stdout).people, 15);
+});
+
 test('walks carry the mark in their user agent, once', () => {
   const ua = 'Mozilla/5.0 Chrome/131.0';
   assert.equal(markUserAgent(ua), `${ua} ${WALK_MARK}`);
@@ -132,6 +159,10 @@ test('page patterns and the clicked element', () => {
   assert.ok(!pagePattern('/a.b').test('/aXb'));
   assert.deepEqual(firstElement('button.x:attr_id="go"nth-child="1"text="Say \\"hi\\"";div:nth-child="2"'),
     { attr_id: 'go', 'nth-child': '1', text: 'Say "hi"' });
+  // a Tailwind class holds a colon; the attributes start at the colon before key=
+  assert.deepEqual(firstElement('button.md:px-4.hover:bg-blue-600:attr_id="join-button"text="Join";div'),
+    { attr_id: 'join-button', text: 'Join' });
+  assert.deepEqual(firstElement('button.md:px-4;div:attr_id="outer"'), {}, 'attributes of the parent are not the button\'s');
 });
 
 test('flowfile --check reads a Matches table, and a flow without one', () => {

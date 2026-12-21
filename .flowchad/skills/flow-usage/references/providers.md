@@ -6,6 +6,8 @@ runs one read-only query with their own key and hands over the file.
 
 ## Config
 
+`flowchad doctor --save posthog=yes` (or `mixpanel=yes`) writes this for you.
+
 ```yaml
 # .flowchad/config.yml
 flow_files: docs/flows
@@ -22,7 +24,7 @@ report.
 | Need | PostHog | Mixpanel |
 |---|---|---|
 | Page views | `capture_pageview` on (the default) | autocapture with page views on |
-| Clicks | autocapture on (the default) | autocapture with clicks on |
+| Clicks | autocapture on (the default) | autocapture with clicks on; `captureTextContent` on to match by text, since `$el_text` is sent only then |
 | Frustration (optional) | rage and dead clicks, `$exception` | rage and dead clicks |
 | Its own events (optional) | named `<flow>.<state>.<verb>` | the same |
 | Walks left out | posthog-js sends `$raw_user_agent` | Mixpanel keeps `$mp_raw_user_agent` |

@@ -11,6 +11,8 @@
 // Extensions are optional (decision D-10): Flowchad runs without any of them.
 // One is offered only when the repository shows its signal and no answer is
 // saved under `extensions:` in .flowchad/config.yml; once saved, it is not asked again.
+// An analytics provider has one home, `analytics.provider`, which /flow-usage reads:
+// yes to posthog or mixpanel writes it there, and a provider already set answers both.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -115,16 +117,40 @@ function workflowSignal(repo, pattern) {
 //   storybook: yes   # use it
 //   posthog: no      # do not ask again
 
+export const PROVIDERS = ['posthog', 'mixpanel'];
+
+// The lines of a top-level block: [header index, end index], or null.
+function block(lines, key) {
+  const start = lines.findIndex((l) => new RegExp(`^${key}:\\s*(#.*)?$`).test(l));
+  if (start < 0) return null;
+  let end = start + 1;
+  while (end < lines.length && !/^\S/.test(lines[end])) end++;
+  return [start, end];
+}
+
+export function readProvider(configText) {
+  const lines = String(configText).split('\n');
+  const b = block(lines, 'analytics');
+  if (!b) return null;
+  for (const l of lines.slice(b[0] + 1, b[1])) {
+    const m = l.match(/^\s+provider:\s*["']?([\w-]+)/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
 export function readAnswers(configText) {
   const out = {};
   const lines = String(configText).split('\n');
-  const start = lines.findIndex((l) => /^extensions:\s*(#.*)?$/.test(l));
-  if (start < 0) return out;
-  for (const l of lines.slice(start + 1)) {
-    if (/^\S/.test(l)) break;
-    const m = l.match(/^\s+([\w-]+):\s*(yes|no)\b/);
-    if (m) out[m[1]] = m[2];
+  const b = block(lines, 'extensions');
+  if (b) {
+    for (const l of lines.slice(b[0] + 1, b[1])) {
+      const m = l.match(/^\s+([\w-]+):\s*(yes|no)\b/);
+      if (m) out[m[1]] = m[2];
+    }
   }
+  const provider = readProvider(configText);
+  if (provider) for (const p of PROVIDERS) out[p] = p === provider ? 'yes' : 'no';
   return out;
 }
 
@@ -132,6 +158,8 @@ export function saveAnswer(configText, name, answer) {
   if (!EXTENSIONS.some((e) => e.name === name)) throw new Error(`unknown extension "${name}"; known: ${EXTENSIONS.map((e) => e.name).join(', ')}`);
   if (!['yes', 'no'].includes(answer)) throw new Error(`answer must be yes or no, not "${answer}"`);
   const lines = String(configText).replace(/\n*$/, '').split('\n');
+  if (answer === 'yes' && PROVIDERS.includes(name)) return saveProvider(lines, name);
+  if (readProvider(configText) === name) return saveProvider(lines, 'none');
   const start = lines.findIndex((l) => /^extensions:\s*(#.*)?$/.test(l));
   const entry = `  ${name}: ${answer}`;
   if (start < 0) return `${lines.join('\n')}\n\n# Optional tools: yes = use it, no = do not offer again (flow-walk/scripts/doctor.mjs)\nextensions:\n${entry}\n`;
@@ -140,6 +168,22 @@ export function saveAnswer(configText, name, answer) {
   const at = lines.slice(start + 1, end).findIndex((l) => new RegExp(`^\\s+${name}:`).test(l));
   if (at >= 0) lines[start + 1 + at] = entry;
   else lines.splice(start + 1, 0, entry);
+  return `${lines.join('\n')}\n`;
+}
+
+// yes to an analytics provider: analytics.provider, and no answer left under extensions:
+function saveProvider(lines, name) {
+  const ext = block(lines, 'extensions');
+  if (ext) {
+    const at = lines.slice(ext[0] + 1, ext[1]).findIndex((l) => new RegExp(`^\\s+${name}:`).test(l));
+    if (at >= 0) lines.splice(ext[0] + 1 + at, 1);
+  }
+  const b = block(lines, 'analytics');
+  const entry = `  provider: ${name}`;
+  if (!b) return `${lines.join('\n')}\n\n# Whose export /flow-usage reads; the key stays in the environment\nanalytics:\n${entry}\n`;
+  const at = lines.slice(b[0] + 1, b[1]).findIndex((l) => /^\s+provider:/.test(l));
+  if (at >= 0) lines[b[0] + 1 + at] = entry;
+  else lines.splice(b[0] + 1, 0, entry);
   return `${lines.join('\n')}\n`;
 }
 
@@ -201,7 +245,8 @@ function main(argv) {
     const file = path.join(repo, '.flowchad', 'config.yml');
     if (!fs.existsSync(file)) { console.error(`no ${file}; run /flowchad-setup first`); return 2; }
     try { fs.writeFileSync(file, saveAnswer(read(file), name, answer)); } catch (e) { console.error(e.message); return 2; }
-    console.log(`saved extensions.${name}: ${answer} in .flowchad/config.yml`);
+    const where = answer === 'yes' && PROVIDERS.includes(name) ? `analytics.provider: ${name}` : `extensions.${name}: ${answer}`;
+    console.log(`saved ${where} in .flowchad/config.yml`);
     return 0;
   }
   const walkOnly = argv.includes('--walk');

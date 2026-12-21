@@ -184,7 +184,7 @@ Then ask ONLY what's missing. **URL priority is localhost > staging > production
 - If dev server detected: "I found `npm run dev` on port 3000. Want to use `http://localhost:3000` as the default URL? (Make sure your dev server is running)"
 - If no dev server detected: "What port does your dev server run on? (e.g., `http://localhost:3000`). If you don't have a local setup, provide a staging or production URL instead."
 - If no test credentials: "Do you have a test account? (email/password)"
-- For each `offer` line from the doctor, ask once: "Found [its signal]. [What it adds.] Want to use it?" Save the answer either way with `node "$DOCTOR" --save <name>=yes|no`; it goes under `extensions:` in `.flowchad/config.yml` and the doctor does not offer it again. On yes, set it up with the doctor's line (for analytics, the MCP server below). Flowchad runs without any of them.
+- For each `offer` line from the doctor, ask once: "Found [its signal]. [What it adds.] Want to use it?" Save the answer either way with `node "$DOCTOR" --save <name>=yes|no`; it goes under `extensions:` in `.flowchad/config.yml` (yes to posthog or mixpanel goes to `analytics.provider`, which `/flow-usage` reads) and the doctor does not offer it again. On yes, set it up with the doctor's line (for analytics, the MCP server below). Flowchad runs without any of them.
 - If the doctor reports the browser or the driver missing, show its fix line and say walks wait for it; scanning, gating and reports do not. Do not run the fix unless the person says so.
 - If tests found: "Found N e2e tests — want me to convert them to Flowchad flow definitions?"
 - If no tests: "No existing e2e tests found. Want me to generate flow definitions from your routes?"
@@ -219,7 +219,6 @@ credentials:
 
 analytics:
   provider: {mixpanel|posthog|none}
-  mcp: true
 
 # Detected by /flowchad-setup via scripts/detect-i18n.sh
 # [en] = English-only site. [en, es] = locale-prefixed routes exist for /es/*.

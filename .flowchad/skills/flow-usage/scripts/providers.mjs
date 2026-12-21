@@ -48,12 +48,15 @@ const POSTHOG_KIND = { $pageview: 'page', $rageclick: 'rage', $dead_click: 'dead
 // The clicked element is the first in elements_chain, written by elements_to_string in
 // https://github.com/PostHog/posthog/blob/master/posthog/models/element/element.py:
 // tag.class1.class2:attr_id="x"nth-child="1"text="Join";parent...  (quotes escaped as \")
+// A class may hold a colon (md:px-4), so the attributes start at the first colon
+// followed by key=, as split_class_attributes in that file does.
 export function firstElement(chain) {
   const out = {};
   if (typeof chain !== 'string' || !chain) return out;
-  let i = chain.indexOf(':');
-  if (i < 0) return out;
-  i++;
+  const colon = chain.search(/:(?=[A-Za-z0-9_-]*=)/);
+  const semi = chain.indexOf(';');
+  if (colon < 0 || (semi >= 0 && semi < colon)) return out;
+  let i = colon + 1;
   while (i < chain.length && chain[i] !== ';') {
     const eq = chain.indexOf('="', i);
     if (eq < 0) break;
