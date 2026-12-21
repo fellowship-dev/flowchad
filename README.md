@@ -15,7 +15,7 @@
 <p align="center">
   <img src="docs/images/pony-before-after.png" width="600" alt="The Prancing Pony's Connect your first agent screen on a phone, today beside a proposed change. Today the line under the heading reads: Give your agent an identity it can use in a Pony workspace. You review its access before approving. The proposal reads: Connect Codex so it can manage an agent on your account. Its Connect an agent button has a raised edge, and Sign out is bold instead of underlined." />
   <br />
-  <sub>One screen of <a href="https://prancingpony.chat">the Prancing Pony</a>, before and after a pull request, built from its own components by <a href=".github/workflows/readme-picture.yml">CI</a>.</sub>
+  <sub>One screen of <a href="https://prancingpony.chat">the Prancing Pony</a>, today beside a pull request that proposes a change, built from its own components by <a href=".github/workflows/readme-picture.yml">CI</a>.</sub>
 </p>
 
 ```bash
