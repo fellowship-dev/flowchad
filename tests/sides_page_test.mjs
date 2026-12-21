@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../.flowchad/skills/flow-mock/scripts/photograph.mjs';
+import { mountStory } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
 import { app, openClosed, pick, side } from '../.flowchad/skills/flow-mock/scripts/photograph-sides.mjs';
 
 const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
@@ -28,7 +29,7 @@ const root = document.querySelector('#root'); const on = (id, fn) => document.ge
 const load = () => { root.innerHTML = '<p>Wait</p>'; mock.call('load').then(shown, () => { root.innerHTML = '<p>Broken</p>${after ? '<button id="again">Try again</button>' : ''}'; on('again', load); }); };
 const shown = () => { root.innerHTML = '<ul><li>An item</li></ul><button id="new">New</button>${after ? '' : '<button id="help">Help</button>'}'; on('new', form); on('help', () => { root.innerHTML = '<p>Call us</p>'; }); };
 const form = () => { root.innerHTML = '<input aria-label="Name"><p style="height:120px;margin:0">Taken</p><button id="send">Send</button>'; const i = root.querySelector('input'); i.focus(); i.onblur = () => root.querySelector('p')?.remove(); ${after ? "document.getElementById('send').onmousedown = (e) => e.preventDefault();" : ''} on('send', shown); };
-load(); mock.start();
+mock.gallery({ render: load });
 </script></body>`;
 for (const [dir, after] of [['b', false], ['a', true]]) { put(`${dir}/app.html`, tiny(after)); put(`${dir}/NOTICES.txt`, 'none'); }
 const ORDER = ['loading', 'shown', 'failed', 'form', 'help'];
@@ -230,7 +231,7 @@ const inView = (start, text) => { root.innerHTML = m() + '<div style="height:150
 const box = (color) => '<div id="d" style="width:200px;height:200px;background:' + color + '"></div>';
 const chart = (bars, ms) => { root.innerHTML = m() + '<canvas id="c" width="120" height="120"></canvas>'; const g = $('c').getContext('2d'); const from = Date.now();
   const draw = () => { const p = Date.now() - from; g.clearRect(0, 0, 120, 120); bars.forEach((b, i) => g.fillRect(i * 40, 0, 30, ms === Infinity ? 20 + p % 90 : b * 10 * Math.min(1, p / ms))); if (p < ms) requestAnimationFrame(draw); }; draw(); };
-({ ${Object.entries(CASES).map(([s, [code]]) => `${s}() { ${code} }`).join(',\n')} })[S](); mock.start();
+mock.gallery({ render: () => ({ ${Object.entries(CASES).map(([s, [code]]) => `${s}() { ${code} }`).join(',\n')} })[S]() });
 </script></body>`;
 for (const [dir, after] of [['cb', false], ['ca', true]]) { put(`${dir}/app.html`, cases(after)); put(`${dir}/NOTICES.txt`, 'none'); }
 put('cases/c.md', `# C\n\n\`\`\`mermaid\nstateDiagram-v2\n${Object.keys(CASES).map((s) => `    state "c.${s}<br/>The ${s}" as ${s}`).join('\n')}\n    [*] --> control\n${Object.keys(CASES).slice(1).map((s) => `    control --> ${s} : go`).join('\n')}\n\`\`\`\n`);
@@ -251,7 +252,7 @@ await test('once a finger\'s press is over, the mouse goes away from what was pr
 await test('at one window size a finger and a mouse lose the same press, and in another size neither does', async () => {
   const b = await chromium.launch();
   try { for (const [height, hasTouch, ends] of [[620, true, 'c.low'], [620, false, 'c.low'], [800, true, 'c.done'], [800, false, 'c.done']]) {
-    const page = await (await b.newContext({ viewport: { width: 390, height }, hasTouch })).newPage(); await page.goto(`file://${tmp}/cb/app.html?${encodeURIComponent(JSON.stringify({ scenario: 'low', steps: [], still: true }))}`); await page.waitForFunction(() => globalThis.flowMock?.ready);
+    const page = await (await b.newContext({ viewport: { width: 390, height }, hasTouch })).newPage(); assert.equal(await mountStory(page, `file://${tmp}/cb/app.html`, { story: 'low', props: { steps: [], still: true } }), '');
     const r = await page.locator('#send').boundingBox(); const at = [r.x + r.width / 2, r.y + r.height / 2]; if (hasTouch) await page.touchscreen.tap(...at); else await page.mouse.click(...at, { delay: 50 });
     assert.equal(await page.evaluate(() => globalThis.flowMock.settled().then(() => Object.values(globalThis.flowMock.states()).flat().join(' '))), ends, `${height}, ${hasTouch ? 'finger' : 'mouse'}`);
   } } finally { await b.close(); }

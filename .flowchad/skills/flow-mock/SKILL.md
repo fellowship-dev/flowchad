@@ -23,7 +23,9 @@ state chart is right. It is not a test of the server.
   below it and a dialog are three: a state chart has one state at a time.
 - A place that may install the app's packages. Never a person's own computer
   without asking; CI is the default.
-- [references/setup.md](references/setup.md), the files to write for an app.
+- [references/setup.md](references/setup.md), the files to write for an app. Its
+  build is a Playwright gallery: `window.mount({ story, props })` opens a state,
+  and the app's `entry.js` says how to show it with `mock.gallery()`.
   `examples/openseo/` in flowchad's repository is a whole one, and
   `examples/ready-set-mail/` a small one with a proposed change.
 

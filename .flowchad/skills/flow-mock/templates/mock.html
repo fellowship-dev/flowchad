@@ -103,7 +103,7 @@ const link = el("a", "", "Licences"); link.href = "NOTICES.txt"; source.append(l
 // A new frame each time: the app starts afresh, told by its name where to go.
 function go(path, id) {
   picked = id || null; last = {}; focus = picked; light({}); flawOf = null; $("#flaw").hidden = true;
-  const next = el("iframe"); next.title = DATA.title; next.name = JSON.stringify(path ? { scenario: path.scenario, steps: path.steps } : {}); next.src = "app.html";
+  const next = el("iframe"); next.title = DATA.title; next.name = JSON.stringify(path ? { story: path.scenario, props: { steps: path.steps } } : {}); next.src = "app.html";
   $("#frame").replaceChildren(next); frame = next; $("#says").replaceChildren();
   document.body.dataset.busy = "yes";
 }

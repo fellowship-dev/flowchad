@@ -34,6 +34,9 @@ window.addEventListener('message', (e) => {
   window.location.hash = address(); if (out) reload();
 });
 
-window.location.replace(address());
-open();
-mock.start();
+// A gallery in Playwright's sense: window.mount({ story, props }) shows it (runtime/mock.js).
+// The story has set the store up by then, and with it the page to open.
+mock.gallery({
+  render: () => { window.location.replace(address()); open(); },
+  unmount: () => root?.unmount(),
+});

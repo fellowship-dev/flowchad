@@ -25,6 +25,7 @@ import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { buildId, pageData, sumOf } from './page.mjs';
 import { clock } from './clock.mjs';
 import { eyes } from './read.mjs';
+import { mountStory } from './gallery.mjs';
 import { PRESSED_AT, SIZES } from './photograph.mjs';
 
 const quoted = (list) => { const cut = list.slice(0, 3).map((t) => `“${t.length > 60 ? `${t.slice(0, 60).replace(/\W+\w*$/, '')}…` : t}”`); if (list.length > 3) cut.push(`${list.length - 3} more`); return cut.length < 2 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut.at(-1)}`; };
@@ -190,8 +191,9 @@ export function pagesOf(browser, most, at) {
   };
 }
 const visit = async (page, url, { path: way }) => {
-  await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario: way.scenario, steps: way.steps, still: true }))}`, { waitUntil: 'commit' });
-  if (!await page.evaluate(() => globalThis.flowTime.started(() => globalThis.flowMock?.ready))) throw new Error('the page did not start');
+  // A step that went wrong is read with the page (flowMock.trouble); anything else stops here.
+  const said = await mountStory(page, url, { story: way.scenario, props: { steps: way.steps, still: true } });
+  if (said && !await page.evaluate(() => globalThis.flowMock?.ready)) throw new Error(said);
 };
 const litIn = (c) => Object.values(c.states).flat().join(' ');
 

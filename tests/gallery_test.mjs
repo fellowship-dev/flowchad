@@ -1,0 +1,86 @@
+// gallery_test.mjs — a page built on runtime/mock.js is a Playwright gallery: nothing shows
+// until window.mount({ story, props }), which resolves at the state, refuses what it cannot
+// do, and is what mountStory (scripts/gallery.mjs) and Playwright's own `mount` fixture use.
+//
+//   PLAYWRIGHT_DIR=<folder with playwright and @playwright/test> node tests/gallery_test.mjs
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mountStory } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
+
+const PW = process.env.PLAYWRIGHT_DIR || process.cwd();
+const { chromium } = createRequire(path.join(PW, 'noop.js'))('playwright');
+const here = path.dirname(fileURLToPath(import.meta.url));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-'));
+let failures = 0; const test = async (name, fn) => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
+
+// A list that loads or fails. `empty` is a second story, `broken` one whose app throws.
+const runtime = fs.readFileSync(path.join(here, '../.flowchad/skills/flow-mock/runtime/mock.js'), 'utf8').replace(/^export /gm, '');
+fs.writeFileSync(path.join(tmp, 'app.html'), `<!doctype html><meta charset="utf-8"><body><h1>App</h1><script>${runtime}
+let items = []; let broken = false;
+const mock = installMock({ reads: { load: () => items }, writes: {}, data: () => null, onPage: () => true,
+  scenarios: { usual() { items = ['An item']; }, empty() { items = []; }, broken() { broken = true; } },
+  regions: { f: { 'f.loading': (see) => see.sees('#root', 'Wait'), 'f.shown': (see) => see.sees('li'), 'f.none': (see) => see.sees('#root', 'Nothing'), 'f.failed': (see) => see.sees('#root', 'Broken') } } });
+let root;
+mock.gallery({
+  render() {
+    if (broken) throw new Error('the app would not start');
+    root = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'root' }));
+    root.innerHTML = '<p>Wait</p>';
+    mock.call('load').then((list) => { root.innerHTML = list.length ? '<ul>' + list.map((x) => '<li>' + x + '</li>').join('') + '</ul>' : '<p>Nothing</p>'; }, () => { root.innerHTML = '<p>Broken</p>'; });
+  },
+  unmount() { root.remove(); },
+});
+</script></body>`);
+const answer = { do: 'answer', call: 'load' };
+const found = { paths: { 'f.loading': { scenario: 'usual', steps: [] }, 'f.shown': { scenario: 'usual', steps: [answer] }, 'f.none': { scenario: 'empty', steps: [answer] }, 'f.failed': { scenario: 'usual', steps: [{ do: 'fail', call: 'load' }] } } };
+fs.writeFileSync(path.join(tmp, 'found.json'), JSON.stringify(found));
+const url = pathToFileURL(path.join(tmp, 'app.html')).href;
+
+const browser = await chromium.launch();
+const fresh = async () => (await browser.newContext()).newPage();
+const lit = (page) => page.evaluate(async () => { await globalThis.flowMock.settled(); return Object.values(globalThis.flowMock.states()).flat().join(' '); });
+try {
+  await test('nothing shows before mount', async () => {
+    const page = await fresh(); await page.goto(url);
+    assert.equal(await page.locator('#root').count(), 0); assert.equal(await page.evaluate(() => typeof window.mount), 'function');
+  });
+  for (const [state, { scenario, steps }] of Object.entries(found.paths)) await test(`mountStory opens ${state}`, async () => {
+    const page = await fresh(); assert.equal(await mountStory(page, url, { story: scenario, props: { steps, still: true } }), ''); assert.equal(await lit(page), state);
+  });
+  await test('sent nowhere, the server answers by itself', async () => {
+    const page = await fresh(); assert.equal(await mountStory(page, url, { story: 'usual' }), '');
+    await page.waitForSelector('li'); assert.equal(await lit(page), 'f.shown');
+  });
+  await test('an unknown story, an app that throws and a step that cannot be done are refused', async () => {
+    assert.match(await mountStory(await fresh(), url, { story: 'nope' }), /Unknown story: nope\. The stories are the scenarios: usual, empty, broken/);
+    assert.match(await mountStory(await fresh(), url, { story: 'broken' }), /the app would not start/);
+    const page = await fresh(); assert.match(await mountStory(page, url, { story: 'usual', props: { steps: [answer, answer] } }), /did not get where it was sent/);
+    assert.ok(await page.evaluate(() => globalThis.flowMock.ready && globalThis.flowMock.trouble), 'the trouble is kept for the checker to read');
+  });
+  await test('one story a visit, and unmount takes it down', async () => {
+    const page = await fresh(); await mountStory(page, url, { story: 'usual', props: { steps: [answer], still: true } });
+    await assert.rejects(page.evaluate(() => window.mount({ story: 'empty' })), /one story a visit/);
+    await page.evaluate(() => window.unmount()); assert.equal(await page.locator('#root').count(), 0);
+  });
+  await test('a host page sends the story in the frame\'s name', async () => {
+    fs.writeFileSync(path.join(tmp, 'host.html'), `<!doctype html><iframe sandbox="allow-scripts" name='${JSON.stringify({ story: 'empty', props: { steps: [answer] } })}' src="app.html"></iframe>`);
+    const page = await fresh(); await page.goto(pathToFileURL(path.join(tmp, 'host.html')).href);
+    const frame = await (await page.waitForSelector('iframe')).contentFrame(); await frame.waitForFunction(() => globalThis.flowMock?.ready);
+    assert.equal(await lit(frame), 'f.none');
+  });
+} finally { await browser.close(); }
+
+await test('Playwright\'s own mount fixture opens every state', () => {
+  const r = spawnSync(path.join(PW, 'node_modules/.bin/playwright'), ['test', '-c', path.join(here, 'gallery.config.mjs')], { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_DIR: PW, GALLERY: tmp, FOUND: path.join(tmp, 'found.json') } });
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  assert.match(r.stdout, /6 passed/);
+});
+
+fs.rmSync(tmp, { recursive: true, force: true });
+if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
+console.log('\nall passed');

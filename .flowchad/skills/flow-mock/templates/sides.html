@@ -159,7 +159,7 @@ function go(id) {
   $("#what b").textContent = s.name; $("#what .chip").textContent = WORDS[s.verdict]; $("#what .chip").className = `chip ${s.verdict}`; $("#what p").textContent = s.says;
   for (const b of document.querySelectorAll(".state")) b.setAttribute("aria-pressed", String(b.dataset.state === id));
   for (const side of both) {
-    const app = el("iframe"); app.title = `${DATA.title}: ${side.name}`; app.name = JSON.stringify(s.path ? { scenario: s.path.scenario, steps: s.path.steps } : {}); app.src = `${side.key}/app.html`;
+    const app = el("iframe"); app.title = `${DATA.title}: ${side.name}`; app.name = JSON.stringify(s.path ? { story: s.path.scenario, props: { steps: s.path.steps } } : {}); app.src = `${side.key}/app.html`;
     side.app = app; side.part = null; side.busy = true; side.frame.replaceChildren(app); side.says.replaceChildren(); where(side, ""); side.box.dataset.states = "";
   }
   document.body.dataset.busy = "yes"; more(false); fit();

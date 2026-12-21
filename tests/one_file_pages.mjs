@@ -50,11 +50,13 @@ let S; const mock = installMock({ reads: { load: () => 1 }, writes: {}, data: ()
   regions: { c: { ${Object.keys(cases).map((s) => `'c.${s}': (see) => see.sees('#m', '${s}.')`).join(', ')} } } });
 const $ = (id) => document.getElementById(id); const root = $('root'); const more = (html) => root.insertAdjacentHTML('beforeend', html); const style = (text) => document.head.insertAdjacentHTML('beforeend', '<style>' + text + '</style>');
 const late = (what) => { if (!root.isConnected && $('late') && !$('late').textContent.includes(what)) $('late').append(what + ' of another run. '); };
-root.innerHTML = '<p id="m">' + S + '. ${word}</p><p id="seen">Seen</p>'; const red = () => getComputedStyle($('seen')).color === 'rgb(255, 0, 0)';
+const red = () => getComputedStyle($('seen')).color === 'rgb(255, 0, 0)';
 const FOUND = { ${Object.entries(cases).map(([s, [, found]]) => `${s}: () => ${found || 'false'}`).join(',\n')} };
-$('seen').textContent = FOUND[S]() ? 'found' : 'clean';
-({ ${Object.entries(cases).map(([s, [leaves]]) => `${s}() { ${leaves} }`).join(',\n')} })[S]();
-mock.start().then(() => mock.after?.());
+mock.gallery({ render() {
+  root.innerHTML = '<p id="m">' + S + '. ${word}</p><p id="seen">Seen</p>';
+  $('seen').textContent = FOUND[S]() ? 'found' : 'clean';
+  ({ ${Object.entries(cases).map(([s, [leaves]]) => `${s}() { ${leaves} }`).join(',\n')} })[S]();
+} })?.then(() => mock.after?.());
 `;
 const HTML = '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Small</title><link rel="stylesheet" href="app.css"></head>\n<body><div id="root"></div><p id="late"></p><script src="app.js"></script></body></html>\n';
 

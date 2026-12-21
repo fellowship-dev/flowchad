@@ -23,6 +23,7 @@ import { createRequire } from 'node:module';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { buildId } from '../../flow-mock/scripts/page.mjs';
 import { serve } from '../../flow-mock/scripts/photograph.mjs';
+import { mountStory } from '../../flow-mock/scripts/gallery.mjs';
 import { SIZES, shotKey, slug } from './mockup-atlas.mjs';
 
 export class ShotError extends Error {}
@@ -58,9 +59,8 @@ async function visit(browser, url, one, size, file) {
   const page = await context.newPage(); const errors = [];
   page.on('pageerror', (e) => errors.push(e.message.split('\n')[0]));
   try {
-    await page.goto(`${url}app.html?${encodeURIComponent(JSON.stringify({ scenario: one.scenario, steps: one.steps, still: true }))}`);
-    const ready = await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 20000 }).then(() => true, () => false);
-    if (!ready) return { why: 'the page never came to rest' };
+    const said = await mountStory(page, `${url}app.html`, { story: one.scenario, props: { steps: one.steps, still: true } });
+    if (said && !await page.evaluate(() => globalThis.flowMock?.ready)) return { why: `the page never came to rest: ${said}` };
     await page.evaluate(() => globalThis.flowMock.settled());
     await page.waitForTimeout(250);
     const at = await page.evaluate((id) => {

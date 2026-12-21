@@ -144,7 +144,7 @@ jobs:
       # Playwright stays out of the repo: flowchad ships no dependencies.
       - run: |
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
-          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 @playwright/test@1
           npx playwright install --with-deps chromium
       # The runner's own Google Chrome too, launched the way a walk launches it.
       - run: node tests/guard_test.mjs
@@ -158,3 +158,4 @@ jobs:
       - run: node tests/one_file_page_test.mjs
       - run: node tests/mockup_atlas_page_test.mjs
       - run: node tests/a11y_test.mjs
+      - run: node tests/gallery_test.mjs

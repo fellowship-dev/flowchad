@@ -19,9 +19,22 @@
 //   regions          { name: { 'flow.state': (see) => boolean } }
 // })
 //
-// What it was asked to do is JSON: { scenario, steps, auto, still }. A host page
-// puts it in the frame's name, since a sandboxed frame may have no storage and no
-// shared origin; on its own the page reads it from its address, after the "?".
+// The page is a gallery in Playwright's sense (playwright.dev/docs/test-components,
+// version 1.62 on): nothing is shown until `window.mount({ story, props })` is called,
+// and `window.unmount()` takes it down. The app's entry.js hands over how to show the
+// app with `mock.gallery({ render, unmount })`.
+//
+//   story    the id of a scenario: how the made-up server is set up
+//   props    { steps, still, auto }, all of them optional:
+//            steps  the way to a state, as the check found it; given, the page stays
+//                   there until the person does something
+//            still  time stands still and nothing moves, for a check or a picture
+//            auto   without steps, the server answers by itself (the default)
+//
+// mount resolves once the steps are done, and rejects on an unknown story, a second
+// mount in one visit (go to the page again instead) or a step that went wrong. A
+// sandboxed frame cannot be called into: its host puts the same { story, props } in
+// the frame's name, and the page mounts that on its own ({} is the first story).
 
 export const fault = (code) => new Error(code);
 
@@ -34,11 +47,8 @@ const SLOW = 1500; // timers from here on are passing time, not work in progress
 const TOO_LONG = 30_001; // and past here nobody waits for them
 
 export function installMock(config) {
-  let asked = null;
-  // (the browser's own address, by a name that no build puts another in place of: address.js)
-  for (const text of [window.name, decodeURIComponent(self.location.search.slice(1))]) try { asked = JSON.parse(text); break; } catch { /* not there */ }
-  const sent = !!asked?.steps; // to a state, even when that is the first one
-  asked = { scenario: Object.keys(config.scenarios)[0], steps: [], auto: true, still: false, ...asked };
+  // what window.mount was asked for; `sent` to a state, even when that is the first one
+  let asked = { steps: [], auto: true, still: false }; let sent = false;
 
   // ---------- what a sandboxed frame may not have ----------
 
@@ -117,7 +127,7 @@ export function installMock(config) {
   // can be known. Slow ones, such as a message's few seconds, wait to be told
   // that time passed whenever `holdTime` is on.
   const native = { set: window.setTimeout.bind(window), clear: window.clearTimeout.bind(window) };
-  let holdTime = asked.still || sent;
+  let holdTime = true; // until a story is mounted that lets it run
   const short = new Set(); const slow = new Map(); const went = new Map(); let made = 0; // went: the timers that were held -> what they run as
   // The clock stands still while time is held: an app that takes the time of day
   // into account, as a message does that was pointed at, would differ by the second.
@@ -363,7 +373,51 @@ export function installMock(config) {
   // An opened list takes the focus and hands it on a moment later, with nothing else to see.
   for (const moved of ['focusin', 'focusout']) document.addEventListener(moved, changed, true);
 
+  async function start() {
+    if (asked.still) {
+      const s = document.createElement('style'); s.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; -webkit-tap-highlight-color: transparent !important; }';
+      (document.head || document.documentElement).append(s);
+    }
+    await settled();
+    // What the app put off while it started is no part of the flow: let it run.
+    passTime(); await settled();
+    try { for (const step of asked.steps) await perform(step); } catch (e) { trouble = e.message; }
+    // Playwright's mount returns #root. An app that draws the whole document has none:
+    // its root is then the document's own element.
+    if (!document.getElementById('root')) document.documentElement.id = 'root';
+    busy = false; mock.ready = true; auto = asked.auto && !asked.still;
+    // A visit that was sent nowhere goes on by itself; one that was sent to a
+    // state stays there until the person does something.
+    if (auto && !sent) for (const c of pending) answerSoon(c);
+    // (the checker's presses are real ones too, and for it time stands still)
+    if (!asked.still) document.addEventListener('pointerdown', (e) => { if (e.isTrusted) letTimeRun(); }, { capture: true });
+    changed();
+  }
+
+  // ---------- the gallery ----------
+
+  function gallery({ render, unmount = () => {} }) {
+    let mounted = false;
+    window.mount = async ({ story, props } = {}) => {
+      if (!Object.hasOwn(config.scenarios, story ?? '')) throw new Error(`Unknown story: ${story}. The stories are the scenarios: ${Object.keys(config.scenarios).join(', ')}`);
+      if (mounted) throw new Error('This mockup mounts one story a visit: go to the page again for another');
+      mounted = true; sent = !!props?.steps;
+      asked = { ...asked, ...props, steps: props?.steps ?? [] };
+      config.scenarios[story]();
+      if (!asked.still && !sent) letTimeRun();
+      render();
+      await start();
+      if (trouble) throw new Error(`The story did not get where it was sent: ${trouble}`);
+    };
+    window.unmount = async () => { await unmount(); };
+    // what a host page sent in the frame's name: mounted now, and the host is told by changed()
+    let carried = null; try { carried = JSON.parse(window.name); } catch { /* not in a host page */ }
+    if (!carried || typeof carried !== 'object') return null;
+    return window.mount({ story: Object.keys(config.scenarios)[0], ...carried }).catch(() => {});
+  }
+
   const mock = {
+    gallery,
     call, config, loud, hurry: () => asked.still || busy || failing.size > 0,
     letTimeRun, configuration, controls, control, settled, perform, states, lastWrite: () => lastWrite,
     // for runtime/react-query.js: how many calls were made, and letting go of some
@@ -371,26 +425,7 @@ export function installMock(config) {
     forget: (ids) => { for (const id of ids) { const i = pending.findIndex((c) => c.id === id); if (i >= 0) { pending.splice(i, 1); changed(); } } },
     ready: false,
     get trouble() { return trouble; }, // why a visit did not get where it was sent
-    // Called once the app is on its way: walks to the state that was asked for.
-    async start() {
-      if (asked.still) {
-        const s = document.createElement('style'); s.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; scroll-behavior: auto !important; -webkit-tap-highlight-color: transparent !important; }';
-        (document.head || document.documentElement).append(s);
-      }
-      await settled();
-      // What the app put off while it started is no part of the flow: let it run.
-      passTime(); await settled();
-      try { for (const step of asked.steps) await perform(step); } catch (e) { trouble = e.message; }
-      busy = false; mock.ready = true; auto = asked.auto && !asked.still;
-      // A visit that was sent nowhere goes on by itself; one that was sent to a
-      // state stays there until the person does something.
-      if (auto && !sent) for (const c of pending) answerSoon(c);
-      // (the checker's presses are real ones too, and for it time stands still)
-      if (!asked.still) document.addEventListener('pointerdown', (e) => { if (e.isTrusted) letTimeRun(); }, { capture: true });
-      changed();
-    },
   };
-  config.scenarios[asked.scenario]();
   globalThis.flowMock = mock;
   return mock;
 }

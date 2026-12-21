@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { readFlowFiles, scoreFlows } from '../../flow-walk/scripts/flowfile.mjs';
+import { mountStory } from './gallery.mjs';
 import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, lostPresses, onlyReturn, placed, plainest, sayPath, sayStep, silentFailures } from './graph.mjs';
 
 export class CheckError extends Error {}
@@ -64,8 +65,8 @@ export function driver(pages, url) {
   const safe = async (fn) => { try { return await fn(); } catch (e) { return { kind: e instanceof CheckError ? 'lost its way' : 'cannot be done', error: e.message.split('\n')[0] }; } };
   const open = (scenario, w = 0) => safe(async () => {
     const page = pages[w]; page.broken.length = 0; page.born = Date.now();
-    await page.goto(`${url}?${encodeURIComponent(JSON.stringify({ scenario, still: true, n: ++opened }))}`, { waitUntil: 'commit' });
-    await page.waitForFunction(() => globalThis.flowMock?.ready, null, { timeout: 15000, polling: 20 });
+    const said = await mountStory(page, `${url}?${++opened}`, { story: scenario, props: { still: true } }, { timeout: 15000 });
+    if (said) throw new Error(said);
     return look(page, scenario);
   });
   const step = (s, w = 0) => safe(async () => { const calm = await act(pages[w], s); return look(pages[w], s, calm); });

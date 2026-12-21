@@ -24,5 +24,9 @@ queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, ret
 
 window.addEventListener('message', (e) => { if (e.source === window.parent && e.data?.flowMock === 'back') router.navigate({ to: '/projects' }); });
 
-createRoot(document).render(createElement(RouterProvider, { router }));
-mock.start();
+// A gallery in Playwright's sense: window.mount({ story, props }) shows it (runtime/mock.js).
+let root;
+mock.gallery({
+  render: () => { root = createRoot(document); root.render(createElement(RouterProvider, { router })); },
+  unmount: () => root?.unmount(),
+});
