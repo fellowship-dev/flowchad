@@ -69,11 +69,19 @@ function movesOf(chart, rename = new Map()) {
 export function diffCharts(before, after) {
   const was = statesOf(before); const now = statesOf(after);
   const gone = [...was.values()].filter((s) => !now.has(s.key));
+  // A rename only when the words pair one removed state with one new one; text that
+  // two states share ("Loading") proves nothing, so those stay removed plus added.
+  const byText = (list) => {
+    const m = new Map();
+    for (const s of list) if (!s.choice && s.text) m.set(s.text, [...(m.get(s.text) || []), s]);
+    return m;
+  };
+  const goneBy = byText(gone);
+  const newBy = byText([...now.values()].filter((s) => !was.has(s.key)));
   const rename = new Map();
-  for (const s of now.values()) {
-    if (was.has(s.key) || s.choice || !s.text) continue;
-    const old = gone.find((g) => !g.choice && g.text === s.text && !rename.has(g.key));
-    if (old) rename.set(old.key, s.key);
+  for (const [text, fresh] of newBy) {
+    const old = goneBy.get(text);
+    if (fresh.length === 1 && old?.length === 1) rename.set(old[0].key, fresh[0].key);
   }
   const renamedFrom = new Map([...rename].map(([a, b]) => [b, a]));
   const states = [];

@@ -45,6 +45,28 @@ test('a new alias is no change; a new id with the same words is a rename, and it
   assert.deepEqual(kinds(d.moves, moveKey), {}, 'no transition is added or removed by a rename');
 });
 
+test('words two states share are no rename: removed plus added, and their transitions stay', () => {
+  const flow = (lines) => chartOf(`# Load\n\n\`\`\`mermaid\nstateDiagram-v2\n${lines.map((l) => `    ${l}`).join('\n')}\n\`\`\`\n`, 'load');
+  const before = flow([
+    'state "load.a<br/>Loading" as a', 'state "load.b<br/>Loading" as b', 'state "load.done<br/>Done" as done',
+    '[*] --> a', 'a --> b : next', 'b --> done : ready',
+  ]);
+  const twoGone = diffCharts(before, flow([
+    'state "load.c<br/>Loading" as c', 'state "load.done<br/>Done" as done',
+    '[*] --> c', 'c --> done : ready',
+  ]));
+  assert.deepEqual(kinds(twoGone.states, (s) => s.key), { 'load.c': 'added', 'load.a': 'removed', 'load.b': 'removed' });
+  assert.equal(twoGone.moves.find((m) => m.from === 'load.a' && m.to === 'load.b').kind, 'removed', 'a removed transition is still shown');
+  const twoNew = diffCharts(flow([
+    'state "load.a<br/>Loading" as a', 'state "load.done<br/>Done" as done', '[*] --> a', 'a --> done : ready',
+  ]), flow([
+    'state "load.c<br/>Loading" as c', 'state "load.d<br/>Loading" as d', 'state "load.done<br/>Done" as done',
+    '[*] --> c', 'c --> d : next', 'd --> done : ready',
+  ]));
+  assert.deepEqual(kinds(twoNew.states, (s) => s.key), { 'load.c': 'added', 'load.d': 'added', 'load.a': 'removed' });
+  assert.ok(!twoNew.states.some((s) => s.kind === 'renamed'));
+});
+
 test('a flow with no chart on one side is all added, or all removed', () => {
   const added = diffCharts(null, chartOf(DOOR_AFTER, 'door'));
   assert.ok(added.states.every((s) => s.kind === 'added') && added.moves.every((m) => m.kind === 'added'));
