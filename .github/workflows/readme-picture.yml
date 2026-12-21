@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # main before and after pull request 40 of the Pony: "Connect your first agent".
+      # Pony main and PR 40's head (66b27ae): "Connect your first agent".
       TODAY: ${{ inputs.today || '8b5a22b75a4967f80b667784a32fa73a7534ae09' }}
       PROPOSED: ${{ inputs.proposed || '66b27ae50f29dd3c16fa5496d8ebcf7aab6b4574' }}
       STATE: ${{ inputs.state || 'onboarding-agents' }}

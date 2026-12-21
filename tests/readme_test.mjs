@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installLines } from './manifest_test.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -22,7 +23,6 @@ export const PRACTICE = '**Flow-Driven Development:** the flow is the spec, the 
 export const PICTURE = 'docs/images/pony-before-after.png';
 export const LIMIT = 300 * 1024;
 const PLUGIN = /claude plugin install [\w-]+ --marketplace [\w./-]+/g;
-const SKILLS = (repo) => `npx skills add ${repo} --skill '*'`;
 
 // Every Markdown file a reader or an agent is sent to for installing.
 const docs = (root) => ['README.md', 'CLAUDE.md', ...fs.readdirSync(path.join(root, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)]
@@ -35,12 +35,11 @@ export function checkReadme(root) {
   const cut = readme.search(/^## /m);
   const first = cut < 0 ? readme : readme.slice(0, cut);
   const plugin = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin/plugin.json'), 'utf8'));
-  const repo = String(plugin.repository ?? '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
+  const { install, skills } = installLines(plugin);
 
   // One plugin install command across the docs, and it is the one for this plugin.
   const commands = new Map();
   for (const f of docs(root)) for (const m of fs.readFileSync(path.join(root, f), 'utf8').matchAll(PLUGIN)) commands.set(m[0], [...(commands.get(m[0]) ?? []), f]);
-  const install = `claude plugin install ${plugin.name} --marketplace ${repo}`;
   for (const [cmd, files] of commands) if (cmd !== install) errors.push(`${[...new Set(files)].join(', ')}: "${cmd}" differs from the install line "${install}"`);
 
   const alt = first.match(new RegExp(`<img src="${PICTURE.replace(/[.]/g, '\\.')}"[^>]*\\salt="([^"]*)"`));
@@ -48,7 +47,7 @@ export function checkReadme(root) {
     ...WORDING,
     ['the picture', alt ? alt[0] : null],
     ['the install line', install],
-    ['the skills CLI line', SKILLS(repo)],
+    ['the skills CLI line', skills],
     ['first value with no browser', '`/flow-scan`'],
     ['the practice', PRACTICE],
   ];

@@ -23,7 +23,7 @@ claude plugin install flowchad --marketplace Fellowship-dev/flowchad   # Claude 
 npx skills add Fellowship-dev/flowchad --skill '*'                     # other agents: skills only
 ```
 
-**First value, no browser:** `/flow-scan` reads the repository, with no setup and no browser, and ranks the places where a screen leaves people stuck or misled: failed requests nobody is told about, empty states shown as the truth, stuck buttons.
+**First value, no browser:** `/flowchad:flow-scan` (`/flow-scan` after a `skills` CLI install) reads the repository, with no setup and no browser, and ranks the places where a screen leaves people stuck or misled: failed requests nobody is told about, empty states shown as the truth, stuck buttons.
 
 **Flow-Driven Development:** the flow is the spec, the walk is the test, and real usage is the judge.
 
