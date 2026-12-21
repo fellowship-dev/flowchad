@@ -58,7 +58,7 @@ One line installs every skill and the subagent in Claude Code. Other agents: see
 claude plugin install flowchad --marketplace Fellowship-dev/flowchad
 ```
 
-This adds the FlowChad marketplace and installs the plugin: every skill and the `flowchad` subagent. Inside a Claude Code session the same install is `/plugin install Fellowship-dev/flowchad`. Plugin skills are namespaced, so `/flow-walk` runs as `/flowchad:flow-walk` and the subagent is `flowchad:flowchad`. Update with `claude plugin update flowchad`.
+This adds the FlowChad marketplace and installs the plugin: every skill and the `flowchad` subagent. It needs Claude Code v2.1.292 or later. Inside a Claude Code session (v2.1.337 or later) the same install is `/plugin install Fellowship-dev/flowchad`. Plugin skills are namespaced, so `/flow-walk` runs as `/flowchad:flow-walk` and the subagent is `flowchad:flowchad`. Update with `claude plugin update flowchad`.
 
 Other agents (Codex, Cursor, Copilot, Windsurf, Gemini and [40+ more](https://skills.sh)) take the skills through the `skills` CLI:
 
@@ -71,7 +71,8 @@ The subagent (`agents/flowchad.md`) is Claude Code only; the plugin is the way t
 **2. Setup** — let the AI auto-discover your project:
 
 ```
-/flowchad-setup
+/flowchad:flowchad-setup   # Claude Code plugin
+/flowchad-setup            # skills CLI install
 ```
 
 This scans your codebase for routes, existing tests, analytics SDKs, and test credentials, then scaffolds flow definitions and config automatically.

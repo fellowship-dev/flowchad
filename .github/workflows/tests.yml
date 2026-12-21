@@ -65,10 +65,22 @@ jobs:
         with:
           node-version: 22
       - run: mkdir -p "$HOME" "$PROJECT" && ls .flowchad/skills > "$RUNNER_TEMP/skills.txt"
-      - name: claude plugin validate
+      - name: claude plugin validate registers every skill and the agent
         run: |
           npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
-          claude plugin validate .
+          # validate lists what the plugin registers: "skills: flowchad:<name>", "agents: flowchad:flowchad".
+          registers_all() {
+            out=$(claude plugin validate "$1" 2>&1) || { echo "$out"; return 1; }
+            while read -r s; do grep -qF "skills: flowchad:$s" <<<"$out" || { echo "not registered: flowchad:$s"; return 1; }; done < "$RUNNER_TEMP/skills.txt"
+            grep -qF "agents: flowchad:flowchad" <<<"$out" || { echo "not registered: agent flowchad:flowchad"; return 1; }
+          }
+          registers_all .
+          # The check must fail on a broken manifest: a skill without SKILL.md, and no agents entry.
+          for break in 'rm .flowchad/skills/flow-walk/SKILL.md' "sed -i 's#\"agents\": \[\"./agents/flowchad.md\"\]#\"agents\": []#' .claude-plugin/plugin.json"; do
+            b="$RUNNER_TEMP/broken-$RANDOM"; cp -r . "$b"; (cd "$b" && eval "$break")
+            if registers_all "$b" >/dev/null; then echo "check passed a broken copy: $break"; exit 1; fi
+            echo "fails as it should: $break"
+          done
       - name: one line installs the plugin (skills and subagent)
         run: |
           cd "$PROJECT"
