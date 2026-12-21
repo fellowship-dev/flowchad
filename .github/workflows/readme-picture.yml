@@ -40,7 +40,8 @@ jobs:
       PROPOSED: ${{ inputs.proposed || '66b27ae50f29dd3c16fa5496d8ebcf7aab6b4574' }}
       STATE: ${{ inputs.state || 'onboarding-agents' }}
       PONY: ${{ github.workspace }}/../pony
-      PINNED: ${{ github.workspace }}/../flowchad-pinned
+      # where the Pony's mockup build looks for flowchad, as in the Pony's own workflow
+      PINNED: ${{ github.workspace }}/../pony/.flowchad/flowchad
       PLAYWRIGHT_DIR: ${{ github.workspace }}/../tools
       ESBUILD_DIR: ${{ github.workspace }}/../tools
     steps:
