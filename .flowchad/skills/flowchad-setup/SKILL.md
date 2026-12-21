@@ -147,8 +147,11 @@ find . -path "*/seeds*" -o -path "*/fixtures*" -o -path "*/factories*" \
 `flowchad doctor` is flow-walk's `scripts/doctor.mjs` (installed next to this skill). It checks what a walk needs (Node, a browser, the Playwright driver) and which optional extensions this repository shows signs of. It reads only; it never installs or downloads.
 
 ```bash
-DOCTOR=$(ls .claude/skills/flow-walk/scripts/doctor.mjs .agents/skills/flow-walk/scripts/doctor.mjs \
-           .flowchad/skills/flow-walk/scripts/doctor.mjs 2>/dev/null | head -1)
+# One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+DOCTOR=$(flowchad_skill flow-walk/scripts/doctor.mjs)
+[ -n "$DOCTOR" ] || { echo "flow-walk not found: install the flow-walk skill"; exit 1; }
 node "$DOCTOR" --repo .
 ```
 

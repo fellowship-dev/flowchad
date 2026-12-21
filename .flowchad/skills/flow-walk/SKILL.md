@@ -64,7 +64,11 @@ Surfaces
 First run the doctor. When it exits 1, stop and show its `missing` lines with their fixes; do not try the walk and do not install anything yourself unless the person says to run that exact line.
 
 ```bash
-node scripts/doctor.mjs --walk   # resolve relative to this skill's folder; exit 1 = a fix line to show
+# One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+DOCTOR=$(flowchad_skill flow-walk/scripts/doctor.mjs)
+node "$DOCTOR" --walk   # exit 1 = a fix line to show
 ```
 
 Launch a fresh browser. That is the mode the write guard was verified in, and it never inherits someone's signed-in tabs or cookies. `scripts/browser.mjs` finds it in this order: `FLOWCHAD_BROWSER`, the Chrome, Chromium or Edge installed on the machine (launched by its path), a browser Playwright already downloaded, then the agent's browser at `FLOWCHAD_CDP_URL`. Attach to a running browser over CDP only when the brief asks for it (for example a human-assisted step in their own window) or when the agent's browser is the only one; then pass `{ attachedOverCDP: true }` to `installGuard` so every step's `unguarded` notes carry it into the report's residual risk.
@@ -455,9 +459,10 @@ Create a dated snapshot directory:
 Evidence stays local by default. The upload script enforces this itself: it uploads only when `config.yml` has an uncommented `evidence.backend: s3`, or when the brief asks for published evidence and you set `FLOWCHAD_UPLOAD_CONFIRMED=1` for that run; otherwise it exits 3 with "evidence stays local". Before uploading, look at every file: nothing may show real account details, tokens or customer data (`references/live-safety.md` §4). Uploads go to the public evidence bucket through the `evidence-upload` skill and cannot be deleted by the walker.
 
 ```bash
-UPLOAD=$(ls .flowchad/skills/evidence-upload/scripts/upload_evidence.sh \
-            .claude/skills/evidence-upload/scripts/upload_evidence.sh \
-            .agents/skills/evidence-upload/scripts/upload_evidence.sh 2>/dev/null | head -1)
+# One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+UPLOAD=$(flowchad_skill evidence-upload/scripts/upload_evidence.sh)
 
 if [ -z "$UPLOAD" ] || ! bash "$UPLOAD" --gate; then
   echo "evidence stays local"   # report local paths; skip the rest of this step

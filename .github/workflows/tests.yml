@@ -49,6 +49,7 @@ jobs:
       - run: node tests/axe_vendor_test.mjs
       - run: node tests/replay_test.mjs
       - run: node tests/doctor_test.mjs
+      - run: node tests/skill_paths_test.mjs
       # The replay set (docs/evals.md): replay the live cases through the scan, score
       # them with the recorded outputs, and fail if the published score is out of date.
       - run: node tests/replay/run_scan.mjs --out "$RUNNER_TEMP/replay-scan.json"
@@ -98,11 +99,33 @@ jobs:
           echo "installed at $root"
           test -f "$root/agents/flowchad.md"
           while read -r s; do test -f "$root/.flowchad/skills/$s/SKILL.md" || { echo "missing skill $s"; exit 1; }; done < "$RUNNER_TEMP/skills.txt"
+          # Each skill finds the doctor and the guard in the plugin, as Claude Code runs it
+          # (CLAUDE_SKILL_DIR filled in with the skill's folder), from the fresh project.
+          finds() {
+            lookup=$(grep -m1 '^flowchad_skill() {' "$1/SKILL.md")
+            [ -n "$2" ] && lookup=$(printf '%s' "$lookup" | sed "s#\${CLAUDE_SKILL_DIR}#$2#g")
+            bash -c "$lookup"$'\n'"flowchad_skill $3"
+          }
+          for pair in flowchad-setup:flow-walk/scripts/doctor.mjs flow-reproduce:flow-walk/scripts/guard.mjs; do
+            skill=${pair%%:*}; rel=${pair#*:}; dir="$root/.flowchad/skills/$skill"
+            got=$(finds "$dir" "$dir" "$rel")
+            test "$got" = "$root/.flowchad/skills/$rel" || { echo "$skill did not find $rel in the plugin: '$got'"; exit 1; }
+            echo "$skill finds $got"
+          done
+          node "$root/.flowchad/skills/flow-walk/scripts/doctor.mjs" --walk || test $? -eq 1
       - name: the skills CLI line installs every skill
         run: |
           cd "$PROJECT" && git init -q
           npx -y "skills@$SKILLS_VERSION" add "$GITHUB_WORKSPACE" --skill '*' --agent claude-code -y
           while read -r s; do test -f ".claude/skills/$s/SKILL.md" || { echo "missing skill $s"; ls -la .claude/skills .agents/skills 2>&1; exit 1; }; done < "$RUNNER_TEMP/skills.txt"
+          # Agents other than Claude Code leave CLAUDE_SKILL_DIR unset: the lookup falls back to .claude/skills.
+          for pair in flowchad-setup:flow-walk/scripts/doctor.mjs flow-reproduce:flow-walk/scripts/guard.mjs; do
+            skill=${pair%%:*}; rel=${pair#*:}
+            lookup=$(grep -m1 '^flowchad_skill() {' ".claude/skills/$skill/SKILL.md")
+            got=$(bash -c "$lookup"$'\n'"flowchad_skill $rel")
+            test "$got" = "$PWD/.claude/skills/$rel" || { echo "$skill did not find $rel: '$got'"; exit 1; }
+            echo "$skill finds $got"
+          done
 
   browser:
     runs-on: ubuntu-latest

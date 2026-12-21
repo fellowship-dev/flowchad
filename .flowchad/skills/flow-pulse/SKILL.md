@@ -58,9 +58,10 @@ Commit `pulse.tsv` with the flows.
 ## run
 
 ```bash
-PULSE=$(ls .flowchad/skills/flow-pulse/scripts/pulse.sh \
-           .claude/skills/flow-pulse/scripts/pulse.sh \
-           .agents/skills/flow-pulse/scripts/pulse.sh 2>/dev/null | head -1)
+# One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+PULSE=$(flowchad_skill flow-pulse/scripts/pulse.sh)
 bash "$PULSE" .flowchad/pulse.tsv
 ```
 
