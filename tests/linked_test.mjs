@@ -23,7 +23,11 @@ for (const command of commands) {
   const link = path.join(tmp, skill);
   if (!fs.existsSync(link)) fs.symlinkSync(path.join(SKILLS, skill), link);
   const r = spawnSync('node', [path.join(link, ...rest)], { encoding: 'utf8' });
-  if (r.status === 2 && r.stderr) console.log(`ok   ${command} asks for its input`); else { failures++; console.log(`FAIL ${command}: exit ${r.status}, says "${r.stderr.trim()}"`); }
+  // Most scripts need input and ask for it (exit 2). A script whose bare run is
+  // useful, like doctor.mjs, answers by printing its report instead.
+  if (r.status === 2 && r.stderr) console.log(`ok   ${command} asks for its input`);
+  else if (r.stdout.trim()) console.log(`ok   ${command} prints its report`);
+  else { failures++; console.log(`FAIL ${command}: exit ${r.status}, says "${r.stderr.trim()}"`); }
 }
 // an import is not a run, also from standard input or `node -e`, where argv[1] is no file
 const all = [...commands, path.join('flow-walk', 'scripts', 'state.mjs')];
