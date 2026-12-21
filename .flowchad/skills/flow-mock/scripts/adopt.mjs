@@ -34,12 +34,13 @@ export function repoint(text, depth = 0) {
 const TEXT = /\.(m?js|json|md|txt|patch)$/;
 
 // What goes where: every file of the example, flows and licences with it; its own proposal
-// (proposal.mjs and its patches), outputs and folders of builds stay out.
+// (proposal.mjs and its patches), its atlas, outputs and folders of builds stay out: the app
+// starts from the atlas files below.
 export function plan(from) {
   const files = [];
   for (const rel of fs.readdirSync(from, { recursive: true }).map(String).sort()) {
     const file = path.join(from, rel);
-    if (!fs.statSync(file).isFile() || /(^|\/)(node_modules|built|out)\//.test(rel) || rel.endsWith('.patch') || /(^|\/)proposal\.mjs$/.test(rel)) continue;
+    if (!fs.statSync(file).isFile() || /(^|\/)(node_modules|built|out|atlas)\//.test(rel) || rel.endsWith('.patch') || /(^|\/)proposal\.mjs$/.test(rel)) continue;
     files.push(rel.split(path.sep).join('/'));
   }
   if (!files.includes('build.mjs')) throw new AdoptError(`${from} has no build.mjs: copy from a mockup (examples/* in flowchad, or an app's .flowchad/mock)`);

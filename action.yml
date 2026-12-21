@@ -126,7 +126,7 @@ runs:
         REFS: ${{ steps.setup.outputs.refs }}
         OUT: ${{ steps.setup.outputs.out }}
       run: |
-        set -f
+        set +e -f
         bash "$SKILLS/flow-atlas/scripts/compare-refs.sh" --app "$APP" --mock "$MOCK" --build "$BUILD" --out "$OUT" $REFS
         case $? in 0) atlas=ok ;; 1) atlas=missing ;; *) atlas=none ;; esac
         [ -f "$OUT/atlas.html" ] || atlas=none
