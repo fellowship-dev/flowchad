@@ -9,7 +9,15 @@ score on every push and fails if this page no longer says it.
 Measure: wrong calls and false blockers per 20 replayed cases. The aim is at most 4
 wrong in 20 (1 in 5).
 
-SCORE-PENDING
+All 70 cases: 10 wrong calls and 0 false blockers, 2.9 and 0.0 per 20 cases; 7 of the wrong calls have no recorded rank.
+
+Blind 47 cases: 10 wrong calls and 0 false blockers, 4.3 and 0.0 per 20 cases; 7 of the wrong calls have no recorded rank.
+
+On blind cases flowchad misses the aim, narrowly. The 10 wrong calls: the 7 false
+findings of December 13, and 3 lookalikes the current scan still gets wrong: a toast
+from an interceptor on the global axios, a request tester that shows error answers
+on purpose, and an error thrown from a state setter for an error boundary. No false
+blocker so far, but the 7 December 13 calls were kept without their rank.
 
 - **Wrong call:** a finding where there is none, no finding where there is one, or a
   finding under another rule than the expected one.

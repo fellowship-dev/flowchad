@@ -68,10 +68,9 @@
     }
    },
    "expected": {
-    "verdict": "finding",
-    "rule": 1
+    "verdict": "finding"
    },
-   "why": "Twin of alike-axios-instance-toast: the interceptor only logs, so a failed save is told to nobody."
+   "why": "Twin of alike-axios-instance-toast: the interceptor only logs, so a failed save is told to nobody. No rule is named: flow-scan's table fits both rule 1 (told to nobody) and rule 7 (dropped after a press)."
   },
   {
    "id": "alike-second-press-cleared-text",
@@ -150,10 +149,9 @@
     }
    },
    "expected": {
-    "verdict": "finding",
-    "rule": 1
+    "verdict": "finding"
    },
-   "why": "Twin of alike-hook-error-shown: the screen takes only the action from the hook and drops the error. Also the unread-error rule of issue #58 on a case of its own."
+   "why": "Twin of alike-hook-error-shown: the screen takes only the action from the hook and drops the error. Also the unread-error rule of issue #58 on a case of its own. No rule is named: flow-scan's table fits both rule 1 (told to nobody) and rule 7 (dropped after a press)."
   },
   {
    "id": "alike-request-tester",
