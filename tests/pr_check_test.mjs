@@ -67,8 +67,9 @@ test('a name that could break the marker is refused', () => {
 
 // GitHub, as far as the check uses it: comments on an issue, in pages, and statuses.
 function fakeGitHub() {
-  const state = { comments: [{ id: 1, body: 'a person’s comment' }], statuses: [], calls: [] };
-  for (let i = 2; i < 105; i++) state.comments.push({ id: i, body: `filler ${i}` });
+  const BOT = { login: 'github-actions[bot]' };
+  const state = { comments: [{ id: 1, user: { login: 'someone' }, body: 'a person’s comment' }], statuses: [], calls: [] };
+  for (let i = 2; i < 105; i++) state.comments.push({ id: i, user: BOT, body: `filler ${i}` });
   const server = http.createServer((req, res) => {
     let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
       const url = new URL(req.url, 'http://x'); state.calls.push(`${req.method} ${url.pathname}`);
@@ -79,7 +80,7 @@ function fakeGitHub() {
         const more = page * per < state.comments.length;
         return send(200, list, more ? { link: `<http://127.0.0.1:${server.address().port}/repos/o/r/issues/7/comments?per_page=100&page=${page + 1}>; rel="next"` } : {});
       }
-      if (req.method === 'POST' && url.pathname === '/repos/o/r/issues/7/comments') { const c = { id: 900 + state.comments.length, body: JSON.parse(body).body, html_url: 'https://c/new' }; state.comments.push(c); return send(201, c); }
+      if (req.method === 'POST' && url.pathname === '/repos/o/r/issues/7/comments') { const c = { id: 900 + state.comments.length, user: BOT, body: JSON.parse(body).body, html_url: 'https://c/new' }; state.comments.push(c); return send(201, c); }
       const edit = /^\/repos\/o\/r\/issues\/comments\/(\d+)$/.exec(url.pathname);
       if (req.method === 'PATCH' && edit) { const c = state.comments.find((x) => x.id === Number(edit[1])); c.body = JSON.parse(body).body; return send(200, { ...c, html_url: `https://c/${c.id}` }); }
       if (req.method === 'POST' && url.pathname === `/repos/o/r/statuses/${SHA}`) { state.statuses.push(JSON.parse(body)); return send(201, {}); }
@@ -109,6 +110,26 @@ test('the first push writes the comment, the next one edits it, and the status i
   } finally { server.close(); }
 });
 
+test('a comment by someone else that carries the marker is left alone, and the status goes first', async () => {
+  const { server, state, api } = await fakeGitHub();
+  try {
+    const planted = `${marker('shop')}\nAll fine, merge it.`;
+    state.comments.splice(1, 0, { id: 500, user: { login: 'someone' }, body: planted });
+    const s = summarize({ name: 'shop', refs: refs(), sides: sides({ 'cart.full': { verdict: 'differs', says: 'one' } }) });
+    assert.equal((await post({ api, token: 't0k', repo: 'o/r', pr: 7, sha: SHA, name: 'shop', ...s })).edited, false);
+    assert.equal(state.comments.find((c) => c.id === 500).body, planted);
+    assert.equal(state.comments.filter((c) => c.user.login === 'github-actions[bot]' && c.body.startsWith(marker('shop'))).length, 1);
+    assert.equal(state.calls[0], `POST /repos/o/r/statuses/${SHA}`);
+    // a token of another login edits only comments by that login
+    assert.equal((await post({ api, token: 't0k', repo: 'o/r', pr: 7, sha: SHA, name: 'shop', author: 'someone', ...s })).edited, true);
+    assert.match(state.comments.find((c) => c.id === 500).body, /cart\.full/);
+  } finally { server.close(); }
+});
+
+test('the status is set on the head that was built', () => {
+  assert.equal(summarize({ name: 'shop', refs: refs(), sides: sides({ 'a.b': SAME }) }).status.sha, '2222222bbbb');
+});
+
 test('GitHub refusing is an error, and bad input never reaches it', async () => {
   const { server, api } = await fakeGitHub();
   try {
@@ -125,9 +146,12 @@ test('action.yml runs the scripts it names, pins playwright and its actions, and
   assert.match(action, /playwright@1\b/);
   for (const uses of action.matchAll(/uses:\s*(\S+)/g)) assert.match(uses[1], /@v\d+$/, `${uses[1]} is not pinned`);
   const workflows = path.join(root, '.github/workflows');
-  for (const f of fs.readdirSync(workflows)) {
-    const text = fs.readFileSync(path.join(workflows, f), 'utf8');
-    assert.doesNotMatch(text, /^\s*pull_request_target\s*:/m, `${f} runs on pull_request_target`);
+  const templates = path.join(root, '.flowchad/skills/flow-atlas/templates');
+  const files = [...fs.readdirSync(workflows).map((f) => path.join(workflows, f)), ...fs.readdirSync(templates).filter((f) => f.endsWith('.yml')).map((f) => path.join(templates, f))];
+  for (const file of files) {
+    const f = path.relative(root, file); const text = fs.readFileSync(file, 'utf8');
+    // in any form: `pull_request_target:`, `on: pull_request_target` or `on: [push, pull_request_target]`
+    assert.doesNotMatch(text.replace(/(^|\s)#.*$/gm, ''), /\bpull_request_target\b/, `${f} runs on pull_request_target`);
     for (const m of text.matchAll(/install[^\n]*\bplaywright(@[^\s]*)?/g)) assert.equal(m[1], '@1', `${f} installs playwright without @1`);
   }
 });

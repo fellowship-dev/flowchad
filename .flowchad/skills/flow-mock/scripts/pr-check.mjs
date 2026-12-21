@@ -7,12 +7,13 @@
 //                     [--charts ok|disagree] [--gallery <url>] [--run <url>] --out <folder>
 //   node pr-check.mjs post --name <name> --comment <comment.md> --status <status.json>
 //
-// summary writes comment.md and status.json ({ state, description }). The status fails
+// summary writes comment.md and status.json ({ state, description, sha }). The status fails
 // when a side was not built, the head's charts and tables disagree, or a state could not
 // be compared; a state that differs never fails it: showing that is the point.
-// post finds this check's comment on the pull request by its marker and edits it, or
-// writes it once, and sets the commit status. It reads GITHUB_API_URL, GITHUB_REPOSITORY,
-// GITHUB_TOKEN, PR_NUMBER and HEAD_SHA, and prints the comment's address.
+// post sets the commit status on the head's commit (status.json's sha, or HEAD_SHA), then
+// finds this check's comment by its marker and its author and edits it, or writes it once.
+// It reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN, PR_NUMBER, COMMENT_AUTHOR
+// (default github-actions[bot]) and HEAD_SHA, and prints the comment's address.
 // Exit: 0 done (whatever the status says), 1 GitHub refused, 2 bad input. Node built-ins only.
 
 import fs from 'node:fs';
@@ -66,7 +67,8 @@ export function summarize({ name, refs, sides = null, charts = 'ok', gallery = n
   const links = [gallery && `[the gallery, every state of both](${gallery}) (open \`page/index.html\`)`, run && `[the run](${run})`].filter(Boolean);
   if (links.length) lines.push(`See ${links.join(' and ')}.`, '');
   lines.push('<sub>A mockup of the app’s own components around a made-up server, at the base and the head of this pull request. This comment is edited on every push.</sub>');
-  return { comment: `${lines.join('\n')}\n`, status: { state, description, context: context(name) } };
+  const head = list.find((r) => r.name === 'head') || list[list.length - 1];
+  return { comment: `${lines.join('\n')}\n`, status: { state, description, context: context(name), sha: head?.sha || null } };
 }
 
 // GitHub's REST API with the token of the run. `api` is where it is, for a test's own server.
@@ -80,15 +82,18 @@ async function call(api, token, method, url, body) {
   return { json: text ? JSON.parse(text) : null, next: /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') || '')?.[1] || null };
 }
 
-export async function post({ api, token, repo, pr, sha, name, comment, status }) {
-  if (!token || !repo || !/^\d+$/.test(String(pr)) || !/^[0-9a-f]{40}$/.test(sha || '')) throw new CheckError('post needs GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER and a 40-letter HEAD_SHA');
+// The status goes first, so a comment GitHub refuses never leaves the commit without one.
+// Only a comment by `author` (the token's own login) is edited: anyone can write the marker.
+export async function post({ api, token, repo, pr, sha, name, author = 'github-actions[bot]', comment, status }) {
+  if (!token || !repo || !/^\d+$/.test(String(pr)) || !/^[0-9a-f]{40}$/.test(sha || '')) throw new CheckError('post needs GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER and the head\'s 40-letter commit id');
+  if (!author) throw new CheckError('post needs the author of its comment');
   if (!comment.startsWith(marker(name))) throw new CheckError(`the comment does not start with ${marker(name)}`);
+  await call(api, token, 'POST', `/repos/${repo}/statuses/${sha}`, { state: status.state, description: status.description, context: status.context, ...(status.target ? { target_url: status.target } : {}) });
   let found = null; let url = `/repos/${repo}/issues/${pr}/comments?per_page=100`;
-  while (url && !found) { const page = await call(api, token, 'GET', url); found = page.json.find((c) => typeof c.body === 'string' && c.body.startsWith(marker(name))) || null; url = page.next; }
+  while (url && !found) { const page = await call(api, token, 'GET', url); found = page.json.find((c) => c.user?.login === author && typeof c.body === 'string' && c.body.startsWith(marker(name))) || null; url = page.next; }
   const made = found
     ? await call(api, token, 'PATCH', `/repos/${repo}/issues/comments/${found.id}`, { body: comment })
     : await call(api, token, 'POST', `/repos/${repo}/issues/${pr}/comments`, { body: comment });
-  await call(api, token, 'POST', `/repos/${repo}/statuses/${sha}`, { state: status.state, description: status.description, context: status.context, ...(status.target ? { target_url: status.target } : {}) });
   return { url: made.json.html_url, edited: !!found };
 }
 
@@ -107,7 +112,7 @@ async function main([command, ...argv]) {
   }
   if (command === 'post') {
     const e = process.env;
-    const done = await post({ api: e.GITHUB_API_URL || 'https://api.github.com', token: e.GITHUB_TOKEN, repo: e.GITHUB_REPOSITORY, pr: e.PR_NUMBER, sha: e.HEAD_SHA, name: given('name'), comment: fs.readFileSync(given('comment'), 'utf8'), status: read(given('status')) });
+    const done = await post({ api: e.GITHUB_API_URL || 'https://api.github.com', token: e.GITHUB_TOKEN, repo: e.GITHUB_REPOSITORY, pr: e.PR_NUMBER, sha: e.HEAD_SHA || read(given('status')).sha, name: given('name'), author: e.COMMENT_AUTHOR || 'github-actions[bot]', comment: fs.readFileSync(given('comment'), 'utf8'), status: read(given('status')) });
     process.stdout.write(`${done.edited ? 'edited' : 'wrote'} ${done.url}\n`);
     return;
   }

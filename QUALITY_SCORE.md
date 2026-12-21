@@ -82,4 +82,4 @@ Last updated: 2026-12-12
 
 | 2026-11-16 | atlas purpose correction | Atlas now leads with visual user-flow maps, branches and outcomes. Findings are optional; systematic QA and code health retain separate owners. No grade change or runtime-test claim. |
 | 2026-12-12 | first scan | 15 domains. Added flow-scan (B): reads a repository's source with no setup and ranks faults in how its screens handle failure, waiting and emptiness. Other grades unchanged. |
-| 2026-12-20 | issue #27 | flow-mock: the pull request check as a GitHub Action (`action.yml`): base beside head, one comment with the changed states, the gallery as an artifact, a commit status; tested by `tests/pr_check_test.mjs` and run on this repository by `pr-check.yml`. Grades unchanged. |
+| 2026-12-20 | part of issue #27 | flow-mock: the pull request check as a GitHub Action (`action.yml`): base beside head, one comment with the changed states, the gallery as an artifact, a commit status; tested by `tests/pr_check_test.mjs` and run on this repository by `pr-check.yml`. Grades unchanged. |

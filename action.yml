@@ -47,11 +47,14 @@ inputs:
     description: A folder where playwright is already installed; left empty, playwright@1 and Chromium are installed in the runner's temporary folder
     default: ''
   comment:
-    description: Write the comment and the commit status on the pull request (needs pull-requests and statuses write). Skipped by itself on a pull request from a fork, whose token cannot write
+    description: Write the comment and the commit status on the pull request (needs pull-requests and statuses write). Skipped by itself on a pull request from a fork or by Dependabot, whose token cannot write
     default: 'true'
   token:
     description: The token that writes the comment and the status
     default: ${{ github.token }}
+  author:
+    description: The login of the token; only a comment by it is edited, so a marker someone else writes is left alone. Change it with the token (an app's token writes as <app>[bot])
+    default: github-actions[bot]
 
 outputs:
   state:
@@ -186,14 +189,20 @@ runs:
         OUT: ${{ steps.setup.outputs.out }}
         GITHUB_TOKEN: ${{ inputs.token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
-        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        COMMENT_AUTHOR: ${{ inputs.author }}
         FROM: ${{ github.event.pull_request.head.repo.full_name }}
+        ACTOR: ${{ github.actor }}
       run: |
         set -eu
         if [ "$FROM" != "$GITHUB_REPOSITORY" ]; then
           echo "A pull request from a fork: its token cannot write, so the comment is in the run's summary only."
           exit 0
         fi
+        if [ "$ACTOR" = "dependabot[bot]" ]; then
+          echo "A run of Dependabot: its token cannot write, so the comment is in the run's summary only."
+          exit 0
+        fi
+        # The status goes on the head that was built (status.json's sha, from refs.json).
         said=$(node "$SKILLS/flow-mock/scripts/pr-check.mjs" post --name "$NAME" --comment "$OUT/comment.md" --status "$OUT/status.json")
         echo "$said"
         echo "url=${said#* }" >> "$GITHUB_OUTPUT"
