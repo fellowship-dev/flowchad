@@ -2,22 +2,21 @@
 //
 //   PLAYWRIGHT_DIR=/path/with/node_modules node tests/a11y_test.mjs
 //
-// Needs Playwright and a Chromium build, like tests/guard_test.mjs. Walks tiny
+// Needs Playwright and a browser, like tests/guard_test.mjs, and starts it the
+// way a walk does (browser.mjs startBrowser). Walks tiny
 // fixture pages with known violations through the pinned checker, at two
 // widths as flow-walk does, and checks what the step records and what the
 // gate makes of it. One local server serves a page with a strict
 // Content-Security-Policy; nothing else touches the network.
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditPage, mergeAudits } from '../.flowchad/skills/flow-walk/scripts/a11y.mjs';
 import { installGuard } from '../.flowchad/skills/flow-walk/scripts/guard.mjs';
+import { startBrowser, findBrowser } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
 import { evaluate, loadRules } from '../.flowchad/skills/flow-gate/scripts/gate.mjs';
 
-const require = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'));
-const { chromium } = require('playwright');
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 let failures = 0;
@@ -56,7 +55,11 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
 
-const browser = await chromium.launch();
+// The browser a walk gets: startBrowser() in flow-walk Step 0 (browser.mjs).
+const found = findBrowser();
+console.log(`browser: ${found ? `${found.source} ${found.name || ''}`.trim() : 'none found'}`);
+const { browser, attachedOverCDP } = await startBrowser({ headless: true });
+assert.equal(attachedOverCDP, false);
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 const guard = await installGuard(context, { [`127.0.0.1:${port}`]: 'local-copy' });
 const page = await context.newPage();
