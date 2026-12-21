@@ -1,0 +1,205 @@
+name: Flowchad PR check
+description: A pull request's mockup at its base beside its head, one comment with the states that changed, the gallery kept with the run, and a commit status.
+author: Fellowship
+branding:
+  icon: layers
+  color: purple
+
+# Runs the app's own mockup (.flowchad/mock, see .flowchad/skills/flow-mock/references/setup.md)
+# twice, at the base and at the head of the pull request, brings both to every state and says
+# what differs (flow-mock's refs.mjs, sides.mjs and page.mjs). Nothing is deployed.
+# The head's code is run: use it on `pull_request`, never on `pull_request_target`
+# (docs/pr-check.md says why). Needs Node 20 or later on the runner, and
+# `actions/checkout` with `fetch-depth: 0`.
+
+inputs:
+  mock:
+    description: The mockup's folder in the checkout
+    default: .flowchad/mock
+  build:
+    description: The build each side is made with, run as `node <build> --app <worktree of the ref> --out <folder>` (default <mock>/build.mjs)
+    default: ''
+  flows:
+    description: The flow files (default <mock>/flows)
+    default: ''
+  plan:
+    description: The words of the page (default <mock>/plan.mjs)
+    default: ''
+  report:
+    description: 'The way to each state, as found.json has it: paths, by state, of a scenario and steps (default <mock>/found.json)'
+    default: ''
+  app:
+    description: The git checkout whose refs are built
+    default: .
+  base:
+    description: The ref of today's side (default the pull request's base commit)
+    default: ''
+  head:
+    description: The ref of the proposed side (default the pull request's head commit)
+    default: ''
+  name:
+    description: Names the comment, the commit status (flowchad/<name>) and the artifact; one per mockup (default the mockup folder's name)
+    default: ''
+  workers:
+    description: Pages open at once while comparing
+    default: '6'
+  playwright-dir:
+    description: A folder where playwright is already installed; left empty, playwright@1 and Chromium are installed in the runner's temporary folder
+    default: ''
+  comment:
+    description: Write the comment and the commit status on the pull request (needs pull-requests and statuses write). Skipped by itself on a pull request from a fork, whose token cannot write
+    default: 'true'
+  token:
+    description: The token that writes the comment and the status
+    default: ${{ github.token }}
+
+outputs:
+  state:
+    description: success or failure, as the commit status says
+    value: ${{ steps.summary.outputs.state }}
+  comment-url:
+    description: The comment's address, when it was written
+    value: ${{ steps.post.outputs.url }}
+  gallery-url:
+    description: The artifact with every state of both sides
+    value: ${{ steps.gallery.outputs.artifact-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: What to compare
+      id: setup
+      shell: bash
+      env:
+        MOCK: ${{ inputs.mock }}
+        BUILD: ${{ inputs.build }}
+        FLOWS: ${{ inputs.flows }}
+        PLAN: ${{ inputs.plan }}
+        REPORT: ${{ inputs.report }}
+        NAME: ${{ inputs.name }}
+        BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
+        OUT: ${{ runner.temp }}/flowchad-pr-check
+      run: |
+        set -eu
+        name="${NAME:-$(basename "$MOCK")}"
+        case "$name" in ''|*[!A-Za-z0-9._-]*) echo "::error::flowchad: \"$name\" is not a name: letters, digits, dots, dashes and underscores"; exit 2 ;; esac
+        [ -n "$BASE" ] && [ -n "$HEAD" ] || { echo "::error::flowchad: no base or head: run it on pull_request, or give both"; exit 2; }
+        build="${BUILD:-$MOCK/build.mjs}" flows="${FLOWS:-$MOCK/flows}" plan="${PLAN:-$MOCK/plan.mjs}" report="${REPORT:-$MOCK/found.json}"
+        for need in "$build" "$flows" "$plan" "$report"; do
+          [ -e "$need" ] || { echo "::error::flowchad: $need is not there (.flowchad/skills/flow-mock/references/setup.md)"; exit 2; }
+        done
+        rm -rf "$OUT" && mkdir -p "$OUT"
+        {
+          echo "name=$name"; echo "build=$build"; echo "flows=$flows"; echo "plan=$plan"; echo "report=$report"
+          echo "base=$BASE"; echo "head=$HEAD"; echo "out=$OUT"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Get a browser
+      id: browser
+      shell: bash
+      env:
+        GIVEN: ${{ inputs.playwright-dir }}
+        DIR: ${{ runner.temp }}/flowchad-playwright
+      run: |
+        set -eu
+        if [ -n "$GIVEN" ]; then echo "dir=$GIVEN" >> "$GITHUB_OUTPUT"; exit 0; fi
+        mkdir -p "$DIR" && cd "$DIR"
+        npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1
+        npx playwright install --with-deps --only-shell chromium
+        echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+    - name: The head's charts agree with their tables
+      id: charts
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        FLOWS: ${{ steps.setup.outputs.flows }}
+      run: |
+        if node "$SKILLS/flow-walk/scripts/flowfile.mjs" "$FLOWS" --check; then echo "charts=ok"; else echo "charts=disagree"; fi >> "$GITHUB_OUTPUT"
+
+    - name: Build the base and the head
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        APP: ${{ inputs.app }}
+        BUILD: ${{ steps.setup.outputs.build }}
+        BASE: ${{ steps.setup.outputs.base }}
+        HEAD: ${{ steps.setup.outputs.head }}
+        OUT: ${{ steps.setup.outputs.out }}
+      # refs.mjs checks each ref before git sees it; refs.json says which were built
+      run: node "$SKILLS/flow-mock/scripts/refs.mjs" --app "$APP" --build "$BUILD" --out "$OUT/built" --ref "base=$BASE" --ref "head=$HEAD" || [ $? = 1 ]
+
+    - name: Bring both to every state, and see what differs
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        PLAYWRIGHT_DIR: ${{ steps.browser.outputs.dir }}
+        FLOWS: ${{ steps.setup.outputs.flows }}
+        PLAN: ${{ steps.setup.outputs.plan }}
+        REPORT: ${{ steps.setup.outputs.report }}
+        WORKERS: ${{ inputs.workers }}
+        OUT: ${{ steps.setup.outputs.out }}
+      run: |
+        [ -f "$OUT/built/base/app.html" ] && [ -f "$OUT/built/head/app.html" ] || { echo "A side was not built: nothing to compare"; exit 0; }
+        P=(--flows "$FLOWS" --plan "$PLAN" --report "$REPORT")
+        node "$SKILLS/flow-mock/scripts/sides.mjs" --before "$OUT/built/base" --after "$OUT/built/head" "${P[@]}" --out "$OUT/found" --workers "$WORKERS" || true
+        [ -f "$OUT/found/sides.json" ] || exit 0
+        node "$SKILLS/flow-mock/scripts/page.mjs" --before "$OUT/built/base" --after "$OUT/built/head" --sides "$OUT/found/sides.json" "${P[@]}" --out "$OUT/page" || true
+
+    - name: Keep the gallery with the run
+      id: gallery
+      uses: actions/upload-artifact@v7
+      with:
+        name: flowchad-${{ steps.setup.outputs.name }}
+        path: |
+          ${{ steps.setup.outputs.out }}/page
+          ${{ steps.setup.outputs.out }}/found
+          ${{ steps.setup.outputs.out }}/built/refs.json
+        if-no-files-found: warn
+
+    - name: What the check says
+      id: summary
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        NAME: ${{ steps.setup.outputs.name }}
+        OUT: ${{ steps.setup.outputs.out }}
+        CHARTS: ${{ steps.charts.outputs.charts }}
+        GALLERY: ${{ steps.gallery.outputs.artifact-url }}
+        RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        set -eu
+        node "$SKILLS/flow-mock/scripts/pr-check.mjs" summary --name "$NAME" --refs "$OUT/built/refs.json" --sides "$OUT/found/sides.json" \
+          --charts "$CHARTS" --gallery "$GALLERY" --run "$RUN" --out "$OUT"
+        cat "$OUT/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        echo "state=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).state)' "$OUT/status.json")" >> "$GITHUB_OUTPUT"
+
+    - name: Write the comment and the commit status
+      id: post
+      if: inputs.comment == 'true' && github.event.pull_request.number
+      shell: bash
+      env:
+        SKILLS: ${{ github.action_path }}/.flowchad/skills
+        NAME: ${{ steps.setup.outputs.name }}
+        OUT: ${{ steps.setup.outputs.out }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        FROM: ${{ github.event.pull_request.head.repo.full_name }}
+      run: |
+        set -eu
+        if [ "$FROM" != "$GITHUB_REPOSITORY" ]; then
+          echo "A pull request from a fork: its token cannot write, so the comment is in the run's summary only."
+          exit 0
+        fi
+        said=$(node "$SKILLS/flow-mock/scripts/pr-check.mjs" post --name "$NAME" --comment "$OUT/comment.md" --status "$OUT/status.json")
+        echo "$said"
+        echo "url=${said#* }" >> "$GITHUB_OUTPUT"
+
+    - name: Fail with the status
+      if: steps.summary.outputs.state != 'success'
+      shell: bash
+      run: |
+        echo "::error::flowchad: the check fails; the comment and the run's summary say why"
+        exit 1

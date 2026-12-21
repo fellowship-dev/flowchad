@@ -1,0 +1,137 @@
+// pr_check_test.mjs — the pull request check (action.yml): the comment lists only the states
+// that are not the same, the status fails on what could not be built or compared and never on
+// a difference, and posting edits the one comment found by its marker. GitHub is a local
+// server here. No browser:
+//   node tests/pr_check_test.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CheckError, context, marker, post, summarize } from '../.flowchad/skills/flow-mock/scripts/pr-check.mjs';
+
+let failures = 0; let pending = Promise.resolve();
+const test = (name, fn) => { const run = async () => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } }; pending = pending.then(run); };
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const SHA = 'a'.repeat(40);
+const refs = (built = [true, true]) => ({ refs: [
+  { name: 'base', ref: '1111111', sha: '1111111aaaa', dir: '/x/base', built: built[0], ...(built[0] ? {} : { why: 'its build failed: no vite' }) },
+  { name: 'head', ref: '2222222', sha: '2222222bbbb', dir: '/x/head', built: built[1] },
+] });
+const sides = (states) => ({ builds: { before: 'b', after: 'a' }, states });
+const SAME = { verdict: 'same', says: 'Nothing differs.' };
+
+test('only the states that are not the same are listed, and a difference passes', () => {
+  const { comment, status } = summarize({ name: 'shop', refs: refs(), sides: sides({ 'cart.empty': SAME, 'cart.full': { verdict: 'differs', says: 'Only the proposal shows “Pay | now”.' }, 'cart.paying': SAME }), gallery: 'https://g/1', run: 'https://r/1' });
+  assert.ok(comment.startsWith(marker('shop')));
+  assert.match(comment, /`cart\.full` \| Differs \| Only the proposal shows “Pay \\\| now”\./);
+  assert.doesNotMatch(comment, /cart\.empty|cart\.paying/);
+  assert.match(comment, /1 of 3 states differs/);
+  assert.match(comment, /`base` at 1111111 beside `head` at 2222222/);
+  assert.match(comment, /\(https:\/\/g\/1\)/);
+  assert.deepEqual(status, { state: 'success', description: '1 of 3 states differs, 2 are the same.', context: context('shop') });
+});
+
+test('nothing changed says so, and passes', () => {
+  const { comment, status } = summarize({ name: 'shop', refs: refs(), sides: sides({ 'cart.empty': SAME }) });
+  assert.match(comment, /No state differs\./); assert.equal(status.state, 'success');
+});
+
+test('a state that could not be compared fails the status, and is listed', () => {
+  const { comment, status } = summarize({ name: 'shop', refs: refs(), sides: sides({ 'cart.empty': SAME, 'cart.new': { verdict: 'unknown', missed: true, says: 'Today’s page could not be brought to this state.' } }) });
+  assert.equal(status.state, 'failure'); assert.match(status.description, /1 state could not be compared/);
+  assert.match(comment, /`cart\.new` \| Not compared/);
+});
+
+test('a side that was not built, or charts that disagree, fail it', () => {
+  const a = summarize({ name: 'shop', refs: refs([false, true]) });
+  assert.equal(a.status.state, 'failure'); assert.match(a.status.description, /^base was not built: its build failed: no vite/);
+  const b = summarize({ name: 'shop', refs: refs(), sides: sides({ 'cart.empty': SAME }), charts: 'disagree' });
+  assert.equal(b.status.state, 'failure'); assert.match(b.status.description, /charts and tables disagree/);
+  const c = summarize({ name: 'shop', refs: refs() });
+  assert.equal(c.status.state, 'failure'); assert.match(c.status.description, /nothing was compared/);
+});
+
+test('a long list stops in the comment and goes on in the gallery; a description fits GitHub', () => {
+  const many = Object.fromEntries(Array.from({ length: 55 }, (_, i) => [`cart.s${i}`, { verdict: 'differs', says: 'x '.repeat(900) }]));
+  const { comment, status } = summarize({ name: 'shop', refs: refs(), sides: sides(many) });
+  assert.match(comment, /And 15 more, in the gallery\./);
+  assert.ok(comment.length < 65536); assert.ok(status.description.length <= 140);
+  assert.ok(comment.split('\n').filter((l) => l.startsWith('| `')).every((l) => l.length < 500));
+});
+
+test('a name that could break the marker is refused', () => {
+  assert.throws(() => summarize({ name: 'a b-->', refs: refs() }), CheckError);
+});
+
+// GitHub, as far as the check uses it: comments on an issue, in pages, and statuses.
+function fakeGitHub() {
+  const state = { comments: [{ id: 1, body: 'a person’s comment' }], statuses: [], calls: [] };
+  for (let i = 2; i < 105; i++) state.comments.push({ id: i, body: `filler ${i}` });
+  const server = http.createServer((req, res) => {
+    let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
+      const url = new URL(req.url, 'http://x'); state.calls.push(`${req.method} ${url.pathname}`);
+      assert.equal(req.headers.authorization, 'Bearer t0k');
+      const send = (code, json, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(json)); };
+      if (req.method === 'GET' && url.pathname === '/repos/o/r/issues/7/comments') {
+        const page = Number(url.searchParams.get('page') || 1); const per = 100; const list = state.comments.slice((page - 1) * per, page * per);
+        const more = page * per < state.comments.length;
+        return send(200, list, more ? { link: `<http://127.0.0.1:${server.address().port}/repos/o/r/issues/7/comments?per_page=100&page=${page + 1}>; rel="next"` } : {});
+      }
+      if (req.method === 'POST' && url.pathname === '/repos/o/r/issues/7/comments') { const c = { id: 900 + state.comments.length, body: JSON.parse(body).body, html_url: 'https://c/new' }; state.comments.push(c); return send(201, c); }
+      const edit = /^\/repos\/o\/r\/issues\/comments\/(\d+)$/.exec(url.pathname);
+      if (req.method === 'PATCH' && edit) { const c = state.comments.find((x) => x.id === Number(edit[1])); c.body = JSON.parse(body).body; return send(200, { ...c, html_url: `https://c/${c.id}` }); }
+      if (req.method === 'POST' && url.pathname === `/repos/o/r/statuses/${SHA}`) { state.statuses.push(JSON.parse(body)); return send(201, {}); }
+      return send(404, { message: 'Not Found' });
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, state, api: `http://127.0.0.1:${server.address().port}` })));
+}
+
+test('the first push writes the comment, the next one edits it, and the status is set each time', async () => {
+  const { server, state, api } = await fakeGitHub();
+  try {
+    const first = summarize({ name: 'shop', refs: refs(), sides: sides({ 'cart.full': { verdict: 'differs', says: 'one' } }) });
+    const one = await post({ api, token: 't0k', repo: 'o/r', pr: 7, sha: SHA, name: 'shop', ...first });
+    assert.equal(one.edited, false);
+    const second = summarize({ name: 'shop', refs: refs(), sides: sides({ 'cart.full': SAME }) });
+    const two = await post({ api, token: 't0k', repo: 'o/r', pr: 7, sha: SHA, name: 'shop', ...second });
+    assert.equal(two.edited, true);
+    const ours = state.comments.filter((c) => c.body.startsWith(marker('shop')));
+    assert.equal(ours.length, 1); assert.match(ours[0].body, /No state differs/);
+    assert.equal(state.comments[0].body, 'a person’s comment');
+    assert.deepEqual(state.statuses.map((s) => [s.state, s.context]), [['success', 'flowchad/shop'], ['success', 'flowchad/shop']]);
+    // a second mockup has a comment of its own
+    const other = summarize({ name: 'admin', refs: refs(), sides: sides({ 'a.b': SAME }) });
+    assert.equal((await post({ api, token: 't0k', repo: 'o/r', pr: 7, sha: SHA, name: 'admin', ...other })).edited, false);
+    assert.equal(state.comments.filter((c) => c.body.startsWith('<!-- flowchad-pr-check:')).length, 2);
+  } finally { server.close(); }
+});
+
+test('GitHub refusing is an error, and bad input never reaches it', async () => {
+  const { server, api } = await fakeGitHub();
+  try {
+    const s = summarize({ name: 'shop', refs: refs(), sides: sides({ 'a.b': SAME }) });
+    await assert.rejects(post({ api, token: 't0k', repo: 'o/r', pr: 8, sha: SHA, name: 'shop', ...s }), /GitHub said 404/);
+    await assert.rejects(post({ api, token: 't0k', repo: 'o/r', pr: 'x', sha: SHA, name: 'shop', ...s }), CheckError);
+    await assert.rejects(post({ api, token: 't0k', repo: 'o/r', pr: 7, sha: SHA, name: 'other', ...s }), /does not start with/);
+  } finally { server.close(); }
+});
+
+test('action.yml runs the scripts it names, pins playwright and its actions, and never uses pull_request_target', () => {
+  const action = fs.readFileSync(path.join(root, 'action.yml'), 'utf8');
+  for (const script of action.matchAll(/\$SKILLS\/([\w./-]+\.mjs)/g)) assert.ok(fs.existsSync(path.join(root, '.flowchad/skills', script[1])), `${script[1]} is not there`);
+  assert.match(action, /playwright@1\b/);
+  for (const uses of action.matchAll(/uses:\s*(\S+)/g)) assert.match(uses[1], /@v\d+$/, `${uses[1]} is not pinned`);
+  const workflows = path.join(root, '.github/workflows');
+  for (const f of fs.readdirSync(workflows)) {
+    const text = fs.readFileSync(path.join(workflows, f), 'utf8');
+    assert.doesNotMatch(text, /^\s*pull_request_target\s*:/m, `${f} runs on pull_request_target`);
+    for (const m of text.matchAll(/install[^\n]*\bplaywright(@[^\s]*)?/g)) assert.equal(m[1], '@1', `${f} installs playwright without @1`);
+  }
+});
+
+await pending;
+if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
+console.log('\nall passed');
