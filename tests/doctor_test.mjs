@@ -8,17 +8,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  findBrowser, findPlaywright, walkChecks, launchOptions, openChromium, playwrightCacheDir, WalkSetupError, olderThan,
+  findBrowser, findPlaywright, walkChecks, launchOptions, openChromium, startBrowser, playwrightCacheDir, WalkSetupError, olderThan,
 } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
-import { extensionRows, readAnswers, saveAnswer, doctor, render } from '../.flowchad/skills/flow-walk/scripts/doctor.mjs';
+import { extensionRows, readAnswers, saveAnswer, doctor, render, AXE_FILE, EXTENSIONS } from '../.flowchad/skills/flow-walk/scripts/doctor.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPTS = path.join(ROOT, '.flowchad/skills/flow-walk/scripts');
 const DOCTOR = path.join(SCRIPTS, 'doctor.mjs');
 let failures = 0;
-const test = (name, fn) => {
-  try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${String(e.message).split('\n').join('\n     ')}`); }
-};
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'flowchad-doctor-'));
 const EMPTY = tmp();
@@ -28,11 +27,16 @@ const bare = (over = {}) => ({
   exists: () => false, listDir: () => [], nodeVersion: '22.3.0', ...over,
 });
 const only = (...paths) => (p) => paths.includes(p);
-function fakeDriver(dir, name, version, body = 'module.exports = { chromium: { fake: true } };') {
+function fakeDriver(dir, name, version, body = 'module.exports = { chromium: { fake: true } };', revision = null) {
   const pkg = path.join(dir, 'node_modules', name);
   fs.mkdirSync(pkg, { recursive: true });
-  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name, version, main: 'index.js' }));
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify(version ? { name, version, main: 'index.js' } : { name, main: 'index.js' }));
   fs.writeFileSync(path.join(pkg, 'index.js'), body);
+  if (revision) {
+    fs.writeFileSync(path.join(pkg, 'browsers.json'), JSON.stringify({ browsers: [
+      { name: 'chromium', revision }, { name: 'chromium-headless-shell', revision }, { name: 'firefox', revision: '1' },
+    ] }));
+  }
   return dir;
 }
 
@@ -72,11 +76,23 @@ test('FLOWCHAD_BROWSER wins; a wrong path is reported, not silently skipped', ()
   assert.match(c.detail, /\/nope, which does not exist/);
 });
 
-test('a browser Playwright already downloaded is used when no system browser exists', () => {
+test("a browser Playwright downloaded is used only when it is the driver's own build", () => {
   const cache = path.join(EMPTY, '.cache/ms-playwright');
-  const b = findBrowser(bare({ listDir: (d) => (d === cache ? ['chromium_headless_shell-1179', 'ffmpeg-1011'] : []) }));
+  const listDir = (d) => (d === cache ? ['chromium_headless_shell-1179', 'ffmpeg-1011'] : []);
+  const b = findBrowser(bare({ listDir, revisions: { 'chromium-headless-shell': '1179' } }));
   assert.equal(b.source, 'playwright');
+  assert.ok(!b.broken);
   assert.deepEqual(launchOptions(b), {});
+  const stale = findBrowser(bare({ listDir, revisions: { chromium: '1200', 'chromium-headless-shell': '1200' } }));
+  assert.match(stale.broken, /driver expects chromium-1200 or chromium_headless_shell-1200/);
+  assert.match(findBrowser(bare({ listDir })).broken, /no driver says which build/);
+  // Through walkChecks: the driver's browsers.json decides.
+  const match = fakeDriver(tmp(), 'playwright-core', '1.52.0', undefined, '1179');
+  assert.equal(walkChecks(bare({ env: { PLAYWRIGHT_DIR: match }, listDir })).find((x) => x.item === 'browser').ok, true);
+  const other = fakeDriver(tmp(), 'playwright-core', '1.52.0', undefined, '1200');
+  const c = walkChecks(bare({ env: { PLAYWRIGHT_DIR: other }, listDir })).find((x) => x.item === 'browser');
+  assert.equal(c.ok, false);
+  assert.match(c.fix, /FLOWCHAD_BROWSER/);
   assert.equal(playwrightCacheDir(bare({ platform: 'darwin' })), path.join(EMPTY, 'Library/Caches/ms-playwright'));
   assert.equal(playwrightCacheDir(bare({ env: { PLAYWRIGHT_BROWSERS_PATH: '/srv/pw' } })), '/srv/pw');
 });
@@ -120,6 +136,10 @@ test('Playwright: missing gives the private-folder install line; too old says so
   const o = walkChecks(bare({ env: { PLAYWRIGHT_DIR: old } })).find((x) => x.item === 'playwright');
   assert.equal(o.ok, false);
   assert.match(o.detail, /older than 1\.48\.0/);
+  const unread = fakeDriver(tmp(), 'playwright-core', null);
+  const u = walkChecks(bare({ env: { PLAYWRIGHT_DIR: unread } })).find((x) => x.item === 'playwright');
+  assert.equal(u.ok, false);
+  assert.match(u.detail, /no readable version/);
   assert.ok(olderThan('1.9.0', '1.48.0') && !olderThan('1.48.0', '1.48.0') && !olderThan('2.0.0', '1.48.0'));
 });
 
@@ -136,6 +156,20 @@ test('openChromium: throws the fixes, not a stack, when anything is missing; loa
   assert.deepEqual(got.chromium, { fake: true });
   assert.deepEqual(got.launchOptions, { executablePath: '/usr/bin/google-chrome' });
   assert.equal(got.cdpUrl, null);
+});
+
+test("startBrowser: launches the found browser, attaches only to the agent's or the brief's", async () => {
+  const body = `module.exports = { chromium: {
+    launch: async (o) => ({ how: 'launch', o }),
+    connectOverCDP: async (url) => ({ how: 'cdp', url }) } };`;
+  const dir = fakeDriver(tmp(), 'playwright-core', '1.52.0', body);
+  const sys = await startBrowser(bare({ env: { PLAYWRIGHT_DIR: dir, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium') }));
+  assert.deepEqual(sys, { browser: { how: 'launch', o: { headless: true, executablePath: '/usr/bin/chromium' } }, attachedOverCDP: false });
+  const agent = await startBrowser(bare({ env: { PLAYWRIGHT_DIR: dir, FLOWCHAD_CDP_URL: 'http://127.0.0.1:9222' } }));
+  assert.deepEqual(agent, { browser: { how: 'cdp', url: 'http://127.0.0.1:9222' }, attachedOverCDP: true });
+  const asked = await startBrowser({ ...bare({ env: { PLAYWRIGHT_DIR: dir, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium') }), attachTo: 'http://h:1' });
+  assert.equal(asked.attachedOverCDP, true);
+  await assert.rejects(startBrowser(bare({ env: { FLOWCHAD_CDP_URL: 'http://x' } })), WalkSetupError);
 });
 
 // --- extensions and config -----------------------------------------------------
@@ -161,6 +195,9 @@ test('extensions: signals in the repo decide what is in use, offered or quiet', 
   assert.equal(rows.impeccable.status, 'offer');
   assert.equal(rows.mixpanel.status, 'quiet');
   assert.equal(rows.openwiki.status, 'quiet');
+  assert.equal(rows['axe-core'].status, fs.existsSync(AXE_FILE) ? 'built-in' : 'quiet');
+  assert.equal(EXTENSIONS.find((e) => e.name === 'impeccable').fix, 'npx skills add pbakaus/impeccable');
+  assert.ok(AXE_FILE.endsWith(path.join('flow-walk', 'vendor', 'axe-core', 'axe.min.js')));
 });
 
 test('extensions: a saved answer stops the offer; an MCP server makes analytics in use', () => {
@@ -226,5 +263,8 @@ test('doctor and browser never download, install or spawn anything', () => {
   }
 });
 
+for (const [name, fn] of tests) {
+  try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${String(e.message).split('\n').join('\n     ')}`); }
+}
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall doctor tests passed');

@@ -70,13 +70,13 @@ node scripts/doctor.mjs --walk   # resolve relative to this skill's folder; exit
 Launch a fresh browser. That is the mode the write guard was verified in, and it never inherits someone's signed-in tabs or cookies. `scripts/browser.mjs` finds it in this order: `FLOWCHAD_BROWSER`, the Chrome, Chromium or Edge installed on the machine (launched by its path), a browser Playwright already downloaded, then the agent's browser at `FLOWCHAD_CDP_URL`. Attach to a running browser over CDP only when the brief asks for it (for example a human-assisted step in their own window) or when the agent's browser is the only one; then pass `{ attachedOverCDP: true }` to `installGuard` so every step's `unguarded` notes carry it into the report's residual risk.
 
 ```javascript
-import { openChromium } from './scripts/browser.mjs'; // throws WalkSetupError with .fixes, never a download
+import { startBrowser } from './scripts/browser.mjs'; // throws WalkSetupError with .fixes, never a download
 
-const { chromium, launchOptions, cdpUrl } = openChromium();
-const attach = brief.attachOverCDP || cdpUrl;
-const browser = attach
-  ? await chromium.connectOverCDP(brief.cdpUrl || cdpUrl)   // only when asked or the only browser; see residual risk
-  : await chromium.launch({ headless: !flow.headed, ...launchOptions });
+// Attaches only when the brief asks (attachTo) or the agent's browser is the only one; see residual risk.
+const { browser, attachedOverCDP } = await startBrowser({
+  headless: !flow.headed,
+  attachTo: brief.attachOverCDP ? brief.cdpUrl : null,
+});
 ```
 
 Load the flow YAML from `.flowchad/flows/{name}.yml`. Parse steps. Resolve `$ENV_VAR` references from environment.
@@ -141,7 +141,7 @@ const surfaces = {
   'localhost:3000': 'local-copy',
   // 'staging.example.com': 'write-allowed-test',
 };
-const guard = await installGuard(context, surfaces, { attachedOverCDP: !!attach });
+const guard = await installGuard(context, surfaces, { attachedOverCDP });
 // throws before any navigation if a mode is not read-only-live, write-allowed-test or local-copy
 // after each step:
 Object.assign(stepResult, guard.take()); // console_errors, failed_requests, blocked_writes, unguarded

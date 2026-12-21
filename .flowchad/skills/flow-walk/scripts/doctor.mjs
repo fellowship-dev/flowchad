@@ -18,6 +18,9 @@ import { fileURLToPath } from 'node:url';
 import { walkChecks } from './browser.mjs';
 import { isCommand } from './flowmap.mjs';
 
+// axe-core ships inside flow-walk as one pinned file (D-13): a core default, not an offer.
+export const AXE_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'vendor', 'axe-core', 'axe.min.js');
+
 const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
@@ -64,8 +67,9 @@ export const EXTENSIONS = [
   {
     name: 'axe-core',
     adds: 'deterministic accessibility evidence for each walked state',
+    builtIn: () => (fs.existsSync(AXE_FILE) ? 'flow-walk/vendor/axe-core/axe.min.js' : null),
     signal: (r) => depSignal(r, /"(axe-core|@axe-core\/[a-z-]+)"/),
-    ready: (r) => depSignal(r, /"(axe-core|@axe-core\/[a-z-]+)"/) || vendoredAxe(),
+    ready: (r) => depSignal(r, /"(axe-core|@axe-core\/[a-z-]+)"/),
     fix: 'npm install --save-dev axe-core',
   },
   {
@@ -80,7 +84,7 @@ export const EXTENSIONS = [
     adds: 'an advisory design critique beside the walk',
     signal: (r) => dirSignal(r, ['.impeccable', '.claude/skills/impeccable', '.agents/skills/impeccable']),
     ready: (r) => dirSignal(r, ['.claude/skills/impeccable', '.agents/skills/impeccable']),
-    fix: 'npx impeccable install',
+    fix: 'npx skills add pbakaus/impeccable',
   },
   {
     name: 'posthog',
@@ -104,17 +108,6 @@ function workflowSignal(repo, pattern) {
     if (pattern.test(read(path.join(dir, f)))) return `.github/workflows/${f} uses it`;
   }
   return null;
-}
-
-// axe-core shipped as one pinned file inside flow-walk, when present.
-function vendoredAxe() {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const walk = (d, depth) => (depth > 3 || !isDir(d) ? [] : fs.readdirSync(d).flatMap((f) => {
-    const p = path.join(d, f);
-    return isDir(p) ? walk(p, depth + 1) : (/^axe[\w.-]*\.js$/.test(f) ? [p] : []);
-  }));
-  const hit = walk(path.dirname(here), 0)[0];
-  return hit ? `shipped with flow-walk (${path.basename(hit)})` : null;
 }
 
 // --- .flowchad/config.yml `extensions:` block ---------------------------------
@@ -150,9 +143,11 @@ export function saveAnswer(configText, name, answer) {
   return `${lines.join('\n')}\n`;
 }
 
-// One row per extension: status is in-use | offer | declined | wanted | quiet.
+// One row per extension: status is built-in | in-use | offer | declined | wanted | quiet.
 export function extensionRows(repo, answers = {}) {
   return EXTENSIONS.map((e) => {
+    const builtIn = e.builtIn ? e.builtIn() : null;
+    if (builtIn) return { name: e.name, status: 'built-in', signal: null, ready: builtIn, answer: null, adds: e.adds, fix: null };
     const signal = e.signal(repo);
     const ready = e.ready(repo);
     const answer = answers[e.name] || null;
@@ -183,6 +178,7 @@ export function render(result, { walkOnly = false } = {}) {
     out.push('', 'Optional extensions (Flowchad runs without them)');
     for (const e of result.extensions) {
       const why = {
+        'built-in': `built in: ${e.ready}`,
         'in-use': `in use: ${e.ready}`,
         offer: `seen: ${e.signal}. Adds ${e.adds}. Set up: ${e.fix}. Then: --save ${e.name}=yes|no`,
         declined: 'declined in .flowchad/config.yml; not offered again',

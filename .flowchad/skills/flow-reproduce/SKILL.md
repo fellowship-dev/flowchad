@@ -283,23 +283,26 @@ GUARD=$(ls .flowchad/skills/flow-walk/scripts/guard.mjs \
 [ -n "$GUARD" ] || { echo "flow-walk guard not found: install the flow-walk skill"; exit 1; }
 ```
 
-Launch a fresh Chromium; that is the mode the guard was verified in. Attach to a running browser over CDP only when the brief asks for it, and pass `{ attachedOverCDP: true }` so the report carries that as residual risk.
+Launch a fresh Chromium; that is the mode the guard was verified in. Attach to a running browser over CDP only when the brief asks for it or the agent's browser is the only one, and pass `attachedOverCDP` to the guard so the report carries that as residual risk.
 
 Run `node <flow-walk>/scripts/doctor.mjs --walk` (next to the guard) first; when it exits 1, stop and show its fix lines.
 
 ```javascript
 const { installGuard } = await import(path.resolve(GUARD));
-const { openChromium } = await import(path.resolve(path.dirname(GUARD), 'browser.mjs'));
-const { chromium, launchOptions } = openChromium(); // the installed Chrome, or the fix lines; never a download
-
-const browser = await chromium.launch({ headless: true, ...launchOptions });
+const { startBrowser } = await import(path.resolve(path.dirname(GUARD), 'browser.mjs'));
+// The installed Chrome, or the agent's browser over CDP when it is the only one (or the
+// brief asks); WalkSetupError with the fix lines when neither works. Never a download.
+const { browser, attachedOverCDP } = await startBrowser({
+  headless: true,
+  attachTo: brief.attachOverCDP ? brief.cdpUrl : null,
+});
 const context = await browser.newContext({
   serviceWorkers: 'block', // service-worker requests do not pass through the guard
   recordVideo: { dir: SNAPSHOT_DIR, size: { width: 1280, height: 720 } },
 });
 // Only hosts declared writable in config.yml; every other host is read-only-live.
 // installGuard throws on an unknown mode; only write-allowed-test and local-copy open a host.
-const guard = await installGuard(context, { [new URL(BASE_URL).host]: BASE_SURFACE });
+const guard = await installGuard(context, { [new URL(BASE_URL).host]: BASE_SURFACE }, { attachedOverCDP });
 const page = await context.newPage();
 // after each step: Object.assign(stepResult, guard.take());
 ```
