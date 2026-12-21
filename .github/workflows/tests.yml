@@ -45,6 +45,45 @@ jobs:
       - run: node tests/mockup_atlas_test.mjs
       - run: node tests/refs_test.mjs
       - run: node tests/scan_test.mjs
+      - run: node tests/manifest_test.mjs
+
+  install:
+    # The documented install lines, run against this checkout: the Claude Code plugin must bring
+    # every skill and the subagent, the skills CLI every skill (tests/manifest_test.mjs checks the files).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HOME: ${{ github.workspace }}/../home
+      PROJECT: ${{ github.workspace }}/../project
+      CLAUDE_CODE_VERSION: 2.1.337
+      SKILLS_VERSION: 1.10.1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: mkdir -p "$HOME" "$PROJECT" && ls .flowchad/skills > "$RUNNER_TEMP/skills.txt"
+      - name: claude plugin validate
+        run: |
+          npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          claude plugin validate .
+      - name: one line installs the plugin (skills and subagent)
+        run: |
+          cd "$PROJECT"
+          claude plugin install flowchad --marketplace "$GITHUB_WORKSPACE"
+          claude plugin list | tee "$RUNNER_TEMP/plugins.txt"
+          grep -q 'flowchad@flowchad' "$RUNNER_TEMP/plugins.txt"
+          root=$(dirname "$(dirname "$(find "$HOME/.claude/plugins" -path '*/.claude-plugin/plugin.json' -not -path '*/marketplaces/*' | head -1)")")
+          echo "installed at $root"
+          test -f "$root/agents/flowchad.md"
+          while read -r s; do test -f "$root/.flowchad/skills/$s/SKILL.md" || { echo "missing skill $s"; exit 1; }; done < "$RUNNER_TEMP/skills.txt"
+      - name: the skills CLI line installs every skill
+        run: |
+          cd "$PROJECT" && git init -q
+          npx -y "skills@$SKILLS_VERSION" add "$GITHUB_WORKSPACE" --skill '*' --agent claude-code -y
+          while read -r s; do test -f ".claude/skills/$s/SKILL.md" || { echo "missing skill $s"; ls -la .claude/skills .agents/skills 2>&1; exit 1; }; done < "$RUNNER_TEMP/skills.txt"
 
   browser:
     runs-on: ubuntu-latest

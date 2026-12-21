@@ -34,7 +34,7 @@ cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT
 
 if [ ! -d "$TARGET" ]; then
-  echo "Error: .flowchad/ not found — run install.sh first"
+  echo "Error: .flowchad/ not found — run /flowchad-setup first"
   exit 1
 fi
 

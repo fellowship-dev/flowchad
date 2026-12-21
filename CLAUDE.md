@@ -1,14 +1,15 @@
 # Flowchad — Developer Guide
 
-Flowchad is a **skills package** — AI-readable slash commands for automated UX QA. No build step. The few shipped scripts have tests in `tests/` (`bash tests/pulse_test.sh`; `bash tests/upload_gate_test.sh`; `bash tests/rules_lint_test.sh`; `bash tests/changed_test.sh`; `node tests/gate_test.mjs`; `node tests/flowmap_test.mjs`; `node tests/flowfile_test.mjs`; `node tests/coverage_test.mjs`; `node tests/linked_test.mjs`; `node tests/compare_test.mjs`; `node tests/mock_test.mjs`; `node tests/sides_test.mjs`; `node tests/one_file_test.mjs`; `node tests/mockup_atlas_test.mjs`; `node tests/refs_test.mjs`; `node tests/scan_test.mjs`; `PLAYWRIGHT_DIR=<dir with playwright> node tests/guard_test.mjs`, `tests/measure_test.mjs`, `tests/state_test.mjs`, `tests/compare_page_test.mjs`, `tests/clock_test.mjs`, `tests/sides_page_test.mjs`, `tests/one_file_page_test.mjs` and `tests/mockup_atlas_page_test.mjs`), run by `.github/workflows/tests.yml`: the script tests on macOS and Linux, the browser tests on Linux. `examples/openseo/` is a mockup of a real app, built and checked by `.github/workflows/mockup.yml`; `examples/ready-set-mail/` is another, beside a proposed change, built by `mockup-ready-set-mail.yml`. The Prancing Pony keeps its own mockup in its repository (`fellowship-dev/prancing-pony`, `.flowchad/mock/`), pinned to a flowchad commit, with a workflow that puts any refs side by side; `examples/pony/README.md` points there.
+Flowchad is a **skills package** — AI-readable slash commands for automated UX QA. No build step. The few shipped scripts have tests in `tests/` (`bash tests/pulse_test.sh`; `bash tests/upload_gate_test.sh`; `bash tests/rules_lint_test.sh`; `bash tests/changed_test.sh`; `node tests/gate_test.mjs`; `node tests/flowmap_test.mjs`; `node tests/flowfile_test.mjs`; `node tests/coverage_test.mjs`; `node tests/linked_test.mjs`; `node tests/compare_test.mjs`; `node tests/mock_test.mjs`; `node tests/sides_test.mjs`; `node tests/one_file_test.mjs`; `node tests/mockup_atlas_test.mjs`; `node tests/refs_test.mjs`; `node tests/scan_test.mjs`; `node tests/manifest_test.mjs`; `PLAYWRIGHT_DIR=<dir with playwright> node tests/guard_test.mjs`, `tests/measure_test.mjs`, `tests/state_test.mjs`, `tests/compare_page_test.mjs`, `tests/clock_test.mjs`, `tests/sides_page_test.mjs`, `tests/one_file_page_test.mjs` and `tests/mockup_atlas_page_test.mjs`), run by `.github/workflows/tests.yml`: the script tests on macOS and Linux, the browser tests on Linux. `examples/openseo/` is a mockup of a real app, built and checked by `.github/workflows/mockup.yml`; `examples/ready-set-mail/` is another, beside a proposed change, built by `mockup-ready-set-mail.yml`. The Prancing Pony keeps its own mockup in its repository (`fellowship-dev/prancing-pony`, `.flowchad/mock/`), pinned to a flowchad commit, with a workflow that puts any refs side by side; `examples/pony/README.md` points there.
 
 ## Install / Distribute
 
 ```bash
-npx skills add Fellowship-dev/flowchad --skill '*'
+claude plugin install flowchad --marketplace Fellowship-dev/flowchad   # Claude Code: skills + subagent
+npx skills add Fellowship-dev/flowchad --skill '*'                     # other agents: skills only
 ```
 
-Installs all skills into the agent directory (`.claude/skills/`, `.cursor/skills/`, etc.).
+Both read `.claude-plugin/plugin.json` (`skills`, `agents`); `marketplace.json` beside it makes the repo its own marketplace. No `SKILL.md` at the repo root: the `skills` CLI would install only that file.
 
 ## Repository Structure
 
@@ -19,7 +20,8 @@ Installs all skills into the agent directory (`.claude/skills/`, `.cursor/skills
 .flowchad/config.yml          # Config template — ships to user projects on install
 .flowchad/templates/          # Example flow YAMLs users copy and customize
 scripts/                      # Portable bash utilities called by skill specs
-agents/flowchad.md            # Claude Code subagent definition (source of truth; users copy it)
+agents/flowchad.md            # Claude Code subagent definition (ships in the plugin)
+.claude-plugin/                # plugin.json + marketplace.json: what the one install line ships
 examples/                     # A whole mockup of a real app (flow-mock), built in CI only
 docs/                         # Agent reference documentation
 specs/                        # Accepted feature specs

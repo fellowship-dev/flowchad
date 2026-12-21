@@ -1,0 +1,11 @@
+{
+  "name": "flowchad",
+  "description": "Drop-in AI QA for any web project — opinionated flow walks judged against rules with sources, measures to value, and a gate before human testing",
+  "author": { "name": "Fellowship", "url": "https://github.com/Fellowship-dev" },
+  "homepage": "https://github.com/Fellowship-dev/flowchad#readme",
+  "repository": "https://github.com/Fellowship-dev/flowchad",
+  "license": "MIT",
+  "keywords": ["qa", "ux", "user-flows", "playwright", "skills"],
+  "skills": ["./.flowchad/skills/"],
+  "agents": ["./agents/flowchad.md"]
+}

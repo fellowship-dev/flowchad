@@ -1,0 +1,12 @@
+{
+  "name": "flowchad",
+  "owner": { "name": "Fellowship", "url": "https://github.com/Fellowship-dev" },
+  "description": "FlowChad: the skills and the subagent in one plugin",
+  "plugins": [
+    {
+      "name": "flowchad",
+      "source": "./",
+      "description": "Drop-in AI QA for any web project — opinionated flow walks judged against rules with sources, measures to value, and a gate before human testing"
+    }
+  ]
+}

@@ -171,7 +171,14 @@ Then ask ONLY what's missing. **URL priority is localhost > staging > production
 
 ## Phase 3: Scaffold
 
-After user answers, populate the existing `.flowchad/` structure.
+After user answers, populate `.flowchad/`. On a first run it does not exist yet; create it:
+
+```bash
+mkdir -p .flowchad/flows
+[ -f .flowchad/config.yml ] || printf 'name: %s\nurl: http://localhost:3000\ntype: website\n' "$(basename "$(pwd)")" > .flowchad/config.yml
+```
+
+`.flowchad/` is committed. Walk output can hold signed-in screens, so `/flow-walk` and `/flow-atlas` add `snapshots/`, `reports/` and `atlas/` to `.flowchad/.gitignore` before they write anything.
 
 ### Update config.yml
 

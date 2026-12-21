@@ -4,7 +4,9 @@
 
 Flowchad is a **skills package**, not an application. There is no source code to compile or run and no build step; the few shipped scripts have tests in `tests/`. The product is a set of AI-readable SKILL.md files that agents execute when users invoke slash commands.
 
-Skills are installed into user projects via `npx skills add` and live in the agent's skill directory (`.claude/skills/`, `.cursor/skills/`, etc.). The flowchad repo is the upstream source for those files.
+Claude Code users install the repo as a plugin (`claude plugin install flowchad --marketplace Fellowship-dev/flowchad`); other agents install the skills with `npx skills add`, which puts them in the agent's skill directory (`.claude/skills/`, `.cursor/skills/`, etc.). The flowchad repo is the upstream source for those files.
+
+`.claude-plugin/plugin.json` is the one list of what ships: `skills` points at `.flowchad/skills/` and `agents` at `agents/flowchad.md`. Claude Code reads it, and so does the `skills` CLI (it reads `skills` paths from `.claude-plugin/plugin.json` and `marketplace.json`). `.claude-plugin/marketplace.json` lists the repo itself (`source: "./"`) as its one plugin, so the repository is both marketplace and plugin. The repo root must not hold a `SKILL.md`: the `skills` CLI treats a root `SKILL.md` as the whole package and stops looking. `tests/manifest_test.mjs` checks all of this, and the `install` job in `tests.yml` installs both ways from the checkout.
 
 ## Two Types of Flowchad Documents
 
