@@ -91,6 +91,10 @@ A build made by a flowchad from before this contract has no `window.mount`, so n
 state can be asked of it: a pull request's base, say, when the pull request moves
 flowchad's pin. `sides.mjs` and the atlas then say the two are **not comparable**,
 with that reason, and do not fail; build both refs with one flowchad to compare them.
+Only the base may be not comparable. The proposal (the head, or any `--build`) is
+built by this flowchad and must mount: one that does not, because its entry throws
+or never calls `mock.gallery`, fails as **the proposal does not mount**, with what
+it threw.
 
 When the app retries failed calls with a wait, skip the wait while `mock.hurry()`
 is true; keep the number of tries.

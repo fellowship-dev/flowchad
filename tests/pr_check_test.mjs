@@ -25,10 +25,16 @@ const sides = (states) => ({ builds: { before: 'b', after: 'a' }, states });
 const SAME = { verdict: 'same', says: 'Nothing differs.' };
 
 test('refs that are not comparable at all (a base from before the mount contract) are said, and never fail', () => {
-  const { comment, status } = summarize({ name: 'shop', refs: refs(), sides: { builds: { before: 'b', after: 'a' }, apart: 'Today’s page: it was built before flowchad’s mount contract (no window.mount)', states: {} } });
+  const { comment, status } = summarize({ name: 'shop', refs: refs(), sides: { builds: { before: 'b', after: 'a' }, apart: 'Today’s page: it was built before flowchad’s mount contract (no window.mount)', side: 'before', states: {} } });
   assert.equal(status.state, 'success');
   assert.match(status.description, /^Not comparable: Today’s page: it was built before flowchad’s mount contract/);
   assert.match(comment, /\*\*Not comparable: Today’s page: it was built before/); assert.doesNotMatch(comment, /No state differs|The check fails/);
+});
+test('a proposal that does not mount fails, said as it is, and is never "not comparable"', () => {
+  const { comment, status } = summarize({ name: 'shop', refs: refs(), sides: { builds: { before: 'b', after: 'a' }, apart: 'the proposal does not mount: it threw while it loaded (boom), so it has no window.mount', side: 'after', states: {} } });
+  assert.equal(status.state, 'failure');
+  assert.match(status.description, /^the proposal does not mount: it threw while it loaded \(boom\)/);
+  assert.match(comment, /The check fails:\n\n- the proposal does not mount: /); assert.doesNotMatch(comment, /Not comparable|built before|No state differs/);
 });
 test('only the states that are not the same are listed, and a difference passes', () => {
   const { comment, status } = summarize({ name: 'shop', refs: refs(), sides: sides({ 'cart.empty': SAME, 'cart.full': { verdict: 'differs', says: 'Only the proposal shows “Pay | now”.' }, 'cart.paying': SAME }), gallery: 'https://g/1', run: 'https://r/1' });

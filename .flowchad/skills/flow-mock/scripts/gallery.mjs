@@ -10,13 +10,25 @@
 
 // A build made before this contract (an older flowchad, such as a pull request's base in
 // a repository that moves its pin) has no window.mount, and cannot be brought to a state.
-// Such a build is not comparable with one that has it: said with this reason, never a fault.
+// Such a base is not comparable with a head that has it: said with this reason, never a
+// fault. The proposal is built by this flowchad, so it must mount: one that does not is
+// a fault, said as it is (the proposal does not mount: …), never "built before".
 export const UNMOUNTABLE = 'it was built before flowchad’s mount contract (no window.mount), so no state can be asked of it: build it again with this flowchad to compare it';
+export const NO_MOUNT = 'it has no window.mount: its app never called mock.gallery';
+export const proposalFails = (why) => `the proposal does not mount: ${why}`;
 
-// Whether the build at `url` (its app.html) can be mounted: one visit that mounts nothing.
-export async function canMount(page, url) {
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
-  return page.evaluate(() => typeof window.mount === 'function');
+// Why the build at `url` (its app.html) cannot be mounted, or '' when it can: one visit
+// that mounts nothing. A page that throws while it loads says what it threw; one that
+// loads quietly without window.mount is a build of an older flowchad, unless it is the
+// proposal (`proposal`), which is this flowchad's own build.
+export async function unmountable(page, url, { proposal = false } = {}) {
+  const thrown = []; const heard = (e) => thrown.push(e.message.split('\n')[0]); page.on('pageerror', heard);
+  try {
+    await page.goto(url, { waitUntil: 'load' });
+    if (await page.evaluate(() => typeof window.mount === 'function')) return '';
+    if (thrown.length) return `it threw while it loaded (${thrown[0]}), so it has no window.mount`;
+    return proposal ? NO_MOUNT : UNMOUNTABLE;
+  } finally { page.off('pageerror', heard); }
 }
 
 export const storyOf = (way) => ({ story: way.scenario, props: { steps: way.steps } }); // a path, as explore.mjs found it
@@ -31,5 +43,5 @@ export async function mountStory(page, url, { story, props = {} }, { timeout = 2
   }, [story, props]);
   let timer;
   const late = new Promise((go) => { timer = setTimeout(() => go(`the page did not come to rest in ${timeout / 1000} seconds`), timeout); });
-  try { return (await Promise.race([mounting.catch((e) => e.message.split('\n')[0]), late])) ?? UNMOUNTABLE; } finally { clearTimeout(timer); }
+  try { return (await Promise.race([mounting.catch((e) => e.message.split('\n')[0]), late])) ?? NO_MOUNT; } finally { clearTimeout(timer); }
 }

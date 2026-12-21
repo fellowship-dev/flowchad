@@ -11,10 +11,11 @@
 //       --plan <plan.mjs> --flows <folder> --report <report.json> --out <folder> [--workers 6]
 //
 // The report is explore.mjs's, or any file with its `paths`. Writes sides.json, for
-// page.mjs, and before/ and after/, two sides that flow-diff can read. A side built before
-// the mount contract (gallery.mjs) is not comparable: sides.json then has `apart`, the
-// reason, and no states. Exit: 0 both were compared in every state, or are not comparable,
-// 1 in one they could not be, 2 bad input.
+// page.mjs, and before/ and after/, two sides that flow-diff can read. A side that cannot
+// be mounted (gallery.mjs) leaves sides.json with `apart`, the reason, `side`, and no
+// states: today's page built before the mount contract is not comparable; a proposal that
+// does not mount is a fault. Exit: 0 both were compared in every state, or today's page is
+// not comparable, 1 in one they could not be or the proposal does not mount, 2 bad input.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,7 +28,7 @@ import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { buildId, pageData, sumOf } from './page.mjs';
 import { clock } from './clock.mjs';
 import { eyes } from './read.mjs';
-import { UNMOUNTABLE, canMount, mountStory } from './gallery.mjs';
+import { mountStory, proposalFails, unmountable } from './gallery.mjs';
 import { PRESSED_AT, SIZES } from './photograph.mjs';
 
 const quoted = (list) => { const cut = list.slice(0, 3).map((t) => `“${t.length > 60 ? `${t.slice(0, 60).replace(/\W+\w*$/, '')}…` : t}”`); if (list.length > 3) cut.push(`${list.length - 3} more`); return cut.length < 2 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut.at(-1)}`; };
@@ -358,12 +359,17 @@ function setAside(pair) {
   for (const l of both) l.page = l.page.filter((n, i) => !(level ? all.has(i) : l.varies.includes(i)));
 }
 
-// Why the two sides are not comparable at all, or null: a side that cannot be mounted.
+// Why the two sides cannot be compared at all, or null: a side that cannot be mounted.
+// Only today's page (the base) may be apart; a proposal that does not mount is a fault
+// ({ side: 'after', why: 'the proposal does not mount: …' }), said before the base's.
 export async function notComparable(browser, sides) {
+  const why = {};
   for (const [side, dir] of Object.entries(sides)) {
     const page = await browser.newPage();
-    try { if (!await canMount(page, pathToFileURL(path.resolve(dir, 'app.html')).href)) return `${side === 'before' ? 'Today’s page' : 'The proposal'}: ${UNMOUNTABLE}`; } finally { await page.close(); }
+    try { why[side] = await unmountable(page, pathToFileURL(path.resolve(dir, 'app.html')).href, { proposal: side === 'after' }); } finally { await page.close(); }
   }
+  if (why.after) return { side: 'after', why: proposalFails(why.after) };
+  if (why.before) return { side: 'before', why: `Today’s page: ${why.before}` };
   return null;
 }
 
@@ -423,8 +429,9 @@ async function main(argv) {
   const apart = await notComparable(browser, { before, after });
   if (apart) {
     await browser.close(); fs.mkdirSync(out, { recursive: true });
-    fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, apart, states: {} }, null, 1)}\n`);
-    process.stdout.write(`Not comparable: ${apart}\n`); return;
+    fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, apart: apart.why, side: apart.side, states: {} }, null, 1)}\n`);
+    if (apart.side === 'after') { process.stdout.write(`${apart.why}\n`); process.exitCode = 1; } else process.stdout.write(`Not comparable: ${apart.why}\n`);
+    return;
   }
   const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out, tell: (line) => process.stderr.write(`${line}\n`) }); await browser.close();
   fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, states: found }, null, 1)}\n`);

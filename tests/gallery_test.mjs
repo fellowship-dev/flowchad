@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { UNMOUNTABLE, canMount, mountStory } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
+import { NO_MOUNT, UNMOUNTABLE, mountStory, unmountable } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
 import { notComparable } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
 
 const PW = process.env.PLAYWRIGHT_DIR || process.cwd();
@@ -46,6 +46,10 @@ const url = pathToFileURL(path.join(tmp, 'app.html')).href;
 const old = path.join(tmp, 'old'); fs.mkdirSync(old);
 fs.writeFileSync(path.join(old, 'app.html'), '<!doctype html><body><div id="root"><ul><li>An item</li></ul></div><script>globalThis.flowMock = { ready: true };</script></body>');
 const now = path.join(tmp, 'now'); fs.mkdirSync(now); fs.copyFileSync(path.join(tmp, 'app.html'), path.join(now, 'app.html'));
+// A head of this flowchad whose entry throws before it calls mock.gallery: it must fail, not pass as old.
+const bad = path.join(tmp, 'bad'); fs.mkdirSync(bad);
+fs.writeFileSync(path.join(bad, 'app.html'), fs.readFileSync(path.join(tmp, 'app.html'), 'utf8').replace('let root;\nmock.gallery({', "throw new Error('the entry would not load');\nlet root;\nmock.gallery({"));
+const refsOf = (file, base, head) => fs.writeFileSync(file, JSON.stringify({ refs: [{ name: 'base', ref: 'main', sha: 'a', built: true, dir: path.basename(base) }, { name: 'head', ref: 'pr', sha: 'b', built: true, dir: path.basename(head) }] }));
 
 const browser = await chromium.launch();
 const fresh = async () => (await browser.newContext()).newPage();
@@ -79,23 +83,42 @@ try {
     const frame = await (await page.waitForSelector('iframe')).contentFrame(); await frame.waitForFunction(() => globalThis.flowMock?.ready);
     assert.equal(await lit(frame), 'f.none');
   });
-  await test('a build from before the mount contract is not comparable, with the reason', async () => {
-    assert.equal(await canMount(await fresh(), url), true);
-    assert.equal(await canMount(await fresh(), pathToFileURL(path.join(old, 'app.html')).href), false);
-    assert.equal(await mountStory(await fresh(), pathToFileURL(path.join(old, 'app.html')).href, { story: 'usual' }), UNMOUNTABLE);
-    assert.equal(await notComparable(browser, { before: old, after: now }), `Today’s page: ${UNMOUNTABLE}`);
+  await test('a base from before the mount contract is not comparable, with the reason', async () => {
+    assert.equal(await unmountable(await fresh(), url), '');
+    assert.equal(await unmountable(await fresh(), pathToFileURL(path.join(old, 'app.html')).href), UNMOUNTABLE);
+    assert.equal(await mountStory(await fresh(), pathToFileURL(path.join(old, 'app.html')).href, { story: 'usual' }), NO_MOUNT);
+    assert.deepEqual(await notComparable(browser, { before: old, after: now }), { side: 'before', why: `Today’s page: ${UNMOUNTABLE}` });
     assert.equal(await notComparable(browser, { before: now, after: now }), null);
+  });
+  await test('a proposal whose entry throws does not mount: a fault, said as it is', async () => {
+    assert.match(await unmountable(await fresh(), pathToFileURL(path.join(bad, 'app.html')).href, { proposal: true }), /^it threw while it loaded \(.*the entry would not load\)/);
+    for (const before of [now, old]) {
+      const got = await notComparable(browser, { before, after: bad });
+      assert.equal(got.side, 'after'); assert.match(got.why, /^the proposal does not mount: it threw while it loaded \(.*the entry would not load\)/);
+    }
+    assert.deepEqual(await notComparable(browser, { before: now, after: old }), { side: 'after', why: `the proposal does not mount: ${NO_MOUNT}` });
   });
 } finally { await browser.close(); }
 
 await test('the atlas takes no screen of such a build, misses none, and says why', () => {
   const screens = path.join(tmp, 'screens.json'); const shots = path.join(tmp, 'shots');
   fs.writeFileSync(screens, JSON.stringify({ screens: { 'f.shown': { '*': { scenario: 'usual', steps: [answer] } } } }));
-  const r = spawnSync(process.execPath, [path.join(here, '../.flowchad/skills/flow-atlas/scripts/photograph-mockups.mjs'), '--build', `base=${old}`, '--build', `head=${now}`, '--screens', screens, '--out', shots], { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_DIR: PW } });
+  const refs = path.join(tmp, 'refs-old.json'); refsOf(refs, old, now);
+  const r = spawnSync(process.execPath, [path.join(here, '../.flowchad/skills/flow-atlas/scripts/photograph-mockups.mjs'), '--refs', refs, '--screens', screens, '--out', shots], { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_DIR: PW } });
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   const got = JSON.parse(fs.readFileSync(path.join(shots, 'shots.json'), 'utf8'));
   assert.deepEqual(got.apart, [{ build: 'base', why: UNMOUNTABLE }]); assert.deepEqual(got.missed, []);
   assert.deepEqual(Object.keys(got.shots), ['head f.shown']); assert.match(r.stdout, /1 not comparable/);
+});
+
+await test('a head that does not mount misses every screen, with the true reason, and fails', () => {
+  const screens = path.join(tmp, 'screens.json'); const shots = path.join(tmp, 'shots-bad'); const refs = path.join(tmp, 'refs-bad.json'); refsOf(refs, now, bad);
+  const r = spawnSync(process.execPath, [path.join(here, '../.flowchad/skills/flow-atlas/scripts/photograph-mockups.mjs'), '--refs', refs, '--screens', screens, '--out', shots], { encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_DIR: PW } });
+  assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
+  const got = JSON.parse(fs.readFileSync(path.join(shots, 'shots.json'), 'utf8'));
+  assert.deepEqual(got.apart, []); assert.deepEqual(Object.keys(got.shots), ['base f.shown']);
+  assert.ok(got.missed.length > 0 && got.missed.every((m) => m.build === 'head' && /^the proposal does not mount: it threw while it loaded/.test(m.why)), JSON.stringify(got.missed));
+  assert.doesNotMatch(r.stdout, /not comparable|built before/);
 });
 
 

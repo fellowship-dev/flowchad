@@ -16,8 +16,9 @@
 // is the base and the last the head. The status fails when a ref was not built, the
 // head's charts and tables disagree, the atlas was not written or misses a screen, or a
 // state could not be compared; a state that differs, or is not comparable, never fails it,
-// and nor do two refs that are not comparable at all (sides.json's `apart`: a base built
-// before flowchad's mount contract, when the pull request moves flowchad's pin).
+// and nor do two refs that are not comparable at all (sides.json's `apart` with side
+// "before": a base built before flowchad's mount contract, when the pull request moves
+// flowchad's pin). A proposal that does not mount (`apart` of any other side) fails it.
 // post sets the commit status on the head's commit (status.json's sha, or HEAD_SHA), then
 // finds this check's comment by its marker and its author and edits it, or writes it once.
 // It reads GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN, PR_NUMBER, COMMENT_AUTHOR
@@ -67,7 +68,8 @@ export function summarize({ name, refs, sides = null, ways = null, charts = 'ok'
   else if (atlas === 'none') fails.push('no atlas was written (compare-refs.sh, in the run)');
   else if (atlas !== 'ok') fails.push('the atlas misses a screen or does not read right (its end, and the run, say what)');
   let states = []; let sum = null;
-  if (sides?.apart) sum = `Not comparable: ${sides.apart}`;
+  if (sides?.apart && sides.side === 'before') sum = `Not comparable: ${sides.apart}`;
+  else if (sides?.apart) fails.push(sides.apart); // only the base may be apart: a proposal that does not mount is a fault
   else if (sides) {
     const apart = new Set(ways?.apart || []);
     states = Object.entries(sides.states || {}).map(([id, s]) => (apart.has(id) ? { id, verdict: 'apart', says: APART } : { id, ...s }));

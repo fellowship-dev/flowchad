@@ -13,9 +13,11 @@
 // screens.json: { "screens": { "<state id>": { "<build>": { "scenario": "...",
 //   "steps": [...], "nearest": true? } } } }. A build that is not given is skipped. The
 // build "*" is the way for every build the state does not name: a build that does not
-// get there by it does not have that state, which is said (absent), not a fault. A build
-// made before flowchad's mount contract cannot be brought to any state: it is not
-// comparable (apart, with the reason), and none of its screens is taken or missed.
+// get there by it does not have that state, which is said (absent), not a fault. A ref
+// before the last, made before flowchad's mount contract, cannot be brought to any state:
+// it is not comparable (apart, with the reason), and none of its screens is taken or
+// missed. The last ref, and any --build, is this flowchad's: one that does not mount has
+// every screen missed (the proposal does not mount: …).
 // Writes <out>/shots.json and one JPEG per screen and phone.
 // Exit: 0 every screen asked of a build by name taken, 1 some missed (listed in shots.json), 2 bad input.
 
@@ -25,7 +27,7 @@ import { createRequire } from 'node:module';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { buildId } from '../../flow-mock/scripts/page.mjs';
 import { serve } from '../../flow-mock/scripts/photograph.mjs';
-import { UNMOUNTABLE, canMount, mountStory } from '../../flow-mock/scripts/gallery.mjs';
+import { mountStory, proposalFails, unmountable } from '../../flow-mock/scripts/gallery.mjs';
 import { SIZES, shotKey, slug } from './mockup-atlas.mjs';
 
 export class ShotError extends Error {}
@@ -92,12 +94,20 @@ async function main(argv) {
   fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch(); const shots = {}; const missed = []; const absent = [];
   const served = Object.fromEntries(await Promise.all(Object.entries(builds).map(async ([name, dir]) => [name, await serve(dir)])));
-  const apart = [];
+  const apart = []; const broken = new Set();
+  const base = new Set((refs || []).slice(0, -1).map((r) => r.name)); // only these may be apart
   for (const [name, { url }] of Object.entries(served)) {
     const page = await browser.newPage();
-    try { if (!await canMount(page, `${url}app.html`)) { apart.push({ build: name, why: UNMOUNTABLE }); process.stdout.write(`${name}: not comparable: ${UNMOUNTABLE}\n`); } } finally { await page.close(); }
+    try {
+      const why = await unmountable(page, `${url}app.html`, { proposal: !base.has(name) });
+      if (why && base.has(name)) { apart.push({ build: name, why }); process.stdout.write(`${name}: not comparable: ${why}\n`); }
+      else if (why) {
+        broken.add(name); process.stdout.write(`${name}: ${proposalFails(why)}\n`);
+        for (const one of list.filter((o) => o.build === name)) for (const size of Object.keys(SIZES)) missed.push({ build: name, state: one.state, size, why: proposalFails(why) });
+      }
+    } finally { await page.close(); }
   }
-  for (const one of list.filter((o) => !apart.some((a) => a.build === o.build))) {
+  for (const one of list.filter((o) => !broken.has(o.build) && !apart.some((a) => a.build === o.build))) {
     const entry = { nearest: one.nearest, checked: true, notes: [] };
     for (const size of Object.keys(SIZES)) {
       const file = `${one.build}-${slug(one.state)}-${size}.jpg`;
