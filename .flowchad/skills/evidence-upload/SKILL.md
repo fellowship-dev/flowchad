@@ -64,9 +64,10 @@ Locate the script inside this skill's directory (path depends on how the skill
 was installed):
 
 ```bash
-UPLOAD=$(ls .flowchad/skills/evidence-upload/scripts/upload_evidence.sh \
-            .claude/skills/evidence-upload/scripts/upload_evidence.sh \
-            .agents/skills/evidence-upload/scripts/upload_evidence.sh 2>/dev/null | head -1)
+# One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+UPLOAD=$(flowchad_skill evidence-upload/scripts/upload_evidence.sh)
 
 bash "$UPLOAD" --prefix "sign-up/2026-03-24" --alt "Step 1" \
   ".flowchad/snapshots/2026-03-24-sign-up/step-01-navigate.png"

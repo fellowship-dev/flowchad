@@ -27,7 +27,7 @@ The argument is a GitHub issue reference. If the project has a default repo conf
 Parse the argument to extract `OWNER`, `REPO`, and `ISSUE_NUMBER`:
 
 ```bash
-ARG="$1"
+ARG="$ARGUMENTS"   # Claude Code fills in the skill's argument
 
 # Full URL: https://github.com/owner/repo/issues/42
 if echo "$ARG" | grep -qE '^https://github\.com/'; then
@@ -46,7 +46,7 @@ else
   ISSUE_NUMBER="$ARG"
   FULL_REPO=$(git remote get-url origin 2>/dev/null \
     | sed -E 's|.*github\.com[:/]([^/]+/[^/.]+)(\.git)?$|\1|' \
-    || grep '^repo:' .flowchad/config.yml 2>/dev/null | awk '{print $2}')
+    || sed -n -E 's/^repo:[[:space:]]*"?([^[:space:]"#]+).*/\1/p' .flowchad/config.yml 2>/dev/null | head -1)
 fi
 
 if [ -z "$FULL_REPO" ] || [ -z "$ISSUE_NUMBER" ]; then
@@ -209,19 +209,14 @@ If credentials are not configured, add a comment in the YAML noting manual auth 
 Reproduce on a writable surface whenever one exists. Priority: `environments.staging.url`, then `environments.dev.url`, then top-level `url` if it is localhost. Never fall back to production or to the affected URL's host on your own.
 
 ```bash
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+ENV_FIELD=$(flowchad_skill flow-reproduce/scripts/env_field.sh)
+[ -n "$ENV_FIELD" ] || { echo "flow-reproduce scripts not found: install the flow-reproduce skill"; exit 1; }
 # env_field ENV FIELD -> environments.ENV.FIELD from config.yml; commented lines ignored
-env_field() {
-  awk -v want="$1" -v field="$2" '
-    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
-    { sub(/[[:space:]]+#.*$/, "") }
-    /^[^[:space:]]/ { inenv = ($0 ~ /^environments:[[:space:]]*$/); cur = ""; next }
-    inenv && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { cur = $1; sub(/:$/, "", cur); next }
-    inenv && cur == want && $1 == field ":" { sub(/^[[:space:]]*[A-Za-z_]+:[[:space:]]*/, ""); gsub(/["\047]/, ""); print; exit }
-  ' .flowchad/config.yml 2>/dev/null
-}
+env_field() { sh "$ENV_FIELD" "$@"; }
 BASE_ENV=staging; BASE_URL=$(env_field staging url)
 [ -n "$BASE_URL" ] || { BASE_ENV=dev; BASE_URL=$(env_field dev url); }
-TOP_URL=$(awk '/^url:/ { print $2; exit }' .flowchad/config.yml 2>/dev/null)
+TOP_URL=$(sed -n -E 's/^url:[[:space:]]*"?([^[:space:]"#]+).*/\1/p' .flowchad/config.yml 2>/dev/null | head -1)
 case "$TOP_URL" in http://localhost*|http://127.0.0.1*) [ -n "$BASE_URL" ] || { BASE_ENV=""; BASE_URL="$TOP_URL"; } ;; esac
 BASE_URL="${BASE_URL%/}"
 # Declared mode of that host; localhost without one is local-copy; anything else stays read-only-live
@@ -277,15 +272,15 @@ mkdir -p "$SNAPSHOT_DIR"
 The guard is not optional here either. Find flow-walk's `scripts/guard.mjs` (installed next to this skill); if it cannot be found, stop and say so rather than walk unguarded.
 
 ```bash
-GUARD=$(ls .flowchad/skills/flow-walk/scripts/guard.mjs \
-           .claude/skills/flow-walk/scripts/guard.mjs \
-           .agents/skills/flow-walk/scripts/guard.mjs 2>/dev/null | head -1)
+# One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+GUARD=$(flowchad_skill flow-walk/scripts/guard.mjs)
 [ -n "$GUARD" ] || { echo "flow-walk guard not found: install the flow-walk skill"; exit 1; }
+node "$(dirname "$GUARD")/doctor.mjs" --walk   # exit 1: stop and show its fix lines
 ```
 
 Launch a fresh Chromium; that is the mode the guard was verified in. Attach to a running browser over CDP only when the brief asks for it or the agent's browser is the only one, and pass `attachedOverCDP` to the guard so the report carries that as residual risk.
-
-Run `node <flow-walk>/scripts/doctor.mjs --walk` (next to the guard) first; when it exits 1, stop and show its fix lines.
 
 ```javascript
 const { installGuard } = await import(path.resolve(GUARD));
@@ -402,9 +397,10 @@ Save outcome to `results.json`:
 Upload only when `config.yml` sets `evidence.backend: s3` or the user confirms uploading for this issue. Otherwise skip this step and reference local paths in the comment. Before any upload, open each file and confirm it shows no real account details, tokens or customer data (`flow-walk/references/live-safety.md` §4). Uploads go to a public bucket through the `evidence-upload` skill (`EVIDENCE_*` env secret) and cannot be deleted by the uploader.
 
 ```bash
-UPLOAD=$(ls .flowchad/skills/evidence-upload/scripts/upload_evidence.sh \
-            .claude/skills/evidence-upload/scripts/upload_evidence.sh \
-            .agents/skills/evidence-upload/scripts/upload_evidence.sh 2>/dev/null | head -1)
+# One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+UPLOAD=$(flowchad_skill evidence-upload/scripts/upload_evidence.sh)
 # The script's own gate: evidence.backend: s3 in config.yml, or FLOWCHAD_UPLOAD_CONFIRMED=1 for this run.
 # The script refuses to upload without it too (exit 3), so this is one gate, checked early.
 GIF_URL=""
