@@ -205,12 +205,13 @@ test('1: an axios response-error interceptor that tells, through the same store:
   none(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': api, 'src/App.tsx': REMOVE }, { ...ZUSTAND, axios: '1' }));
 });
 
-test('1: a list loaded through the !ok-telling wrapper reaches the untold lost connection: the read wording names it; through plain fetch it does not', ({ app }) => {
-  const page = `${HOOKS}import { loadOrders } from './orders';\nexport function Orders() { const [orders, setOrders] = useState([]); useEffect(() => { loadOrders().then(setOrders); }, []); return <ul>{orders.map((o) => <li key={o.id}>{o.name}</li>)}</ul>; }`;
+// A read pressed from a button (a screen's opening loads are judged apart, in loadsOf, and never reach shown()).
+test('1: a list loaded by a press through the !ok-telling wrapper reaches the untold lost connection: the read wording names it; through plain fetch it does not', ({ app }) => {
+  const page = `${HOOKS}import { loadOrders } from './orders';\nexport function Orders() { const [orders, setOrders] = useState(null); return <button onClick={() => { loadOrders().then(setOrders); }}>Show orders</button>; }`;
   const f = only(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(BARE), 'src/orders.ts': "import { api } from './lib/api-client';\nexport const loadOrders = () => api.get('/orders');\n", 'src/App.tsx': page }, ZUSTAND), 'quiet-read');
-  assert.match(f.says, /^If “orders” cannot be loaded over a lost connection, the page keeps what it had, or stays empty, and nothing says so; the server's own errors are shown\.$/);
-  const g = only(app({ 'src/orders.ts': "export const loadOrders = () => fetch('/orders').then((r) => r.json());\n", 'src/App.tsx': page }, ZUSTAND), 'quiet-read');
-  assert.match(g.says, /^If “orders” cannot be loaded, the page keeps what it had, or stays empty, and nothing says so\.$/); assert.doesNotMatch(g.says, /lost connection|server's own errors/);
+  assert.match(f.says, /^If “orders” cannot be loaded over a lost connection, the page keeps what it had, or stays empty, and nothing says so; the server's own errors are shown\. It runs after pressing “Show orders”\.$/);
+  const g = only(app({ 'src/orders.ts': "export const loadOrders = () => fetch('/orders').then((r) => { if (!r.ok) throw new Error('no'); return r.json(); });\n", 'src/App.tsx': page }, ZUSTAND), 'quiet-read');
+  assert.match(g.says, /^If “orders” cannot be loaded, the page keeps what it had, or stays empty, and nothing says so\. It runs after pressing “Show orders”\.$/); assert.doesNotMatch(g.says, /lost connection|server's own errors/);
 });
 
 test('1: a plain fetch that tells of nothing keeps the plain wording, with no word of the server', ({ app }) => {
