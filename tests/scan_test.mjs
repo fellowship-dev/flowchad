@@ -300,6 +300,42 @@ test('3: the same with Preact signals kept in a module', ({ app }) => {
   none(app(page("busy.value = true; try { const r = await fetch('/api/enter', { method: 'POST' }); if (!r.ok) throw new Error('x'); } catch (e) { said.value = e.message; } busy.value = false;"), deps));
 });
 
+// shadcn-ui/taxonomy components/billing-form.tsx: the flag is turned on as the opposite of what it was.
+const BILLING = (start, fetched, before = '') => `import * as React from 'react';\nimport { toast } from 'sonner';\nexport function BillingForm() {
+  const [isLoading, setIsLoading] = React.useState<boolean>(${start});
+  async function onSubmit(event) {
+    event.preventDefault();
+    setIsLoading(!isLoading);
+    const response = await ${fetched};
+    if (!response?.ok) {
+      ${before}return toast({ title: 'Something went wrong.', description: 'Please refresh the page and try again.', variant: 'destructive' });
+    }
+    const session = await response.json();
+    if (session) { window.location.href = session.url; }
+  }
+  return <form onSubmit={onSubmit}><button disabled={isLoading}>{isLoading && <span className="spinner" />} Manage Subscription</button></form>;
+}`;
+const PLAIN = "fetch('/api/users/stripe')"; const CAUGHT = "fetch('/api/users/stripe').catch(() => null)";
+
+test('3: a busy flag turned on by setIsLoading(!isLoading) and left on after the failure fires, even when the failure is told', ({ app }) => {
+  const f = only(app(BILLING('false', PLAIN)), 'stuck');
+  assert.equal(f.rule, 3); assert.equal(f.harm, 5); assert.match(f.says, /stays busy|switched off/); assert.doesNotMatch(f.says, /nothing on the screen says so/);
+  const told = only(app(BILLING('false', CAUGHT)), 'stuck'); // the toast is shown, and the button still spins
+  assert.match(told.says, /until the page is reloaded\.$/); assert.doesNotMatch(told.says, /nothing says why/);
+});
+
+test('3: the same flag put back before the toast, or a toggle that starts on, is not left busy', ({ app }) => {
+  assert.ok(!kinds(app(BILLING('false', CAUGHT, 'setIsLoading(false); '))).includes('stuck'));
+  assert.ok(!kinds(app(BILLING('true', PLAIN))).includes('stuck')); // !true is false: the press turns it off
+});
+
+test('3: a dialog opened with setOpen(!open) and no request is no fault', ({ app }) => {
+  none(app(`${HOOKS}export function Menu() {
+  const [open, setOpen] = useState(false);
+  return <div><button onClick={() => setOpen(!open)}>Menu</button>{open && <div role="dialog"><p>Settings</p></div>}</div>;
+}`));
+});
+
 // ---------- 4: sent twice ----------
 
 test('4: a create button live while pending fires; switched off, or guarded, it does not', ({ app }) => {
