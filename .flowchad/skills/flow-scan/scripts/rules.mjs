@@ -2,7 +2,7 @@
 // fault. One request at a time is left unanswered, refused or answered with
 // nothing; the rest of the app is taken to work.
 import { at, spot, visit } from './source.mjs';
-import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bound, called, isLit, obj, sym, treeText } from './machine.mjs';
+import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, obj, sym, treeText } from './machine.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
 const FUEL = 400_000;
@@ -437,8 +437,8 @@ export class Scan {
         if (this.lost(bad, q)) continue;
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         const heard = this.heard(bad, fine, r, h, q);
-        if (heard.told) { noticed = heard.says; this.seen.told++; if (q.write) this.seen.toldWrites++; continue; }
-        const stuck = this.stays(mode.during, bad, fine, r, h, q);
+        const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
+        if (heard.told) { noticed = heard.says; this.seen.told++; if (q.write) this.seen.toldWrites++; if (!stuck) continue; }
         if (heard.part || (heard.unsure && !stuck)) { this.unsureOf(heard.part ? HINGES : heard.stored ? STORED : HANDED, q); continue; }
         this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed });
         break;
@@ -513,22 +513,36 @@ export class Scan {
     return (slot.unread = plain && calls > 0);
   }
 
-  // Something set for the wait that the failure leaves set.
-  stays(during, bad, good, r, h, q) {
-    if (!during) return null; const m = this.m;
-    for (const [slot, v] of during) {
+  // Something set for the wait that the failure leaves set. A success that leaves the page may leave a busy flag set too.
+  stays(during, bad, good, r, h, q, told = false) {
+    if (!during || bad.log.some((e) => e.type === 'go' && e.failed)) return null; const m = this.m; const gone = good.log.some((e) => e.type === 'go');
+    for (const [slot, raw] of during) {
       if (!slot.state && !/\.disabled$/.test(slot.key || '')) continue;
+      const v = this.held(slot, raw, h);
       const s = m.ser(v); if (v.k !== 'lit' || s === m.ser(slot.init ?? FALSE) || v.v === null || v.v === false || v.v === '') continue;
-      const after = bad.writes.get(slot); if (after && m.ser(after) !== s) { if (ways(after).some(([x, when]) => when.length && m.ser(x) === s)) this.unsureOf(HINGES, q); continue; }
-      const fine = good.writes.get(slot); if (!fine || leaves(fine).some((x) => m.ser(x) === s)) continue;
+      const after = bad.writes.get(slot) && this.held(slot, bad.writes.get(slot), h); if (after && m.ser(after) !== s) { if (!told && ways(after).some(([x, when]) => when.length && m.ser(x) === s)) this.unsureOf(HINGES, q); continue; }
+      const fine = good.writes.get(slot) && this.held(slot, good.writes.get(slot), h); const kept = fine && leaves(fine).some((x) => m.ser(x) === s); if (!fine || (kept && !gone)) continue;
       if (!slot.state) return { slot, how: 'dead' };
-      if (!r || r.effect) { if (r?.effect || slot.name) return { slot, how: 'state' }; continue; }
+      if (!r || r.effect) { if (!kept && (r?.effect || slot.name)) return { slot, how: 'state' }; continue; }
       const look = (value) => this.ask((x) => { x.write(slot, value); x.handlers = []; const tree = r.draw(x); const mine = x.handlers.filter((y) => y.node === h.node && y.attr === h.attr); return { text: treeText(tree), tree, off: !mine.length || mine.every((y) => y.disabled?.some((d) => x.truth(d) === true)) }; });
       const a = look(v); const b = look(slot.init ?? UNDEF);
       if (a.tooMuch || b.tooMuch || a.value?.text === b.value?.text) continue;
-      return { slot, how: a.value?.off && !b.value?.off ? 'dead' : 'state', says: words(a.value?.tree || []).find((w) => BUSY_WORD.test(w.s) && !words(b.value?.tree || []).some((y) => y.s === w.s))?.s };
+      const how = a.value?.off && !b.value?.off ? 'dead' : 'state'; const says = words(a.value?.tree || []).find((w) => BUSY_WORD.test(w.s) && !words(b.value?.tree || []).some((y) => y.s === w.s))?.s;
+      // Kept on by a success that leaves the page, it is stuck only if it keeps the screen busy: a spinner, a busy word, something switched off.
+      const busy = (t) => anyNode(t || [], (n) => busyNode(n) || (n.t === 'el' && isLit(n.props?.get('disabled') ?? FALSE, true)));
+      if (kept && how !== 'dead' && !says && !(busy(a.value?.tree) && !busy(b.value?.tree))) continue;
+      return { slot, how, says };
     }
     return null;
+  }
+  // `setBusy(!busy)`: what a state's own negation comes to, worked out from what the state held at the press.
+  // Unless the handler was found under a condition on it, that is the value it starts with.
+  held(slot, v, h) {
+    if (v?.k !== 'sym' || !v.bool || !slot.state || slot.init?.k !== 'lit') return v;
+    const m = this.m; const was = m.assume; m.assume = new Map(h?.assume);
+    if (!m.assume.has(slot.key) && !m.assume.has(`=${slot.key}`)) m.assume.set(`=${slot.key}`, slot.init.v);
+    const t = m.truth(v); m.assume = was;
+    return typeof t === 'boolean' ? bool(t) : v;
   }
 
   twice(h, r, q) {

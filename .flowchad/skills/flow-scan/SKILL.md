@@ -43,7 +43,7 @@ It does not search for patterns. It parses the code and works through every comp
 |------|---------------------|
 | 1 | A request fails and nothing on the screen says so, or a whole list is gone as if it were empty. Also a PUT, PATCH or DELETE the screen sends without a button (autosave), and an error kept in state that nothing reads |
 | 2 | "Nothing here yet", "Not connected", "0" shown while loading or after a failure, as if it were the truth |
-| 3 | A button switched off or a spinner left on for good, because the request threw |
+| 3 | A button switched off or a spinner left on for good, because the request failed, even when the failure is told. A flag set with `setBusy(!busy)` counts from the value it starts with |
 | 4 | A form or button that makes something, live while the first press is under way |
 | 5 | A part of a screen that waits for a value nothing sets |
 | 6 | A link to a page the app does not have |
