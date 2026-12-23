@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseMap, measureMap, mapResults, MapError } from '../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
+import { parseMap, measureMap, mapResults, valueMarks, MapError } from '../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
 import { evaluate, loadRules } from '../.flowchad/skills/flow-gate/scripts/gate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -108,6 +108,37 @@ test('cli writes results and exits 2 on a missing file', () => {
   assert.equal(p.status, 0, p.stderr); assert.match(p.stdout, /Reaches value: yes/);
   assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).flow, 'first-site');
   assert.equal(spawnSync(process.execPath, [script, path.join(dir, 'nope.map.md')]).status, 2);
+});
+
+const MANY = MAP.replace('paste[/Paste one value/]', 'paste[/Paste one value/]:::value').replace('dash --> done([Done])', 'dash --> done([Done])\n  class site value');
+
+test('more than one node marked value: the result names them all and which one was measured to; the measures and the rest are as before', () => {
+  const one = mapResults(MAP, 'first-site'); const r = mapResults(MANY, 'first-site');
+  assert.deepEqual(one.map.values, ['dash']); assert.equal(valueMarks(one.map), '');
+  assert.deepEqual(r.map.values, ['site', 'dash', 'paste']);
+  assert.equal(r.map.value, 'site'); assert.equal(r.value_reachable, true);
+  assert.deepEqual(r.map.path, ['Pricing page', 'Sign-up: email only', 'Wait: confirmation email', 'Which site?']);
+  assert.equal(valueMarks(r.map), '3 steps marked as the value moment; measured to the nearest, “Which site?”');
+  // none of them reached is said too
+  const lost = mapResults('```mermaid\nflowchart TD\n a([Start]) --> b[Form]\n v[Home]:::value\n w[Away]:::value\n```', 'x');
+  assert.equal(lost.map.value, null); assert.equal(valueMarks(lost.map), '2 steps marked as the value moment; none of them is reached');
+  // a result written before the field existed says nothing
+  assert.equal(valueMarks({ value: 'a', path: ['A'] }), '');
+});
+
+test('cli: several value nodes are said in one line, with the same exit; one value node adds no line', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowmap-'));
+  const script = path.join(ROOT, '.flowchad/skills/flow-walk/scripts/flowmap.mjs');
+  const f = path.join(dir, 'many.map.md'); fs.writeFileSync(f, MANY);
+  const out = path.join(dir, 'results.json');
+  const p = spawnSync(process.execPath, [script, f, '--out', out], { encoding: 'utf8' });
+  assert.equal(p.status, 0, p.stderr);
+  assert.equal(p.stdout.split('\n').filter((l) => /marked as the value moment/.test(l)).length, 1, p.stdout);
+  assert.match(p.stdout, /3 steps marked as the value moment; measured to the nearest, “Which site\?”.*one value moment/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')).map.values, ['site', 'dash', 'paste']);
+  const g = path.join(dir, 'one.map.md'); fs.writeFileSync(g, MAP);
+  const q = spawnSync(process.execPath, [script, g], { encoding: 'utf8' });
+  assert.equal(q.status, 0, q.stderr); assert.doesNotMatch(q.stdout, /marked as the value moment/);
 });
 
 console.log(failures ? `\n${failures} flowmap test(s) failed` : '\nall flowmap tests passed');
