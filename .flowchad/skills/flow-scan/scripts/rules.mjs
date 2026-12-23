@@ -440,12 +440,19 @@ export class Scan {
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
         if (heard.told) { noticed = heard.says; this.seen.told++; if (q.write) this.seen.toldWrites++; if (!stuck) continue; }
         if (heard.part || (heard.unsure && !stuck)) { this.unsureOf(heard.part ? HINGES : heard.stored ? STORED : HANDED, q); continue; }
-        this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed });
+        this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, shown: how === 'fail' && q.http && this.shown(call, h, r, q, fine) });
         break;
       }
       if (r && q === asked.find((x) => x.write)) this.twice(h, r, q);
     }
     return good.handlers;
+  }
+
+  // A lost connection goes untold: is a server's error told all the same (a fetch wrapper that tells on !ok and throws)?
+  shown(call, h, r, q, fine) {
+    const bad = call({ key: q.key, how: 'http' }, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
+    if (bad.tooMuch || !bad.hit) return false;
+    const heard = this.heard(bad, fine, r, h, q); return heard.told && !heard.part && !heard.unsure;
   }
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
@@ -578,7 +585,8 @@ export class Scan {
 
   addPress(h, r, q, how, bad, fine, stuck, heard) {
     const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const what = press(h);
-    const server = how === 'http' ? 'the server answers with an error' : /clipboard/.test(q.what) ? 'the browser refuses' : 'the request fails';
+    const net = heard.shown; const also = net ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
+    const server = how === 'http' ? 'the server answers with an error' : /clipboard/.test(q.what) ? 'the browser refuses' : 'the request fails'; const quiet = net ? 'the connection fails' : server; // only the quiet wording narrows
     const label = labelOf(h); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL_CALL.test(split(inner || h.fn.name || '')));
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
     const reads = !q.write; const clip = /clipboard/.test(q.what); const home = homeOf(base.node) || (h.fn.node?.mod ? h.fn.node : base.node);
@@ -593,9 +601,9 @@ export class Scan {
     const says = (f) => {
       const it = f.things.length > 1 ? list(f.things, 'or') : noun ? `“${noun}”` : f.things[0];
       if (f.lie) return `If ${it || 'this'} cannot be loaded, the page says “${f.lie}”, as if that were the truth.`;
-      if (!reads) return inner ? `“${inner}” can fail without a word: the person goes on as if it had worked.${only}` : `${what}: if ${server}, nothing on the screen says so.${only}`;
-      if (inner && !noun && f.things.length) return `“${inner}” goes on without ${list(f.things, 'and')} when ${f.things.length > 1 ? 'they' : 'it'} cannot be loaded, and nothing says that anything is missing.${only}`;
-      return inner ? `If ${it || `“${inner}”`} cannot be loaded, the page keeps what it had, or stays empty, and nothing says so.${only}` : `${what}: if ${server}, nothing on the screen says so.${only}`;
+      if (!reads) return inner ? `“${inner}” can fail without a word${lose}: the person goes on as if it had worked${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
+      if (inner && !noun && f.things.length) return `“${inner}” goes on without ${list(f.things, 'and')} when ${f.things.length > 1 ? 'they' : 'it'} cannot be loaded${net ? ' over a lost connection' : ''}, and nothing says that anything is missing${also}.${only}`;
+      return inner ? `If ${it || `“${inner}”`} cannot be loaded${net ? ' over a lost connection' : ''}, the page keeps what it had, or stays empty, and nothing says so${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
     };
     const key = `quiet ${spot(home)}`; const seg = last(q.path);
     this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: reads ? 2 : 4, things: seg ? [`“${seg}”`] : [], what: noun ? `“${noun}”` : seg && `“${seg}”`, says, after: inner && h.attr !== 'effect' && `${what[0].toLowerCase()}${what.slice(1)}`, sure: r ? 'high' : 'medium', key });
