@@ -471,7 +471,7 @@ test('7: the same outcome, when nothing is drawn for it, fails without a word', 
 
 test('7: a value every run that worked leaves as well tells nobody, whatever it draws', ({ app, scan }) => {
   const j = brew(app, scan, BREW_BUTTON(undefined, 'try { await pourKettle(2); } catch {}\n    setState("hot");'));
-  assert.equal(j.findings.length, 1, JSON.stringify(made(j))); assert.equal(j.read.followed, 1);
+  only(j.findings.filter((f) => f.rule !== 5), 'quiet'); assert.equal(j.read.followed, 1); // rule 5 fires too: this twin never sets “spilled”
 });
 
 // The form is on no page by name: a page draws the blocks its content names, each picked from a list of parts.

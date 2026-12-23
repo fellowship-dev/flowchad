@@ -2,7 +2,7 @@
 // fault. One request at a time is left unanswered, refused or answered with
 // nothing; the rest of the app is taken to work.
 import { at, spot, visit } from './source.mjs';
-import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, obj, sym, treeText } from './machine.mjs';
+import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, lit, obj, sym, treeText } from './machine.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
 const FUEL = 400_000;
@@ -29,6 +29,7 @@ const LOST = 'a request the scan met once and could not reach again to make it f
 const UNTOLD = 'a failed write this app shows nowhere: either it tells of none, or it does so in one place the scan did not find';
 const CENTRAL = "the app's own query client was not found, and it may report every failure";
 const UNLED = 'a request the scan did not follow from a screen to its failure';
+export const TOO_LARGE = /too large to work through/; // every doubt about size says this
 // How much a look at a doubt is worth: first what was tried and could not be settled, last what was never tried.
 export const worth = (why) => (why === UNLED ? 9 : [UNTOLD, HINGES, HANDED, STORED, LOST, CENTRAL].indexOf(why) + 1 || 8);
 // What a call into code that is not here has to be named, to be taken for one that asks a server; it also has to be
@@ -91,7 +92,7 @@ export class Scan {
   late(by = this.end, what = null) { if (Date.now() <= by) return false; this.went.over = true; if (what) this.went.cut.add(what); return true; }
   // A place a person can go and look at, and whether the request there changes something.
   doubt(why, node, writes = false) {
-    if (/too large/.test(why) && this.late(this.m.until)) return;
+    if (TOO_LARGE.test(why) && this.late(this.m.until)) return;
     if (!this.unsure.has(why)) this.unsure.set(why, new Map()); const places = this.unsure.get(why); const id = node ? spot(node) : '?';
     places.set(id, { at: node ? at(node) : '?', writes: writes || !!places.get(id)?.writes });
   }
@@ -457,9 +458,9 @@ export class Scan {
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
   heard(bad, good, r, h = null, q = null) {
-    const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map();
+    const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map(); const always = new Map(); // by slot: every value a run that worked can leave there, and those it leaves whichever way it goes
     const id = (e) => `${e.type} ${e.node ? spot(e.node) : ''}`;
-    for (const e of good.log) { if (e.may) sometimes.add(id(e)); else ok.add(id(e)); if (e.slot && e.val) { if (!states.has(e.slot)) states.set(e.slot, new Set()); for (const v of leaves(e.val)) if (!e.may || v.k === 'lit') states.get(e.slot).add(m.ser(v)); } if (e.type === 'dom' && !e.may) ok.add(`${e.key} ${m.ser(e.val)}`); }
+    for (const e of good.log) { if (e.may) sometimes.add(id(e)); else ok.add(id(e)); if (e.slot && e.val) { if (!states.has(e.slot)) { states.set(e.slot, new Map()); always.set(e.slot, new Set()); } const all = leaves(e.val); for (const v of all) if (!e.may || v.k === 'lit') states.get(e.slot).set(m.ser(v), v); if (!e.may && all.length === 1) always.get(e.slot).add(m.ser(all[0])); } if (e.type === 'dom' && !e.may) ok.add(`${e.key} ${m.ser(e.val)}`); }
     const fresh = (e) => !ok.has(id(e)) && !(e.may && !e.when.length && sometimes.has(id(e)));
     let unsure = false; const out = { told: false, part: false, unsure: false, done: null, reverts: false }; const tells = [];
     const before = new Map();
@@ -473,8 +474,8 @@ export class Scan {
         case 'boundary': tells.push(e.when); break;
         case 'state': {
           if (this.unread(e.slot)) { out.kept = e.slot.name; break; }
-          const other = states.get(e.slot) || new Set(); const init = m.ser(e.slot.init ?? UNDEF); const was = h?.assume?.get(`=${e.slot.key}`);
-          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s)) { out.bad = true; continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ if (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
+          const other = states.get(e.slot) || new Map(); const sure = always.get(e.slot); const init = m.ser(e.slot.init ?? UNDEF); const was = h?.assume?.get(`=${e.slot.key}`);
+          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s)) { out.bad = true; continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ if (s === init || s === e.slot.key || (other.has(s) && (sure.has(s) || !this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h))) || (was !== undefined && s === JSON.stringify(was))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
           break;
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
@@ -498,6 +499,20 @@ export class Scan {
     if (h && h.attr === 'action') unsure = true;
     out.unsure = unsure; out.rejects = !!rejects;
     return out;
+  }
+
+  // A value the failure leaves, that a run that worked leaves on some of its paths only (an answer that is not the
+  // expected one ends where a lost connection does). It tells the person when the screen it gives is not the one they
+  // had before, nor one another path of that run gives, and what it adds says nothing of success. Where the scan has
+  // no screen to draw, it is taken as before: for telling nobody.
+  apart(slot, v, rest, r, h) {
+    if (!r || r.effect || !slot.state || v.k !== 'lit') return false;
+    const was = h?.assume?.get(`=${slot.key}`);
+    const show = (x) => { const g = this.ask((m) => { m.write(slot, x); const tree = r.draw(m); return { text: treeText(tree), said: words(tree).map((w) => w.s) }; }); return g.tooMuch || !g.value ? null : g.value; };
+    const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
+    if (!mine || others.some((o) => !o || o.text === mine.text)) return false;
+    const known = new Set(others.flatMap((o) => o.said));
+    return !mine.said.some((w) => !known.has(w) && DONE.test(w) && !SORRY.test(w));
   }
 
   // State nothing reads, when the source shows it plainly: its name is never used again, or it only leaves a hook and

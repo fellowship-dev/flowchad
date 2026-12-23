@@ -84,6 +84,7 @@ export class Machine {
     this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
     this.dropped = []; // statements of a file given up as too large, and where a conditional that held code was
+    this.top = null; // the statement of a file being read, while it is
     this.bulk = 0; // the size of the conditionals met under a short name, since either() last asked
     this.fuel = Infinity; this.mode = null; this.initial = false; this.depth = 0;
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
@@ -160,13 +161,13 @@ export class Machine {
     const size = x.length + y.length + this.bulk; if (size <= LONG) return v;
     // Too long to carry as text: it goes by a short name. Both sides are kept only when one holds something to draw,
     // press or run, and only up to HEAVY; anything else becomes one unknown, and what held code is named as given up.
-    const short = `either ${brief(c.key + x + y, 20)}`; const code = this.bulk > 0 || holds(a) || holds(b);
+    const short = `either ${brief(c.key + (c.neg ? y + x : x + y), 20)}`; // the sides in the order they are kept, so the same written the other way round has the same name and its opposite has not const code = this.bulk > 0 || holds(a) || holds(b);
     if (code && size <= HEAVY) return { ...v, short, size };
     if (code) this.giveUp();
     return sym(short);
   }
-  // The component being drawn, or else the call being worked through, is where a part was given up as too large.
-  giveUp() { const n = this.frames[this.frames.length - 1]?.f.node ?? this.stack[this.stack.length - 1]; if (n?.mod && !this.dropped.includes(n)) this.dropped.push(n); }
+  // The component being drawn, or else the call being worked through, or else the statement of the file being read, is where a part was given up as too large.
+  giveUp() { const n = this.frames[this.frames.length - 1]?.f.node ?? this.stack[this.stack.length - 1] ?? this.top; if (n?.mod && !this.dropped.includes(n)) this.dropped.push(n); }
 
   // ---------- what is known about a value ----------
 
@@ -309,15 +310,17 @@ export class Machine {
     Object.assign(this, { mode: null, initial: true, fuel: 150_000, assume: new Map(), stack: [], frames: [], contexts: [], journals: [], log: [], depth: 0, active: new Map() });
     this.failed.v = false; this.hit.v = false;
     this.hoist(mod.ast.program.body, env);
+    const above = this.top;
     for (const s of mod.ast.program.body) {
       const d = s.type === 'ExportNamedDeclaration' ? s.declaration : s;
       if (!d || s.type === 'ImportDeclaration') continue;
+      this.top = s;
       try {
         if (s.type === 'ExportDefaultDeclaration') env.vars.set('*default*', { v: /Declaration$/.test(d.declaration.type) ? this.define(d.declaration, env) : this.eval(d.declaration, env) });
         else this.stmt(d, env);
       } catch (e) { if (e instanceof Thrown || e instanceof Paused) continue; if (!(e instanceof TooMuch || e instanceof RangeError)) throw e; this.dropped.push(s); if (e instanceof TooMuch) this.fuel = 20_000; }
     }
-    [this.mode, this.initial, this.fuel, this.assume, this.stack, this.frames, this.contexts, this.journals, this.log, this.failed.v, this.hit.v, this.depth, this.active] = keep;
+    [this.mode, this.initial, this.fuel, this.assume, this.stack, this.frames, this.contexts, this.journals, this.log, this.failed.v, this.hit.v, this.depth, this.active] = keep; this.top = above;
     return env;
   }
   exported(mod, name, asker = null, seen = new Set()) {
