@@ -72,7 +72,7 @@ function fromLib(m, spec, name) {
   if (/^(?:ky|ofetch)$/.test(spec)) return client('plain', spec);
   if (name === 'createPortal') return native(name, ([x = NULL]) => x);
   if (spec === '@reduxjs/toolkit') {
-    if (name === 'createAsyncThunk') return native(name, ([type = UNDEF, make = UNDEF]) => asyncThunk(m, type.k === 'lit' ? String(type.v) : m.ser(type), make));
+    if (name === 'createAsyncThunk') return native(name, ([type = UNDEF, make = UNDEF, o = UNDEF]) => asyncThunk(m, type.k === 'lit' ? String(type.v) : m.ser(type), make, o));
     if (name === 'createSlice') return native(name, ([o = UNDEF], node) => slice(m, o, node));
   }
   if (/^(?:react-redux)$/.test(spec)) {
@@ -83,33 +83,47 @@ function fromLib(m, spec, name) {
   return null;
 }
 
-const dispatcher = (m) => native('dispatch', ([a = UNDEF], node) => (a.k === 'fn' || a.thunk ? m.callValue(a, [dispatcher(m), native('getState', () => sym('store'))], node, null) : (m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`))));
+function dispatcher(m) { // `dispatch(c ? one() : other())` is followed down both sides
+  const d = native('dispatch', ([a = UNDEF], node) => { a = m.settle(a); return a.k === 'cond' ? m.choose(a.c, () => d.call([a.a], node), () => d.call([a.b], node)) : a.k === 'fn' || a.thunk ? m.callValue(a, [d, native('getState', () => sym('store'))], node, null) : (m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`)); });
+  return d;
+}
 // Redux Toolkit. What createAsyncThunk makes, dispatched, runs its payload creator. The promise dispatch gives back
 // always resolves, to the rejected action when that failed; only `.unwrap()` rejects. A slice that reduces the rejected
-// action keeps the failure in the store, for screens to read; which screen does, the scan does not follow.
+// action keeps the failure in the store, for screens to read; which screen does, the scan does not follow. A `condition`
+// is read only as a guard against a second send while the first is under way; the first is taken as sent.
 const action = (type) => { const a = native(type, ([payload = UNDEF]) => obj({ type: lit(type), payload })); a.action = type; a.props = new Map([['type', { v: lit(type) }], ['match', { v: native('match', () => sym(`is ${type}`, { bool: true })) }]]); return a; };
-function asyncThunk(m, type, make) {
+function asyncThunk(m, type, make, o) {
   const [fulfilled, rejected] = ['fulfilled', 'rejected'].map((s) => action(`${type}/${s}`));
+  const guarded = isFn(opt(m, o, 'condition')); const busy = { v: false };
   const run = (arg, dispatch, getState, node) => {
+    if (guarded && busy.v) return { ...ok(obj({ type: lit(rejected.action), meta: obj({ arg, requestStatus: lit('rejected'), condition: TRUE }) })), unwrap: fail(obj({ name: lit('ConditionError') })) };
     const api = obj({ dispatch, getState, extra: UNDEF, requestId: sym('requestId', { t: true }), signal: sym('signal', { t: true }), rejectWithValue: native('rejectWithValue', ([v = UNDEF]) => obj({ payload: v }, { rejects: true })), fulfillWithValue: native('fulfillWithValue', ([v = UNDEF]) => v) });
     const p = m.later(false, () => (isFn(make) ? m.callValue(make, [arg, api], node, null) : UNDEF));
-    if (p.s === 'pending') return p;
+    if (p.s === 'pending') { if (guarded) m.write(busy, true); return p; }
     const got = m.settle(p.v); const meta = (status) => obj({ arg, requestStatus: lit(status), rejectedWithValue: bool(!!got.rejects) });
     if (p.s === 'ok' && !got.rejects) return { ...ok(obj({ type: lit(fulfilled.action), payload: p.v, meta: meta('fulfilled') }), p.f), unwrap: ok(p.v, p.f) };
     const payload = got.rejects ? m.get(got, 'payload') : UNDEF;
-    if (m.cases.has(rejected.action)) m.later(true, () => { m.note('unknown', { name: rejected.action, stored: true, node }); return UNDEF; });
-    return { ...ok(obj({ type: lit(rejected.action), payload, error: got.rejects ? obj({ message: lit('Rejected') }) : p.v, meta: meta('rejected') }), true), unwrap: fail(got.rejects ? payload : p.v) };
+    const act = obj({ type: lit(rejected.action), payload, error: got.rejects ? obj({ message: lit('Rejected') }) : p.v, meta: meta('rejected') });
+    if (reduces(m, act, node)) m.later(true, () => { m.note('unknown', { name: rejected.action, stored: true, node }); return UNDEF; });
+    return { ...ok(act, true), unwrap: fail(got.rejects ? payload : p.v) };
   };
   const creator = native(type, ([arg = UNDEF]) => ({ ...native(type, ([dispatch = UNDEF, getState = UNDEF], node) => run(arg, dispatch, getState, node)), thunk: true }));
   creator.action = type; creator.props = new Map([['pending', { v: action(`${type}/pending`) }], ['fulfilled', { v: fulfilled }], ['rejected', { v: rejected }], ['typePrefix', { v: lit(type) }]]);
   return creator;
 }
-// Which action types the slice reduces, in the builder's form or the older object's.
+// Whether a slice reduces this action: by its type, or by a matcher that does not say no to it.
+function reduces(m, act, node) {
+  return [...m.cases].some((c) => {
+    if (typeof c === 'string') return c === m.get(act, 'type').v;
+    try { return m.truth(m.callValue(c, [act], node, null)) !== false; } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; return true; }
+  });
+}
+// Which action types the slice reduces, and its matchers, in the builder's form or the older object's.
 function slice(m, o, node) {
   const extra = opt(m, o, 'extraReducers');
   const keep = (a = UNDEF) => { a = m.settle(a); const type = a.action ?? (a.k === 'lit' ? String(a.v) : null); if (type) m.cases.add(type); };
   if (isFn(extra)) {
-    const b = obj({}); for (const n of ['addCase', 'addMatcher', 'addDefaultCase']) b.props.set(n, { v: native(n, ([a]) => { if (n === 'addCase') keep(a); return b; }) });
+    const b = obj({}); for (const n of ['addCase', 'addMatcher', 'addDefaultCase']) b.props.set(n, { v: native(n, ([a]) => { if (n === 'addCase') keep(a); else if (n === 'addMatcher' && a) m.cases.add(a); return b; }) });
     try { m.callValue(extra, [b], node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; }
   } else if (extra.k === 'obj') for (const k of extra.props.keys()) m.cases.add(k);
   return obj({ name: opt(m, o, 'name') }, { open: true, id: `slice@${spot(node)}` });

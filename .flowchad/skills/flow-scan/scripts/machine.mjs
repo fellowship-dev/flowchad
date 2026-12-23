@@ -69,7 +69,7 @@ export class Machine {
     this.effects = []; this.handlers = []; this.roots = [];
     this.queries = new Map(); this.mutations = new Map(); // what each is told to be, by place
     this.clients = []; this.touched = null; this.frames = [];
-    this.cases = new Set(); // the action types a Redux slice reduces
+    this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
     this.dropped = []; // statements of a file given up as too large
     this.fuel = Infinity; this.mode = null; this.initial = false; this.depth = 0;
