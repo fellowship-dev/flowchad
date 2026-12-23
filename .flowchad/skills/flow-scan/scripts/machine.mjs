@@ -520,7 +520,8 @@ export class Machine {
       case 'AssignmentExpression': {
         if (node.operator === '=') { const v = this.eval(node.right, env); this.assign(node.left, v, env); return v; }
         const was = this.eval(node.left, env); const op = node.operator.slice(0, -1);
-        if (/^(?:\|\||&&|\?\?)$/.test(op)) { const v = this.logical(op, was, () => this.eval(node.right, env)); if (v !== was) this.assign(node.left, v, env); return v; }
+        // `ref.current ??= make()`: a ref that started at null and is filled where it is first used holds what was made.
+        if (/^(?:\|\||&&|\?\?)$/.test(op)) { const v = this.logical(op, was.unset && op !== '&&' ? NULL : was, () => this.eval(node.right, env)); if (v !== was) this.assign(node.left, v, env); return v; }
         const v = this.binary(op, was, this.eval(node.right, env)); this.assign(node.left, v, env); return v;
       }
       case 'SequenceExpression': return node.expressions.reduce((_, e) => this.eval(e, env), UNDEF);

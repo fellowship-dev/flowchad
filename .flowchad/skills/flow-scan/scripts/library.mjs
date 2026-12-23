@@ -177,7 +177,8 @@ function react(m, name) {
       const slot = m.stateSlot(spot(node), m.naming, isFn(make) ? m.callValue(make, [init], node, null) : init); slot.node = node;
       return arr([m.readState(slot), slot.setter ||= native('dispatch', ([a = UNDEF], at) => { m.setState(slot, isFn(reduce) ? m.callValue(reduce, [m.readState(slot), a], at, null) : sym(`after ${m.ser(a)}`), at); return UNDEF; })]);
     });
-    case 'useRef': case 'createRef': return native(name, ([init = name === 'useRef' ? UNDEF : NULL], node) => { const key = `ref ${spot(node)}`; if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`) : init }, { ref: true })); return m.boxes.get(key); });
+    // A ref that starts at null is taken to hold an element, as most do, until the code fills it itself (`unset`).
+    case 'useRef': case 'createRef': return native(name, ([init = name === 'useRef' ? UNDEF : NULL], node) => { const key = `ref ${spot(node)}`; if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : init }, { ref: true })); return m.boxes.get(key); });
     case 'useMemo': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));
     case 'useCallback': case 'useEffectEvent': case 'useDeferredValue': return native(name, ([f = UNDEF]) => f);
     case 'useEffect': case 'useLayoutEffect': case 'useInsertionEffect': return native(name, effect(m));
