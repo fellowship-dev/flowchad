@@ -1,5 +1,6 @@
 // flows_page_test.mjs — flow-diagram/scripts/flows-page.mjs: one Markdown page with
-// every flow of a folder (state charts, flow maps, YAML step flows), and its --check.
+// the flows of a folder that have a chart (state charts, flow maps), the YAML step
+// lists in one short list at the end, the value moment made to stand out, and its --check.
 // Node built-ins only: node tests/flows_page_test.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -102,24 +103,38 @@ const pageOf = (dir) => fs.readFileSync(path.join(dir, '.flowchad/FLOWS.md'), 'u
 const said = (r) => `exit ${r.status}\n${r.stdout}${r.stderr}`;
 const THREE = { 'join.md': STATE, 'first-site.map.md': MAP, 'sign-up.yml': YAML };
 const fenced = (chart) => `\`\`\`mermaid\n${chart}\n\`\`\``;
+// The one line the page adds to a flowchart that marks its value moment and gives the class no look.
+const VALUE_DEF = 'classDef value stroke:#2da44e,stroke-width:4px';
+const STYLED_MAP = `${MAP_CHART}\n  ${VALUE_DEF}`;
+const GREEN = 'the step with the thick green border is the value moment';
+const STEPS_HEAD = '## Step lists with no chart';
+const DRAW = '/flow-diagram <id> --save-map';
+const times = (page, text) => page.split(text).length - 1;
+const heads = (page) => page.split('\n').filter((l) => l.startsWith('## '));
+const rows = (page) => page.split('\n').filter((l) => l.startsWith('|'));
+// what comes after the heading of the step lists
+const stepLists = (page) => page.split(`${STEPS_HEAD}\n`)[1] || '';
 const row = (page, text) => page.split('\n').find((l) => l.startsWith('|') && l.includes(text)) || '';
 
-test('a state chart, a map and a YAML flow make one page, by default at .flowchad/FLOWS.md', () => {
+test('a state chart, a map and a YAML flow make one page, by default at .flowchad/FLOWS.md: the charts in the index, the step list at the end', () => {
   const dir = project(THREE);
   const r = run(dir);
   assert.equal(r.status, 0, said(r));
+  assert.match(r.stdout, /FLOWS\.md · 2 flows, 1 step list with no chart\n$/, said(r));
   const page = pageOf(dir);
   // a marker line says the command wrote it; then the title, and the folder that was read
   assert.match(page, /^<!-- [^\n]*flows-page\.mjs[^\n]* -->\n# User flows\n/);
   assert.ok(page.includes('(flows/)'), 'the page names the folder it read');
-  // one index table, in file-name order
-  const rows = page.split('\n').filter((l) => l.startsWith('|'));
-  assert.equal(rows.length, 5, rows.join('\n'));
-  assert.match(rows[0], /Flow.*Kind.*Value moment/);
-  assert.ok(rows[2].includes('New user sets up their first site') && rows[3].includes('Join a room') && rows[4].includes('New user signs up with email'), rows.join('\n'));
-  // one section per flow, in the same order
-  const heads = page.split('\n').filter((l) => l.startsWith('## '));
-  assert.deepEqual(heads, ['## New user sets up their first site', '## Join a room', '## New user signs up with email']);
+  // one index table, in file-name order, of the flows that have a chart
+  const table = rows(page);
+  assert.equal(table.length, 4, table.join('\n'));
+  assert.match(table[0], /Flow.*Kind.*Value moment/);
+  assert.ok(table[2].includes('New user sets up their first site') && table[3].includes('Join a room'), table.join('\n'));
+  assert.ok(!table.join('\n').includes('New user signs up with email') && !table.join('\n').includes('sign-up'), table.join('\n'));
+  // one section per chart, in the same order, then the step lists, once, after every chart
+  assert.deepEqual(heads(page), ['## New user sets up their first site', '## Join a room', STEPS_HEAD]);
+  assert.ok(page.lastIndexOf('```') < page.indexOf(STEPS_HEAD), 'a chart comes after the step lists');
+  console.log(page.split('\n').map((l) => `     > ${l}`).join('\n'));
 });
 
 test('a state chart: its value moment, its measure, its chart word for word', () => {
@@ -133,28 +148,99 @@ test('a state chart: its value moment, its measure, its chart word for word', ()
   assert.match(r, /2 states/, r);
 });
 
-test('a map: its value moment, its measure, its chart word for word', () => {
+test('a map: its value moment, its measure, its chart word for word with the one line that makes the value moment stand out', () => {
   const dir = project(THREE);
   run(dir);
   const page = pageOf(dir);
-  assert.ok(page.includes(fenced(MAP_CHART)), page);
+  assert.ok(page.includes(fenced(STYLED_MAP)), page);
+  assert.equal(times(page, 'classDef'), 1, page);
   const r = row(page, 'New user sets up their first site');
   assert.match(r, /flow map/);
   assert.ok(r.includes("The dashboard shows the first check of the person's own site."), r);
-  assert.match(r, /3 screens, 1 decision, 1 wait/, r);
+  assert.match(r, /3 screens, 1 decision, 1 wait \|$/, r);
+  // the page says how the value moment is marked, once, between the index and the first flow
+  assert.equal(times(page, GREEN), 1, page);
+  assert.ok(page.indexOf(GREEN) > page.indexOf(r) && page.indexOf(GREEN) < page.indexOf('## '), page);
+  // the flow file is as it was
+  assert.equal(fs.readFileSync(path.join(dir, '.flowchad/flows/first-site.map.md'), 'utf8'), MAP);
 });
 
-test('a YAML flow is listed as steps only, with the command that draws it, and gets no chart', () => {
-  const dir = project(THREE);
-  run(dir);
+test('the value line is added once per chart that needs it: not when the chart styles the class itself, has no value node, or is a state chart', () => {
+  const own = MAP.replace(MAP_CHART, `${MAP_CHART}\n  classDef value fill:#fff`);
+  const shared = MAP.replace(MAP_CHART, `${MAP_CHART}\n  classDef wait,value stroke-width:2px`);
+  const byClass = MAP.replace(':::value', '').replace(MAP_CHART.replace(':::value', ''), `${MAP_CHART.replace(':::value', '')}\n  class dash value`);
+  const none = MAP.replace(':::value', '');
+  const state = STATE.replace('inside --> [*] : leave', 'inside --> [*] : leave\n    class inside value');
+  for (const [name, text, adds] of [['own', own, 0], ['shared', shared, 0], ['by class', byClass, 1], ['none', none, 0], ['state', state, 0]]) {
+    const dir = project({ 'a.map.md': text });
+    if (name === 'state') { fs.rmSync(path.join(dir, '.flowchad/flows/a.map.md')); fs.writeFileSync(path.join(dir, '.flowchad/flows/a.md'), text); }
+    const r = run(dir);
+    assert.equal(r.status, 0, `${name}: ${said(r)}`);
+    const page = pageOf(dir);
+    assert.equal(times(page, VALUE_DEF), adds, `${name}\n${page}`);
+    assert.equal(times(page, GREEN), adds, `${name}\n${page}`);
+    // but for that line, the chart is the file's
+    const chart = text.match(/```mermaid\n([\s\S]*?)\n```/)[1];
+    assert.ok(page.includes(fenced(adds ? `${chart}\n  ${VALUE_DEF}` : chart)), `${name}\n${page}`);
+  }
+  // two maps that need it: one line in each chart, and the page says how it is marked once
+  const two = project({ 'a.map.md': MAP, 'b.map.md': MAP });
+  run(two);
+  assert.equal(times(pageOf(two), VALUE_DEF), 2);
+  assert.equal(times(pageOf(two), GREEN), 1);
+});
+
+test('a map with more than one node marked value says so in its index row and on its own line', () => {
+  const many = MAP.replace('paste[/Paste one value/]', 'paste[/Paste one value/]:::value');
+  const dir = project({ 'first-site.map.md': many, 'join.md': STATE });
+  const r = run(dir);
+  assert.equal(r.status, 0, said(r));
   const page = pageOf(dir);
-  const r = row(page, 'New user signs up with email');
-  assert.match(r, /steps only, no chart yet/, r);
-  assert.ok(page.includes('/flow-diagram sign-up --save-map'), page);
-  assert.ok(page.includes('`/signup`') && page.includes('P0'), page);
-  // only the top-level lines are read
-  assert.ok(!page.includes('/signup/nested') && !page.includes('a nested name') && !page.includes('P9'), page);
-  assert.equal(page.split('```mermaid').length - 1, 2, 'two charts: the YAML flow gets none');
+  const told = '2 steps marked as the value moment; measured to the nearest, “Dashboard with first check”';
+  assert.ok(row(page, 'New user sets up their first site').includes(told), page);
+  assert.equal(times(page, told), 2, page);
+  assert.ok(page.split('\n').some((l) => l.startsWith('Flow map · ') && l.includes(told)), page);
+  // one value node: not a word of it
+  const one = project(THREE);
+  run(one);
+  assert.ok(!pageOf(one).includes('marked as the value moment'));
+});
+
+test('YAML flows are one list at the end: a name linked to its file, the command once, no row, no section, no chart', () => {
+  const dir = project({ ...THREE, 'health.yml': 'steps:\n  - action: navigate\n', 'odd.yaml': 'name: A [new] thing\n' });
+  const r = run(dir);
+  assert.equal(r.status, 0, said(r));
+  assert.match(r.stdout, /2 flows, 3 step lists with no chart\n$/, said(r));
+  const page = pageOf(dir);
+  assert.equal(rows(page).length, 4, 'a step list has a row in the index');
+  assert.deepEqual(heads(page), ['## New user sets up their first site', '## Join a room', STEPS_HEAD]);
+  // the bullets, in file-name order, are the end of the page; a file with no name goes by its id
+  const list = stepLists(page).split('\n').filter((l) => l.startsWith('- '));
+  assert.deepEqual(list, ['- [`health`](flows/health.yml)', '- [A \\[new\\] thing](flows/odd.yaml) (`odd`)', '- [New user signs up with email](flows/sign-up.yml) (`sign-up`)']);
+  assert.ok(page.endsWith(`${list[2]}\n`), page);
+  for (const name of ['New user signs up with email', 'health.yml', 'odd.yaml']) assert.equal(times(page, name), 1, `${name}\n${page}`);
+  // how to draw one is said once, with the word that some of these can stay as they are
+  assert.equal(times(page, DRAW), 1, page);
+  assert.equal(times(page, '--save-map'), 1, page);
+  assert.match(stepLists(page), /can stay as it is/);
+  // the top of the page says where they are
+  assert.ok(page.split(STEPS_HEAD)[0].includes('(#step-lists-with-no-chart)') && page.includes('<a id="step-lists-with-no-chart"></a>'), page);
+  // only the top-level name is read, and nothing else of the file is on the page
+  assert.ok(!page.includes('/signup') && !page.includes('a nested name') && !page.includes('P0') && !page.includes('P9') && !page.includes('steps only'), page);
+  assert.equal(times(page, '```mermaid'), 2, 'two charts: a YAML flow gets none');
+});
+
+test('a folder of charts only has no list of step lists, and a folder of step lists only has no index', () => {
+  const charts = project({ 'join.md': STATE, 'first-site.map.md': MAP });
+  assert.match(run(charts).stdout, /· 2 flows\n$/);
+  assert.ok(!pageOf(charts).includes('Step lists') && !pageOf(charts).includes('step-lists') && !pageOf(charts).includes('--save-map'), pageOf(charts));
+  const lists = project({ 'sign-up.yml': YAML });
+  const r = run(lists);
+  assert.equal(r.status, 0, said(r));
+  assert.match(r.stdout, /· 0 flows, 1 step list with no chart\n$/);
+  assert.equal(rows(pageOf(lists)).length, 0, pageOf(lists));
+  assert.deepEqual(heads(pageOf(lists)), [STEPS_HEAD]);
+  assert.equal(run(lists, '--check').status, 0);
 });
 
 test('a file with a chart before and a chart after shows both', () => {
@@ -187,6 +273,8 @@ test('two runs on the same flows write the same bytes, with no date on the page'
   const other = project(THREE);
   run(other);
   assert.equal(pageOf(other), first);
+  // the step lists and the added line are on that page
+  assert.ok(first.includes(STEPS_HEAD) && first.includes(VALUE_DEF));
 });
 
 test('a folder and --out: the page goes where it is told and links back to the flow files', () => {
@@ -208,6 +296,7 @@ test('--check passes on a fresh page and writes nothing', () => {
   const before = fs.statSync(file).mtimeMs;
   const r = run(dir, '--check');
   assert.equal(r.status, 0, said(r));
+  assert.match(r.stdout, /up to date · 2 flows, 1 step list with no chart\n$/, said(r));
   assert.equal(fs.statSync(file).mtimeMs, before);
 });
 
@@ -222,6 +311,13 @@ test('--check fails after a flow file changes, says the page is out of date, and
   assert.equal(lines.length, 1, said(r));
   assert.match(lines[0], /FLOWS\.md.*out of date/);
   assert.equal(pageOf(dir), page);
+  // so is a change to a step list's name, and a new step list
+  for (const [name, text] of [['sign-up.yml', YAML.replace('signs up with email', 'signs up')], ['later.yml', YAML]]) {
+    const lists = project(THREE);
+    run(lists);
+    fs.writeFileSync(path.join(lists, '.flowchad/flows', name), text);
+    assert.equal(run(lists, '--check').status, 1, name);
+  }
   // a new flow file is a change too
   const more = project(THREE);
   run(more);
@@ -250,8 +346,11 @@ test('a flow that cannot be read is on the page with the parser\'s message, and 
   const page = pageOf(dir);
   assert.match(row(page, 'broken.md'), /could not be read/);
   assert.ok(page.includes('nested and parallel states are not read'), page);
+  // it is in the index and has its section before the step lists, not among them
+  assert.ok(page.indexOf('## broken.md') > 0 && page.indexOf('## broken.md') < page.indexOf(STEPS_HEAD), page);
+  assert.ok(!stepLists(page).includes('broken'), page);
   // the flows that can be read are still there
-  assert.ok(page.includes(fenced(STATE_CHART)) && page.includes(fenced(MAP_CHART)));
+  assert.ok(page.includes(fenced(STATE_CHART)) && page.includes(fenced(STYLED_MAP)));
   // and the check keeps failing while it is broken, though the page is fresh
   assert.equal(run(dir, '--check').status, 1);
 });
@@ -276,13 +375,27 @@ test('a YAML flow whose map or state chart is drawn is one flow, not two', () =>
   const r = run(dir);
   assert.equal(r.status, 0, said(r));
   const page = pageOf(dir);
-  assert.deepEqual(page.split('\n').filter((l) => l.startsWith('## ')), ['## New user sets up their first site', '## Join a room', '## New user signs up with email']);
+  assert.deepEqual(heads(page), ['## New user sets up their first site', '## Join a room', STEPS_HEAD]);
   assert.ok(!page.includes('The steps of the first site'), page);
-  assert.ok(!page.includes('/flow-diagram first-site --save-map') && !page.includes('/flow-diagram join --save-map'), 'it names a command already run');
+  assert.deepEqual(stepLists(page).split('\n').filter((l) => l.startsWith('- ')), ['- [New user signs up with email](flows/sign-up.yml) (`sign-up`)'], 'a flow whose chart is drawn is listed as a step list');
   // notes of the same name draw nothing: the steps are still listed
   const notes = project({ 'sign-up.yml': YAML, 'sign-up.md': '# Notes on signing up\n' });
   assert.equal(run(notes).status, 0);
-  assert.match(row(pageOf(notes), 'New user signs up with email'), /steps only, no chart yet/);
+  assert.ok(stepLists(pageOf(notes)).includes('- [New user signs up with email](flows/sign-up.yml)'), pageOf(notes));
+});
+
+test('a chart file that cannot be read does not hide the step list of the same name', () => {
+  const dir = project({ 'sign-up.md': BROKEN, 'sign-up.yml': YAML, 'gone.yml': YAML });
+  fs.rmSync(path.join(dir, '.flowchad/flows/gone.yml'));
+  fs.symlinkSync(path.join(dir, 'nowhere.yml'), path.join(dir, '.flowchad/flows/gone.yml'));
+  const r = run(dir);
+  assert.equal(r.status, 1, said(r));
+  const page = pageOf(dir);
+  assert.match(row(page, 'sign-up.md'), /could not be read/);
+  assert.ok(stepLists(page).includes('- [New user signs up with email](flows/sign-up.yml) (`sign-up`)'), page);
+  // a step list that cannot be read is at the top with the reason, not in the list at the end
+  assert.match(row(page, 'gone.yml'), /could not be read/);
+  assert.ok(!stepLists(page).includes('gone'), page);
 });
 
 test('a page written into the flows folder is not read back as a flow', () => {
@@ -293,7 +406,7 @@ test('a page written into the flows folder is not read back as a flow', () => {
   const r = run(dir, '--out', out);
   assert.equal(r.status, 0, said(r));
   assert.equal(fs.readFileSync(path.join(dir, out), 'utf8'), first);
-  assert.equal(first.split('\n').filter((l) => l.startsWith('## ')).length, 3);
+  assert.deepEqual(heads(first), ['## New user sets up their first site', '## Join a room', STEPS_HEAD]);
   assert.equal(run(dir, '--out', out, '--check').status, 0);
 });
 
@@ -320,11 +433,12 @@ test('a file the system cannot open is named by its place in the flows folder, n
   }
 });
 
-test('a quoted value moment in a YAML flow loses its quotes', () => {
-  const dir = project({ 'a.yml': `${YAML}value_moment: "The dashboard is shown"\n`, 'b.yml': `${YAML}value_moment: 'Their own data'  # later\n` });
+test('a quoted name in a YAML flow loses its quotes and keeps a # inside them; a comment after the value is dropped', () => {
+  const named = (name) => YAML.replace('name: New user signs up with email', `name: ${name}`);
+  const dir = project({ 'a.yml': named('"Fixes issue #12"'), 'b.yml': named("'Their own data'  # later"), 'c.yml': named('Checks the cart # nightly'), 'd.yml': named('"Tab #2 opens" # see the note') });
   assert.equal(run(dir).status, 0);
-  const page = pageOf(dir);
-  assert.ok(page.includes('| The dashboard is shown |') && page.includes('| Their own data |'), page);
+  assert.deepEqual(stepLists(pageOf(dir)).split('\n').filter((l) => l.startsWith('- ')), [
+    '- [Fixes issue #12](flows/a.yml) (`a`)', '- [Their own data](flows/b.yml) (`b`)', '- [Checks the cart](flows/c.yml) (`c`)', '- [Tab #2 opens](flows/d.yml) (`d`)']);
 });
 
 test('a page this command did not write is not overwritten, unless --force', () => {
@@ -344,6 +458,20 @@ test('a page this command did not write is not overwritten, unless --force', () 
   assert.equal(run(dir).status, 0);
 });
 
+test('an empty file at --out was not written by this command either: it is kept, unless --force', () => {
+  const dir = project(THREE);
+  const file = path.join(dir, '.flowchad/FLOWS.md');
+  fs.writeFileSync(file, '');
+  const r = run(dir);
+  assert.equal(r.status, 2, said(r));
+  assert.match(r.stderr, /FLOWS\.md.*--force/);
+  assert.equal(fs.readFileSync(file, 'utf8'), '');
+  assert.equal(run(dir, '--check').status, 1, 'an empty page is out of date');
+  assert.equal(fs.readFileSync(file, 'utf8'), '');
+  assert.equal(run(dir, '--force').status, 0);
+  assert.match(pageOf(dir), /\n# User flows\n/);
+});
+
 test('the OpenSEO example: three flows, each chart as its file has it', () => {
   const flows = path.join(ROOT, 'examples/openseo/flows');
   const out = path.join(tmp, 'openseo/FLOWS.md');
@@ -351,7 +479,7 @@ test('the OpenSEO example: three flows, each chart as its file has it', () => {
   assert.equal(r.status, 0, said(r));
   const page = fs.readFileSync(out, 'utf8');
   const files = fs.readdirSync(flows).filter((f) => f.endsWith('.md')).sort();
-  assert.equal(page.split('\n').filter((l) => l.startsWith('## ')).length, files.length);
+  assert.equal(heads(page).length, files.length);
   for (const f of files) {
     for (const m of fs.readFileSync(path.join(flows, f), 'utf8').matchAll(/```mermaid\n[\s\S]*?\n```/g)) assert.ok(page.includes(m[0]), `${f}: a chart is not on the page as written`);
   }

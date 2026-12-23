@@ -336,6 +336,7 @@ test('7: a thunk awaited without unwrap still says “Saved”; one unwrapped an
 // ---------- a request sent by the object a factory returns ----------
 
 // The sender is a default parameter; the factory returns an object whose method sends, behind a lock of its own.
+// A regression pin: the factory was followed, and these tests were green, before the ref change of #87.
 const SUBMITTER = `export type Outcome = { kind: 'accepted' } | { kind: 'error'; reason: string } | { kind: 'unknown' };
 export const postMessage = (payload: unknown) => fetch('/api/contact', { method: 'POST', body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) });
 export function interpret(ok: boolean, body: { reason?: string } | null): Outcome {
@@ -426,7 +427,32 @@ test('a ref filled after a test of its own, with or without braces, holds what w
   for (const test of ['if (!engine.current) engine.current = createSubmitter();', 'if (engine.current === null) { engine.current = createSubmitter(); }']) assert.deepEqual(made(contact(app, scan, fill(test))), { asks: 1, followed: 1, faults: [], unsure: [] }, test);
 });
 
+// The same factory with no lock of its own: nothing stops a second send.
+const UNLOCKED = SUBMITTER.replace('  let inFlight = false;\n', '').replace('    get busy() { return inFlight; },\n', '').replace('      if (inFlight) return null;\n      inFlight = true;\n', '').replace(' finally { inFlight = false; }', ' catch { return { kind: \'unknown\' }; }');
+const twiceOf = (j) => [...j.findings, ...j.aside].filter((f) => f.kind === 'twice').map((f) => f.says);
+const FILLS = ['engine.current ??= createSubmitter();', 'engine.current ||= createSubmitter();', 'if (engine.current == null) engine.current = createSubmitter();', 'if (engine.current === undefined) { engine.current = createSubmitter(); }'];
+const filled = (fill) => CONTACT({ send: `${fill}\n    const outcome = await engine.current.submit(payload);` });
+
+test('4: a ref filled on first use with an object that has no lock still sends twice, and the scan says so', ({ app, scan }) => {
+  assert.ok(!UNLOCKED.includes('inFlight') && UNLOCKED !== SUBMITTER, 'the fixture still has its lock');
+  app({ 'src/submitter.ts': UNLOCKED, 'src/ContactForm.tsx': CONTACT() }, { react: '19' });
+  const j = scan(); const said = twiceOf(j);
+  assert.equal(said.length, 1, JSON.stringify(made(j)));
+  assert.match(said[0], /sends it twice/);
+  assert.equal(j.read.followed, 1, JSON.stringify(made(j)));
+});
+
+test('a ref filled with ||=, or after a test against null with == or against undefined, is filled like ??=: the lock is seen, and its absence too', ({ app, scan }) => {
+  for (const fill of FILLS) {
+    assert.deepEqual(made(contact(app, scan, filled(fill))), { asks: 1, followed: 1, faults: [], unsure: [] }, fill);
+    app({ 'src/submitter.ts': UNLOCKED, 'src/ContactForm.tsx': filled(fill) }, { react: '19' });
+    const j = scan();
+    assert.match(twiceOf(j).join('\n'), /sends it twice/, `${fill}: ${JSON.stringify(made(j))}`);
+  }
+});
+
 // The form is on no page by name: a page draws the blocks its content names, each picked from a list of parts.
+// A regression pin: the list of parts was followed, and this test was green, before the ref change of #87.
 const PICKED = (form) => ({
   'src/app/page.tsx': "import { readPage } from 'content-kit';\nimport { Blocks } from '../look/Blocks';\nexport default async function Home() { const page = await readPage('home'); return <main><Blocks blocks={page.blocks} /></main>; }\n",
   'src/look/Blocks.tsx': `import { look as house } from './index';

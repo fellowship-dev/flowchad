@@ -7,6 +7,9 @@
 // Map conventions (references/flow-maps.md):
 //   ([Entry or exit])   terminal      [Screen]  screen      {Question?}  decision
 //   ((Wait for email))  wait          A:::value or "class A value" marks the value moment
+//
+// A map has one value moment. When more nodes are marked, the measures are to the
+// nearest, and the output and results.json (map.values) say so; the exit is the same.
 // Edges: -->, ---, -.->, ==>, with |labels| or -- labels -->; "A & B --> C".
 //
 // A state chart (stateDiagram-v2) is a flow file's: use flowfile.mjs.
@@ -103,6 +106,7 @@ export function measureMap({ nodes, edges }) {
   const loops = edges.filter(([a, b]) => onPath.has(a) && onPath.has(b) && pos.get(b) <= pos.get(a)).length;
   return {
     entry, value: target || null, value_reachable: !!target, value_declared: values.length > 0,
+    values: values.map((n) => n.id), // every node marked value, in chart order: a map has one, and more are said
     path: pathIds.map((id) => nodes.get(id).label),
     measures: {
       screens_to_value: target ? count('screen') : null,
@@ -130,9 +134,17 @@ export function mapResult(m, { id, name, value_moment }) {
     value_reachable: m.value_reachable,
     goal_reached: m.value_reachable,
     measures: m.measures,
-    map: { entry: m.entry, value: m.value, path: m.path, dead_ends: m.dead_ends },
+    map: { entry: m.entry, value: m.value, path: m.path, dead_ends: m.dead_ends, values: m.values || [] },
     rule_results: [],
   };
+}
+
+// A map has one value moment. With more nodes marked, the measures are to the
+// nearest one: which, in plain words, or '' when one or none is marked.
+export function valueMarks(map) {
+  const n = map && Array.isArray(map.values) ? map.values.length : 0;
+  if (n < 2) return '';
+  return `${n} steps marked as the value moment; ${map.value ? `measured to the nearest, “${map.path[map.path.length - 1]}”` : 'none of them is reached'}`;
 }
 
 export function mapResults(text, id) {
@@ -163,6 +175,7 @@ function main(argv) {
   const m = r.measures;
   process.stdout.write(`Map: ${id}\nValue moment: ${r.value_moment || 'NOT DECLARED'}\n` +
     `Reaches value: ${r.value_reachable ? 'yes' : 'no'}${r.map.path.length ? ` (${r.map.path.join(' → ')})` : ''}\n` +
+    (valueMarks(r.map) ? `Value nodes: ${valueMarks(r.map)}. A map has one value moment: split a flow that has two.\n` : '') +
     `Screens ${m.screens_to_value ?? '—'} · decisions ${m.decisions_to_value ?? '—'} · waits ${m.waits ?? '—'} · dead ends ${m.dead_ends} · loops ${m.loops} · unreachable ${m.unreachable}\n` +
     (outFile ? `Results: ${outFile}\n` : ''));
 }
