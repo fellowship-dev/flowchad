@@ -481,7 +481,7 @@ export class Machine {
       case 'StringLiteral': case 'NumericLiteral': case 'BooleanLiteral': case 'DirectiveLiteral': return lit(node.value);
       case 'BigIntLiteral': return lit(BigInt(node.value));
       case 'NullLiteral': return NULL;
-      case 'RegExpLiteral': return sym(`/${node.pattern}/`, { t: true });
+      case 'RegExpLiteral': return sym(`/${node.pattern}/`, { t: true, re: { pattern: node.pattern, flags: node.flags || '' } });
       case 'JSXText': return lit(node.value);
       case 'TemplateLiteral': {
         const parts = []; node.quasis.forEach((q, i) => { parts.push(lit(q.value.cooked)); if (node.expressions[i]) parts.push(this.settle(this.eval(node.expressions[i], env))); });

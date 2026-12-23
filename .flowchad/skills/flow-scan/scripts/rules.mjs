@@ -124,8 +124,9 @@ export class Scan {
   }
   // Places in the code that ask a server, and how many of them a screen or a handler led to. Those of a server or a
   // script are only counted, unless a screen led there.
+  // A failure kept in the store counts as followed: the scan followed it there.
   sites() {
-    this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure.values()].flatMap((places) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
+    this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure].filter(([why]) => why !== STORED).flatMap(([, places]) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
     for (const mod of this.repo.modules.values()) { const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
       const ask = asking(n); const id = spot(n);
       if (!ask) { if (/CallExpression$/.test(n.type) && this.m.outside.has(id) && !off && !this.tried.has(id) && REMOTE.test(called(n).split('.').pop()) && (up.type === 'AwaitExpression' || /^(?:then|catch|finally)$/.test(up.property?.name) || /\..*\.(?:delete|remove|update|save|upsert|insert|mutate|submit|invite|revoke|publish|archive)(?:[A-Z]\w*)?$/.test(called(n)))) this.outside.push({ call: called(n), at: at(n) }); return true; }
@@ -552,10 +553,11 @@ export class Scan {
         fn = free[0].fn; m.assume = free[0].assume;
       } else if (h.el?.k === 'sym' && m.truth(m.prop(h.el.id, 'disabled')) === true) return 'off';
       m.log.length = 0; go(fn);
-      return m.hit.v ? 'again' : 'guarded';
+      return !m.hit.v ? 'guarded' : m.log.some((e) => e.type === 'condition') ? 'condition' : 'again';
     }, { mode, assume: h.assume, contexts: h.contexts });
     if (got.tooMuch) { this.doubt('a handler too large to work through', h.node); return; }
     if (got.value === 'unseen') { this.doubt("a form or button from a package, which may stop a second press itself", h.node); return; }
+    if (got.value === 'condition') { this.doubt("a second send a Redux thunk's condition may stop; the scan takes only one that reads the loading state for a guard", h.node); return; }
     if (got.value !== 'again') return;
     this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) : spot(h.node)}`, asks: where(q) });
   }
