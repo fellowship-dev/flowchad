@@ -168,6 +168,57 @@ test('1: what an axios client does with every failure is heard', ({ app }) => {
   none(app({ 'src/api.ts': api("toast.error('That did not work');"), 'src/App.tsx': page }));
 });
 
+// A fetch wrapper that tells of the server's errors and throws (bulletproof-react's nextjs app): only a lost connection goes untold.
+const STORE = "import { create } from 'zustand';\nexport const useNotifications = create((set) => ({ notifications: [], addNotification: (n) => set((s) => ({ notifications: [...s.notifications, n] })) }));\n";
+const WRAP = (get) => `import { useNotifications } from '../notifications';
+async function fetchApi(url, options = {}) {
+  ${get}
+  if (!response.ok) { const message = response.statusText; useNotifications.getState().addNotification({ type: 'error', title: 'Error', message }); throw new Error(message); }
+  return response.json();
+}
+export const api = { get: (url) => fetchApi(url), delete: (url) => fetchApi(url, { method: 'DELETE' }) };
+`;
+const BARE = "const response = await fetch('/api' + url, options);";
+const NET = "let response; try { response = await fetch('/api' + url, options); } catch (e) { useNotifications.getState().addNotification({ type: 'error', title: 'Error', message: 'No connection' }); throw e; }";
+const REMOVE = "import { api } from './lib/api-client';\nexport const Remove = ({ id }) => <button onClick={() => { api.delete(`/x/${id}`); }}>Remove</button>;";
+const ZUSTAND = { react: '19', zustand: '4' };
+
+test('1: the !ok path tells and throws, the rejected fetch reaches no catch: the fault names the lost connection and not the server', ({ app }) => {
+  const f = only(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(BARE), 'src/App.tsx': REMOVE }, ZUSTAND), 'quiet');
+  assert.equal(f.rule, 1); assert.equal(f.harm, 4);
+  assert.match(f.says, /^Pressing “Remove”: if the connection fails, nothing on the screen says so; the server's own errors are shown\.$/);
+  assert.doesNotMatch(f.says, /the (?:request fails|server answers with an error)/);
+  // the same wrapper behind a mutation, named by its function (“delete comment”)
+  const del = "import { useMutation } from '@tanstack/react-query';\nimport { api } from './lib/api-client';\nexport const deleteComment = ({ commentId }) => api.delete(`/comments/${commentId}`);\nexport const useDeleteComment = () => useMutation({ mutationFn: deleteComment });\n";
+  const page = "import { useDeleteComment } from './delete-comment';\nexport const Comment = ({ id }) => { const del = useDeleteComment(); return <button onClick={() => del.mutate({ commentId: id })}>Delete</button>; };";
+  const g = only(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(BARE), 'src/delete-comment.ts': del, 'src/App.tsx': page }, { ...ZUSTAND, '@tanstack/react-query': '5' }), 'quiet');
+  assert.equal(g.rule, 1); assert.match(g.says, /^“delete comment” can fail without a word when the connection fails: the person goes on as if it had worked; the server's own errors are shown\. It runs after pressing “Delete”\.$/);
+  assert.doesNotMatch(g.says, /the (?:request fails|server answers with an error)/);
+});
+
+test('1: the same wrapper with a try/catch around fetch that tells reaches the catch path: no fault', ({ app }) => {
+  none(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(NET), 'src/App.tsx': REMOVE }, ZUSTAND));
+});
+
+test('1: an axios response-error interceptor that tells, through the same store: no fault', ({ app }) => {
+  const api = "import axios from 'axios';\nimport { useNotifications } from '../notifications';\nexport const api = axios.create({});\napi.interceptors.response.use((r) => r.data, (error) => { const message = error.response?.data?.message || error.message; useNotifications.getState().addNotification({ type: 'error', title: 'Error', message }); return Promise.reject(error); });\n";
+  none(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': api, 'src/App.tsx': REMOVE }, { ...ZUSTAND, axios: '1' }));
+});
+
+// A read pressed from a button (a screen's opening loads are judged apart, in loadsOf, and never reach shown()).
+test('1: a list loaded by a press through the !ok-telling wrapper reaches the untold lost connection: the read wording names it; through plain fetch it does not', ({ app }) => {
+  const page = `${HOOKS}import { loadOrders } from './orders';\nexport function Orders() { const [orders, setOrders] = useState(null); return <button onClick={() => { loadOrders().then(setOrders); }}>Show orders</button>; }`;
+  const f = only(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(BARE), 'src/orders.ts': "import { api } from './lib/api-client';\nexport const loadOrders = () => api.get('/orders');\n", 'src/App.tsx': page }, ZUSTAND), 'quiet-read');
+  assert.match(f.says, /^If “orders” cannot be loaded over a lost connection, the page keeps what it had, or stays empty, and nothing says so; the server's own errors are shown\. It runs after pressing “Show orders”\.$/);
+  const g = only(app({ 'src/orders.ts': "export const loadOrders = () => fetch('/orders').then((r) => { if (!r.ok) throw new Error('no'); return r.json(); });\n", 'src/App.tsx': page }, ZUSTAND), 'quiet-read');
+  assert.match(g.says, /^If “orders” cannot be loaded, the page keeps what it had, or stays empty, and nothing says so\. It runs after pressing “Show orders”\.$/); assert.doesNotMatch(g.says, /lost connection|server's own errors/);
+});
+
+test('1: a plain fetch that tells of nothing keeps the plain wording, with no word of the server', ({ app }) => {
+  const f = only(app("export const Remove = ({ id }) => <button onClick={() => { fetch(`/x/${id}`, { method: 'DELETE' }); }}>Remove</button>;"), 'quiet');
+  assert.match(f.says, /^Pressing “Remove”: if the request fails, nothing on the screen says so\.$/); assert.doesNotMatch(f.says, /server's own errors|connection/);
+});
+
 test('1: a toast of the app\'s own making is heard', ({ app }) => {
   const page = "import { say } from './say';\nexport const Remove = () => <button onClick={async () => { try { await fetch('/x', { method: 'DELETE' }).then((r) => { if (!r.ok) throw new Error('no'); }); } catch { say('Could not remove it'); } }}>Remove</button>;";
   const made = (body) => `import { Toast } from '@base-ui/react/toast';\nconst toasts = Toast.createToastManager();\nexport const say = (title) => { ${body} };\n`;
