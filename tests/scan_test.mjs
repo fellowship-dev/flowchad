@@ -421,6 +421,37 @@ test('a sender handed to the factory from where the scan cannot see is not guess
   assert.deepEqual(made(contact(app, scan, form, { 'src/tells.tsx': TELLS })), { asks: 2, followed: 1, faults: [], unsure: [UNLED] });
 });
 
+test('a ref filled after a test of its own, with or without braces, holds what was made as well: the lock is seen', ({ app, scan }) => {
+  const fill = (test) => CONTACT({ send: `${test}\n    const outcome = await engine.current.submit(payload);` });
+  for (const test of ['if (!engine.current) engine.current = createSubmitter();', 'if (engine.current === null) { engine.current = createSubmitter(); }']) assert.deepEqual(made(contact(app, scan, fill(test))), { asks: 1, followed: 1, faults: [], unsure: [] }, test);
+});
+
+// The form is on no page by name: a page draws the blocks its content names, each picked from a list of parts.
+const PICKED = (form) => ({
+  'src/app/page.tsx': "import { readPage } from 'content-kit';\nimport { Blocks } from '../look/Blocks';\nexport default async function Home() { const page = await readPage('home'); return <main><Blocks blocks={page.blocks} /></main>; }\n",
+  'src/look/Blocks.tsx': `import { look as house } from './index';
+export function Blocks({ blocks, look = house }) { return <>{blocks.map((block) => <Block key={block.id} block={block} look={look} />)}</>; }
+export function Block({ block, look }) {
+  const Part = (block.kind ? look.parts[block.kind] : undefined) ?? (look.plainFirst ? look.parts.plain : undefined);
+  if (!Part) throw new Error('nothing draws this block');
+  return <Part block={block} />;
+}
+`,
+  'src/look/index.ts': "import { houseLook } from './house';\nexport const look = houseLook;\n",
+  'src/look/house.ts': "import { Plain, Enquiry } from '../parts';\nexport const houseLook = { plainFirst: false, parts: { plain: Plain, enquiry: Enquiry } };\n",
+  'src/parts/index.tsx': "import { EnquiryPanel } from '../enquiry/EnquiryPanel';\nexport function Plain({ block }) { return <header><h1>{block.title}</h1></header>; }\nexport function Enquiry({ block }) { return <section><h2>{block.title}</h2><EnquiryPanel lead={block.lead} /></section>; }\n",
+  'src/enquiry/EnquiryPanel.tsx': "import { readHours } from 'content-kit';\nimport { EnquiryForm } from './EnquiryForm';\nexport async function EnquiryPanel(props) { const hours = await readHours(); return <EnquiryForm {...props} hours={hours} />; }\n",
+  'src/enquiry/submitter.ts': SUBMITTER,
+  'src/enquiry/EnquiryForm.tsx': form.replace('function ContactForm(', 'function EnquiryForm('),
+});
+
+test('a form no page names, drawn as one of a list of parts that the content picks from, is judged on its own: followed, and told or not as it stands', ({ app, scan }) => {
+  const props = 'props: { lead?: string; hours: { open: boolean } }'; const deps = { react: '19', next: '15' };
+  app(PICKED(CONTACT({ props })), deps); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+  const f = only(app(PICKED(CONTACT({ props, unsure: false })), deps), 'quiet');
+  assert.deepEqual([f.rule, f.file], [7, 'src/enquiry/submitter.ts']); assert.match(f.says, /^“submit” can fail without a word when the connection fails/);
+});
+
 test('3: a busy flag left on when the request throws fires, and one put back in finally does not', ({ app }) => {
   const page = (body) => `${HOOKS}export function Pay() {
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
