@@ -513,7 +513,7 @@ export class Scan {
     return (slot.unread = plain && calls > 0);
   }
 
-  // Something set for the wait that the failure leaves set. A success that leaves the page may leave it set too.
+  // Something set for the wait that the failure leaves set. A success that leaves the page may leave a busy flag set too.
   stays(during, bad, good, r, h, q, told = false) {
     if (!during || bad.log.some((e) => e.type === 'go' && e.failed)) return null; const m = this.m; const gone = good.log.some((e) => e.type === 'go');
     for (const [slot, raw] of during) {
@@ -521,13 +521,17 @@ export class Scan {
       const v = this.held(slot, raw, h);
       const s = m.ser(v); if (v.k !== 'lit' || s === m.ser(slot.init ?? FALSE) || v.v === null || v.v === false || v.v === '') continue;
       const after = bad.writes.get(slot) && this.held(slot, bad.writes.get(slot), h); if (after && m.ser(after) !== s) { if (!told && ways(after).some(([x, when]) => when.length && m.ser(x) === s)) this.unsureOf(HINGES, q); continue; }
-      const fine = good.writes.get(slot) && this.held(slot, good.writes.get(slot), h); if (!fine || (leaves(fine).some((x) => m.ser(x) === s) && !gone)) continue;
+      const fine = good.writes.get(slot) && this.held(slot, good.writes.get(slot), h); const kept = fine && leaves(fine).some((x) => m.ser(x) === s); if (!fine || (kept && !gone)) continue;
       if (!slot.state) return { slot, how: 'dead' };
-      if (!r || r.effect) { if (r?.effect || slot.name) return { slot, how: 'state' }; continue; }
+      if (!r || r.effect) { if (!kept && (r?.effect || slot.name)) return { slot, how: 'state' }; continue; }
       const look = (value) => this.ask((x) => { x.write(slot, value); x.handlers = []; const tree = r.draw(x); const mine = x.handlers.filter((y) => y.node === h.node && y.attr === h.attr); return { text: treeText(tree), tree, off: !mine.length || mine.every((y) => y.disabled?.some((d) => x.truth(d) === true)) }; });
       const a = look(v); const b = look(slot.init ?? UNDEF);
       if (a.tooMuch || b.tooMuch || a.value?.text === b.value?.text) continue;
-      return { slot, how: a.value?.off && !b.value?.off ? 'dead' : 'state', says: words(a.value?.tree || []).find((w) => BUSY_WORD.test(w.s) && !words(b.value?.tree || []).some((y) => y.s === w.s))?.s };
+      const how = a.value?.off && !b.value?.off ? 'dead' : 'state'; const says = words(a.value?.tree || []).find((w) => BUSY_WORD.test(w.s) && !words(b.value?.tree || []).some((y) => y.s === w.s))?.s;
+      // Kept on by a success that leaves the page, it is stuck only if it keeps the screen busy: a spinner, a busy word, something switched off.
+      const busy = (t) => anyNode(t || [], (n) => busyNode(n) || (n.t === 'el' && isLit(n.props?.get('disabled') ?? FALSE, true)));
+      if (kept && how !== 'dead' && !says && !(busy(a.value?.tree) && !busy(b.value?.tree))) continue;
+      return { slot, how, says };
     }
     return null;
   }
