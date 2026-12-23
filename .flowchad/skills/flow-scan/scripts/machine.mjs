@@ -31,6 +31,18 @@ function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 
 // A long name cut short: it still says whether it is made of the failure.
 export function brief(s, max) { return s.length > max ? `${s.slice(0, max / 2)}~${hash(s)}${HINGE.test(s) ? ' of the error' : ''}` : s; }
 export const isLit = (v, x) => v.k === 'lit' && v.v === x;
+// The two sides of a conditional are compared, and named, by their text. A value changed under one condition after
+// another doubles each time, so the text is kept in full only up to LONG characters. Longer than that, a conditional
+// that holds an element or a function of the repository is carried under a short name, so both sides can still be
+// drawn and pressed, as long as the two come to no more than HEAVY characters (what is under a short name counts in
+// full). Data alone, and anything heavier, becomes one unknown value.
+const LONG = 6000; const HEAVY = 300_000;
+function holds(v, seen = new Set(), deep = 0) { // each value is looked at once, and no more than a few thousand of them
+  if (!v || typeof v !== 'object' || deep > 8 || seen.size > 4000 || seen.has(v)) return false; seen.add(v);
+  if (v.k === 'jsx' || v.k === 'fn') return true;
+  const of = v.k === 'cond' ? [v.a, v.b] : v.k === 'arr' ? v.items : v.k === 'spread' || v.k === 'promise' ? [v.v] : v.k === 'obj' ? [...v.props.values()].map((s) => s.v) : [];
+  return of.some((x) => holds(x, seen, deep + 1));
+}
 const nullish = (v) => v.k === 'lit' && v.v == null;
 export const called = (node) => {
   const c = node?.callee ?? node;
@@ -71,7 +83,8 @@ export class Machine {
     this.clients = []; this.touched = null; this.frames = [];
     this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
-    this.dropped = []; // statements of a file given up as too large
+    this.dropped = []; // statements of a file given up as too large, and where a conditional that held code was
+    this.bulk = 0; // the size of the conditionals met under a short name, since either() last asked
     this.fuel = Infinity; this.mode = null; this.initial = false; this.depth = 0;
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
     this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
@@ -141,11 +154,19 @@ export class Machine {
   both(c, a, b) { this.merge(c, a, b); throw new Thrown(this.either(c, a.thrown.value, b.thrown.value), a.thrown.crash); } // each side throws: whoever catches it gets the one or the other
   either(c, a, b) {
     if (a === b) return a;
-    const x = this.ser(a); const y = this.ser(b);
+    this.bulk = 0; const x = this.ser(a); const y = this.ser(b);
     if (x === y && a.k !== 'native') return a; // the same method of two different things is not the same
-    if (x.length + y.length > 6000) return sym(`either ${brief(c.key + x + y, 20)}`);
-    return c.neg ? { k: 'cond', c: { ...c, neg: false }, a: b, b: a } : { k: 'cond', c, a, b };
+    const v = c.neg ? { k: 'cond', c: { ...c, neg: false }, a: b, b: a } : { k: 'cond', c, a, b };
+    const size = x.length + y.length + this.bulk; if (size <= LONG) return v;
+    // Too long to carry as text: it goes by a short name. Both sides are kept only when one holds something to draw,
+    // press or run, and only up to HEAVY; anything else becomes one unknown, and what held code is named as given up.
+    const short = `either ${brief(c.key + x + y, 20)}`; const code = this.bulk > 0 || holds(a) || holds(b);
+    if (code && size <= HEAVY) return { ...v, short, size };
+    if (code) this.giveUp();
+    return sym(short);
   }
+  // The component being drawn, or else the call being worked through, is where a part was given up as too large.
+  giveUp() { const n = this.frames[this.frames.length - 1]?.f.node ?? this.stack[this.stack.length - 1]; if (n?.mod && !this.dropped.includes(n)) this.dropped.push(n); }
 
   // ---------- what is known about a value ----------
 
@@ -228,7 +249,7 @@ export class Machine {
       case 'lit': return v.err ? `the error ${v.v}` : v.v instanceof RegExp ? String(v.v) : typeof v.v === 'bigint' ? `${v.v}n` : JSON.stringify(v.v) ?? 'undefined';
       case 'sym': return v.id;
       case 'empty': return `none:${v.id}`;
-      case 'cond': return deep > 6 ? `?${v.c.key}` : `(${v.c.key}?${this.ser(v.a, deep + 1)}:${this.ser(v.b, deep + 1)})`;
+      case 'cond': if (v.short) { this.bulk += v.size; return v.short; } return deep > 6 ? `?${v.c.key}` : `(${v.c.key}?${this.ser(v.a, deep + 1)}:${this.ser(v.b, deep + 1)})`;
       case 'arr': return deep > 4 ? '[…]' : `[${v.items.map((x) => this.ser(x, deep + 1)).join(',')}${v.open ? '…' : ''}]`;
       case 'obj': return deep > 3 || v.cls ? `{${v.id || v.cls?.name || '…'}}` : `{${[...v.props].map(([n, s]) => `${n}:${s.get ? 'get' : this.ser(s.v, deep + 1)}`).join(',')}${v.open ? `…${v.id || ''}` : ''}}`;
       case 'fn': return `fn@${spot(v.node)}`;
