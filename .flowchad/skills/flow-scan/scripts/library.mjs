@@ -106,8 +106,8 @@ function matcher(m, name, args) {
     return bool(args.length ? args.some((f) => f.action && t === `${f.action}/${status}`) : t.endsWith(`/${status}`));
   });
 }
-const LOADING = /loading|pending|inProgress|busy|submitting|fetching|status/i;
-const readsLoading = (f) => { let state = false, loading = false; if (f.k === 'fn' && f.node) visit(f.node, (n) => { if (/CallExpression$/.test(n.type) && /(?:^|\.)getState$/.test(called(n))) state = true; const id = n.type === 'Identifier' ? n.name : null; if (id && LOADING.test(id)) loading = true; }); return state && loading; };
+const LOADING = /loading|pending|inProgress|busy|submitting|fetching/i; // a name; or a status compared with 'loading' or 'pending'
+const readsLoading = (f) => { let state = false, loading = false; if (f.k === 'fn' && f.node) visit(f.node, (n) => { if (/CallExpression$/.test(n.type) && /(?:^|\.)getState$/.test(called(n))) state = true; if ((n.type === 'Identifier' && LOADING.test(n.name)) || (n.type === 'StringLiteral' && /^(?:loading|pending)$/i.test(n.value))) loading = true; }); return state && loading; };
 function asyncThunk(m, type, make, o, at) {
   const [fulfilled, rejected] = ['fulfilled', 'rejected'].map((s) => action(`${type}/${s}`));
   const cond = opt(m, o, 'condition'); const guarded = isFn(cond) && readsLoading(cond); const unsure = isFn(cond) && !guarded; const busy = { v: false };
