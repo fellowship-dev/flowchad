@@ -34,6 +34,19 @@ test('every skill that finds a script uses the same lookup line', () => {
   }
 });
 
+// `node .flowchad/skills/...` only works from Flowchad's own checkout: from the person's
+// repository a plugin or home install has no such folder, so the scan never started (L-039).
+const COMMANDS = path.join(ROOT, '.flowchad', 'commands');
+const relativeRuns = (text) => text.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => /\bnode\s+["'`]?(\.\/)?\.(flowchad|claude|agents)\/skills\//.test(l));
+test('no skill or command runs a script by a path inside the repository', () => {
+  assert.deepEqual(relativeRuns('x\n1. Run `node .flowchad/skills/flow-scan/scripts/scan.mjs <repo>`\nnode "$SCAN" .\n').map(([n]) => n), [2], 'the check misses a planted path');
+  const commands = fs.readdirSync(COMMANDS).filter((f) => f.endsWith('.md')).map((f) => path.join(COMMANDS, f));
+  for (const f of [...docs, ...commands]) {
+    const hits = relativeRuns(fs.readFileSync(f, 'utf8'));
+    assert.deepEqual(hits, [], `${path.relative(ROOT, f)}: ${hits.map(([n, l]) => `${n}: ${l.trim()}`).join('; ')}`);
+  }
+});
+
 // Claude Code replaces $0, $1, ... in skill text with the skill's arguments (zero-based), code
 // blocks included, so `/flow-reproduce 42` would turn awk's $0 into 42. Shipped scripts are
 // not substituted: positional parameters belong there.
@@ -81,6 +94,19 @@ for (const shell of shells) {
     plant(home, '.claude/skills/flow-pulse/scripts/pulse.sh');
     const r = run(shell, { cwd: project, home }, 'flow-pulse/scripts/pulse.sh');
     assert.equal(r.stdout.trim(), path.join(home, '.claude/skills/flow-pulse/scripts/pulse.sh'));
+  });
+  // The plugin was installed during this session: its skills are not loaded, so nothing fills in
+  // CLAUDE_SKILL_DIR, and the agent reads the SKILL.md from the plugin cache (L-039).
+  test(`${shell}: a plugin installed this session resolves from the newest cached copy`, () => {
+    const project = tmp(); const home = tmp();
+    const cache = (v) => path.join(home, `.claude/plugins/cache/flowchad/flowchad/${v}/.flowchad/skills/flow-scan/scripts/scan.mjs`);
+    plant(home, path.relative(home, cache('0.9.0')));
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(path.dirname(path.dirname(path.dirname(cache('0.9.0')))), old, old);
+    plant(home, path.relative(home, cache('0.10.0')));
+    const r = run(shell, { cwd: project, home }, 'flow-scan/scripts/scan.mjs');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), cache('0.10.0'));
   });
   test(`${shell}: nothing installed prints nothing and fails`, () => {
     const r = run(shell, { cwd: tmp(), home: tmp() }, 'flow-walk/scripts/guard.mjs');
