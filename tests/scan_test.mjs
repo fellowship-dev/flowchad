@@ -333,6 +333,94 @@ test('7: a thunk awaited without unwrap still says “Saved”; one unwrapped an
 
 // ---------- 3: stuck ----------
 
+// ---------- a request sent by the object a factory returns ----------
+
+// The sender is a default parameter; the factory returns an object whose method sends, behind a lock of its own.
+const SUBMITTER = `export type Outcome = { kind: 'accepted' } | { kind: 'error'; reason: string } | { kind: 'unknown' };
+export const postMessage = (payload: unknown) => fetch('/api/contact', { method: 'POST', body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) });
+export function interpret(ok: boolean, body: { reason?: string } | null): Outcome {
+  if (ok) return { kind: 'accepted' };
+  return { kind: 'error', reason: body?.reason || 'The server refused your message.' };
+}
+export function createSubmitter(post = postMessage) {
+  let inFlight = false;
+  return {
+    get busy() { return inFlight; },
+    async submit(payload: unknown): Promise<Outcome | null> {
+      if (inFlight) return null;
+      inFlight = true;
+      try {
+        let res: Response;
+        try { res = await post(payload); } catch { return { kind: 'unknown' }; }
+        const body = await res.json().catch(() => null);
+        return interpret(res.ok, body);
+      } finally { inFlight = false; }
+    },
+  };
+}
+`;
+const IN_REF = { hold: 'const engine = useRef<ReturnType<typeof createSubmitter> | null>(null);', send: 'engine.current ??= createSubmitter();\n    const outcome = await engine.current.submit(payload);' };
+const CONTACT = ({ top = '', props = '', hold = IN_REF.hold, send = IN_REF.send, unsure = true } = {}) => `'use client';
+import { useRef, useState } from 'react';
+import { createSubmitter } from './submitter';
+${top}
+export function ContactForm(${props}) {
+  ${hold}
+  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'refused' | 'unsure'>('idle');
+  const [error, setError] = useState('');
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const payload = Object.fromEntries(new FormData(event.currentTarget));
+    setStatus('sending');
+    ${send}
+    if (outcome === null) return;
+    if (outcome.kind === 'accepted') { setStatus('sent'); return; }
+    if (outcome.kind === 'error') { setError(outcome.reason); setStatus('refused'); return; }
+    setStatus(${unsure ? "'unsure'" : "'idle'"});
+  }
+  return (
+    <form onSubmit={handleSubmit}>
+      <label>Your message<textarea name="message" required /></label>
+      <button type="submit">Send message</button>
+      {status === 'sent' && <p role="status">Thanks, your message is on its way.</p>}
+      {status === 'refused' && <p role="alert">{error}</p>}
+      ${unsure ? "{status === 'unsure' && <p role=\"alert\">We could not confirm whether your message was sent. Please try again in a moment.</p>}" : ''}
+    </form>
+  );
+}
+`;
+// What the scan made of it: the places that ask, how many it followed, each fault and each doubt.
+const made = (j) => ({ asks: j.read.asks, followed: j.read.followed, faults: [...j.findings, ...j.aside].map((f) => f.says), unsure: j.unsure.map((u) => `${u.why}: ${u.where.join(', ')}`) });
+const UNLED = 'a request the scan did not follow from a screen to its failure: src/submitter.ts:2';
+const contact = (app, scan, form, more = {}) => { app({ 'src/submitter.ts': SUBMITTER, 'src/ContactForm.tsx': form, ...more }, { react: '19' }); return scan(); };
+
+test('a request sent by a method of the object a factory returns, kept in a ref and given its sender as a default, is followed: every failure is told and a second send is locked out, so there is no fault', ({ app, scan }) => {
+  assert.deepEqual(made(contact(app, scan, CONTACT())), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('7: the same request, when the form shows nothing for an outcome it could not confirm, fails without a word over a lost connection', ({ app, scan }) => {
+  const j = contact(app, scan, CONTACT({ unsure: false })); const f = only(j.findings, 'quiet');
+  assert.deepEqual([f.rule, f.file, j.read.followed, j.aside.length], [7, 'src/submitter.ts', 1, 0], JSON.stringify(made(j)));
+  assert.match(f.says, /^“submit” can fail without a word when the connection fails: the person goes on as if it had worked; the server's own errors are shown\./);
+});
+
+test('the same object made once for the whole file, and not kept in a ref, is followed the same', ({ app, scan }) => {
+  const form = CONTACT({ top: 'const engine = createSubmitter();', hold: '', send: 'const outcome = await engine.submit(payload);' });
+  assert.deepEqual(made(contact(app, scan, form)), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('a submit() of something else is not taken for the factory\'s: the request stays not followed, and the call is named', ({ app, scan }) => {
+  const form = CONTACT({ top: "import { queue } from 'outbox-kit';", hold: '', send: 'const outcome = await queue.submit(payload);' });
+  const j = contact(app, scan, form, { 'src/tells.tsx': TELLS });
+  assert.deepEqual(made(j), { asks: 2, followed: 1, faults: [], unsure: [UNLED] });
+  assert.deepEqual(j.read.outside.map((c) => c.call), ['queue.submit']);
+});
+
+test('a sender handed to the factory from where the scan cannot see is not guessed to be the default: the request stays not followed', ({ app, scan }) => {
+  const form = CONTACT({ props: 'props: { post?: (payload: unknown) => Promise<Response> }', send: 'engine.current ??= createSubmitter(props.post);\n    const outcome = await engine.current.submit(payload);' });
+  assert.deepEqual(made(contact(app, scan, form, { 'src/tells.tsx': TELLS })), { asks: 2, followed: 1, faults: [], unsure: [UNLED] });
+});
+
 test('3: a busy flag left on when the request throws fires, and one put back in finally does not', ({ app }) => {
   const page = (body) => `${HOOKS}export function Pay() {
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
