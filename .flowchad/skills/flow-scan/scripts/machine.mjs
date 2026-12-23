@@ -161,7 +161,8 @@ export class Machine {
     const size = x.length + y.length + this.bulk; if (size <= LONG) return v;
     // Too long to carry as text: it goes by a short name. Both sides are kept only when one holds something to draw,
     // press or run, and only up to HEAVY; anything else becomes one unknown, and what held code is named as given up.
-    const short = `either ${brief(c.key + (c.neg ? y + x : x + y), 20)}`; // the sides in the order they are kept, so the same written the other way round has the same name and its opposite has not const code = this.bulk > 0 || holds(a) || holds(b);
+    // The name takes the sides in the order they are kept, so the same written the other way round has the same name and its opposite has not.
+    const short = `either ${brief(c.key + (c.neg ? y + x : x + y), 20)}`; const code = this.bulk > 0 || holds(a) || holds(b);
     if (code && size <= HEAVY) return { ...v, short, size };
     if (code) this.giveUp();
     return sym(short);
