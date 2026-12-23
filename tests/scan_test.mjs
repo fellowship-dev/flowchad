@@ -332,53 +332,6 @@ test('7: a thunk awaited without unwrap still says “Saved”; one unwrapped an
   none(app(thunks(FULFILLED, "try { await dispatch(save('hi')).unwrap(); toast.success('Saved'); } catch (e) { toast.error('Could not save: ' + e); }"), REDUX));
 });
 
-// A reply read into one of two outcomes: the request that fails ends in the same outcome as an answer that is not the
-// expected one. The failure's value is then one a run that worked can leave too, on one of its two paths.
-const BREW_LIB = (thrown = '{ kind: "spilled" }') => `export type Brew = { kind: "hot" | "spilled" };
-export function readReply(ok: boolean, body: unknown): Brew {
-  const b = (body ?? {}) as { verdict?: unknown };
-  if (ok && b.verdict === "hot") return { kind: "hot" };
-  return { kind: "spilled" };
-}
-export async function pourKettle(cups: number): Promise<Brew> {
-  try {
-    const res = await fetch("/api/kettle", { method: "POST", body: JSON.stringify({ cups }) });
-    const body: unknown = await res.json().catch(() => null);
-    return readReply(res.ok, body);
-  } catch {
-    return ${thrown};
-  }
-}
-`;
-const BREW_BUTTON = (spilled = 'if (state === "spilled") return <p role="status">The kettle spilled, nothing was poured.</p>;', pour = 'const brew = await pourKettle(2);\n    setState(brew.kind === "spilled" ? "spilled" : "hot");') => `"use client";
-import { useState } from "react";
-import { pourKettle } from "../lib/kettle";
-export default function KettleButton() {
-  const [state, setState] = useState<"idle" | "hot" | "spilled">("idle");
-  async function onPour() {
-    ${pour}
-  }
-  ${spilled}
-  if (state === "hot") return <p role="status">Tea is ready.</p>;
-  return <button onClick={onPour}>Pour Tea</button>;
-}
-`;
-const brew = (app, scan, button, lib = BREW_LIB()) => { app({ 'lib/kettle.ts': lib, 'components/KettleButton.tsx': button, 'app/page.tsx': 'import KettleButton from "../components/KettleButton";\nexport default function Page() { return <main><KettleButton /></main>; }\n' }, { react: '19', next: '15' }); return scan(); };
-
-test('a failure that ends in an outcome an unexpected answer gives too is told, when that outcome draws a screen of its own', ({ app, scan }) => {
-  assert.deepEqual(made(brew(app, scan, BREW_BUTTON())), { asks: 1, followed: 1, faults: [], unsure: [] });
-});
-
-test('7: the same outcome, when nothing is drawn for it, fails without a word', ({ app, scan }) => {
-  const j = brew(app, scan, BREW_BUTTON('')); const f = only(j.findings, 'quiet');
-  assert.deepEqual([f.rule, j.read.followed], [7, 1], JSON.stringify(made(j))); assert.match(f.says, /can fail without a word/);
-});
-
-test('7: a value every run that worked leaves as well tells nobody, whatever it draws', ({ app, scan }) => {
-  const j = brew(app, scan, BREW_BUTTON(undefined, 'try { await pourKettle(2); } catch {}\n    setState("hot");'));
-  assert.equal(j.findings.length, 1, JSON.stringify(made(j))); assert.equal(j.read.followed, 1);
-});
-
 // ---------- 3: stuck ----------
 
 // ---------- a request sent by the object a factory returns ----------
@@ -472,6 +425,53 @@ test('a sender handed to the factory from where the scan cannot see is not guess
 test('a ref filled after a test of its own, with or without braces, holds what was made as well: the lock is seen', ({ app, scan }) => {
   const fill = (test) => CONTACT({ send: `${test}\n    const outcome = await engine.current.submit(payload);` });
   for (const test of ['if (!engine.current) engine.current = createSubmitter();', 'if (engine.current === null) { engine.current = createSubmitter(); }']) assert.deepEqual(made(contact(app, scan, fill(test))), { asks: 1, followed: 1, faults: [], unsure: [] }, test);
+});
+
+// A reply read into one of two outcomes: the request that fails ends in the same outcome as an answer that is not the
+// expected one. The failure's value is then one a run that worked can leave too, on one of its two paths.
+const BREW_LIB = (thrown = '{ kind: "spilled" }') => `export type Brew = { kind: "hot" | "spilled" };
+export function readReply(ok: boolean, body: unknown): Brew {
+  const b = (body ?? {}) as { verdict?: unknown };
+  if (ok && b.verdict === "hot") return { kind: "hot" };
+  return { kind: "spilled" };
+}
+export async function pourKettle(cups: number): Promise<Brew> {
+  try {
+    const res = await fetch("/api/kettle", { method: "POST", body: JSON.stringify({ cups }) });
+    const body: unknown = await res.json().catch(() => null);
+    return readReply(res.ok, body);
+  } catch {
+    return ${thrown};
+  }
+}
+`;
+const BREW_BUTTON = (spilled = 'if (state === "spilled") return <p role="status">The kettle spilled, nothing was poured.</p>;', pour = 'const brew = await pourKettle(2);\n    setState(brew.kind === "spilled" ? "spilled" : "hot");') => `"use client";
+import { useState } from "react";
+import { pourKettle } from "../lib/kettle";
+export default function KettleButton() {
+  const [state, setState] = useState<"idle" | "hot" | "spilled">("idle");
+  async function onPour() {
+    ${pour}
+  }
+  ${spilled}
+  if (state === "hot") return <p role="status">Tea is ready.</p>;
+  return <button onClick={onPour}>Pour Tea</button>;
+}
+`;
+const brew = (app, scan, button, lib = BREW_LIB()) => { app({ 'lib/kettle.ts': lib, 'components/KettleButton.tsx': button, 'app/page.tsx': 'import KettleButton from "../components/KettleButton";\nexport default function Page() { return <main><KettleButton /></main>; }\n' }, { react: '19', next: '15' }); return scan(); };
+
+test('a failure that ends in an outcome an unexpected answer gives too is told, when that outcome draws a screen of its own', ({ app, scan }) => {
+  assert.deepEqual(made(brew(app, scan, BREW_BUTTON())), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('7: the same outcome, when nothing is drawn for it, fails without a word', ({ app, scan }) => {
+  const j = brew(app, scan, BREW_BUTTON('')); const f = only(j.findings, 'quiet');
+  assert.deepEqual([f.rule, j.read.followed], [7, 1], JSON.stringify(made(j))); assert.match(f.says, /can fail without a word/);
+});
+
+test('7: a value every run that worked leaves as well tells nobody, whatever it draws', ({ app, scan }) => {
+  const j = brew(app, scan, BREW_BUTTON(undefined, 'try { await pourKettle(2); } catch {}\n    setState("hot");'));
+  assert.equal(j.findings.length, 1, JSON.stringify(made(j))); assert.equal(j.read.followed, 1);
 });
 
 // The form is on no page by name: a page draws the blocks its content names, each picked from a list of parts.
