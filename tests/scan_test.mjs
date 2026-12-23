@@ -269,6 +269,10 @@ test('4: a thunk whose condition reads the loading state is guarded against a se
   none(app(thunks(REJECTED, press, { label: 'Post', options: ', { condition: (_, { getState }) => !selectIsLoading(getState()) }' }), REDUX));
   none(app(thunks(REJECTED, press, { label: 'Post', options: ', { condition: (_, { getState }) => Boolean(getState().auth.token) }' }), REDUX));
   assert.deepEqual(scan().unsure.filter((u) => /condition/.test(u.why)).map((u) => u.where), [['src/App.tsx:4']]);
+  none(app(thunks(REJECTED, press, { label: 'Post', options: ", { condition: (_, { getState }) => getState().auth.status === 'authenticated' }" }), REDUX));
+  assert.deepEqual(scan().unsure.filter((u) => /condition/.test(u.why)).map((u) => u.where), [['src/App.tsx:4']]);
+  none(app(thunks(REJECTED, press, { label: 'Post', options: ", { condition: (_, { getState }) => getState().notes.status !== 'loading' }" }), REDUX));
+  assert.deepEqual(scan().unsure.filter((u) => /condition/.test(u.why)), []);
 });
 
 test('7: a thunk awaited without unwrap still says “Saved”; one unwrapped and caught is told', ({ app }) => {
