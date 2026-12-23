@@ -25,6 +25,12 @@ npx skills add Fellowship-dev/flowchad --skill '*'                     # other a
 
 **First value, no browser:** `/flowchad:flow-scan` (`/flow-scan` after a `skills` CLI install) reads the repository, with no setup and no browser, and ranks the places where a screen leaves people stuck or misled: failed requests nobody is told about, empty states shown as the truth, stuck buttons.
 
+Installed from inside a running session? Its skills load in the next session; the scan runs now:
+
+```bash
+node "$(ls -dt ~/.claude/plugins/cache/*/flowchad/*/ | head -1).flowchad/skills/flow-scan/scripts/scan.mjs" .
+```
+
 **Flow-Driven Development:** the flow is the spec, the walk is the test, and real usage is the judge.
 
 <p align="center">

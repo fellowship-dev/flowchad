@@ -16,7 +16,12 @@ One command on a repository with no setup: what would leave a person stuck, misl
 ```
 
 ```bash
-node .flowchad/skills/flow-scan/scripts/scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]
+# One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs, then the newest
+# plugin copy, for a plugin installed during this session whose skills have not loaded yet.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills" $(ls -dt "$HOME"/.claude/plugins/cache/*/flowchad/*/.flowchad/skills 2>/dev/null); do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+SCAN=$(flowchad_skill flow-scan/scripts/scan.mjs)
+node "$SCAN" <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]
 ```
 
 Node 18 or later. It stops after 10 minutes unless `--minutes` says otherwise, and then says how many components it got to; the most used come first. Nothing is installed, nothing of the repository is run, nothing leaves the machine.
