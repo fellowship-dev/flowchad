@@ -109,7 +109,9 @@ test('a state chart, a map and a YAML flow make one page, by default at .flowcha
   const r = run(dir);
   assert.equal(r.status, 0, said(r));
   const page = pageOf(dir);
-  assert.match(page, /^# User flows\n/);
+  // a marker line says the command wrote it; then the title, and the folder that was read
+  assert.match(page, /^<!-- [^\n]*flows-page\.mjs[^\n]* -->\n# User flows\n/);
+  assert.ok(page.includes('(flows/)'), 'the page names the folder it read');
   // one index table, in file-name order
   const rows = page.split('\n').filter((l) => l.startsWith('|'));
   assert.equal(rows.length, 5, rows.join('\n'));
@@ -267,6 +269,79 @@ test('bad input exits 2: no such folder, a folder with no flows, an unknown opti
     assert.match(r.stderr, says);
     assert.ok(!fs.existsSync(path.join(dir, '.flowchad/FLOWS.md')));
   }
+});
+
+test('a YAML flow whose map or state chart is drawn is one flow, not two', () => {
+  const dir = project({ ...THREE, 'first-site.yml': YAML.replace('New user signs up with email', 'The steps of the first site'), 'join.yaml': YAML });
+  const r = run(dir);
+  assert.equal(r.status, 0, said(r));
+  const page = pageOf(dir);
+  assert.deepEqual(page.split('\n').filter((l) => l.startsWith('## ')), ['## New user sets up their first site', '## Join a room', '## New user signs up with email']);
+  assert.ok(!page.includes('The steps of the first site'), page);
+  assert.ok(!page.includes('/flow-diagram first-site --save-map') && !page.includes('/flow-diagram join --save-map'), 'it names a command already run');
+  // notes of the same name draw nothing: the steps are still listed
+  const notes = project({ 'sign-up.yml': YAML, 'sign-up.md': '# Notes on signing up\n' });
+  assert.equal(run(notes).status, 0);
+  assert.match(row(pageOf(notes), 'New user signs up with email'), /steps only, no chart yet/);
+});
+
+test('a page written into the flows folder is not read back as a flow', () => {
+  const dir = project(THREE);
+  const out = '.flowchad/flows/FLOWS.md';
+  assert.equal(run(dir, '--out', out).status, 0);
+  const first = fs.readFileSync(path.join(dir, out), 'utf8');
+  const r = run(dir, '--out', out);
+  assert.equal(r.status, 0, said(r));
+  assert.equal(fs.readFileSync(path.join(dir, out), 'utf8'), first);
+  assert.equal(first.split('\n').filter((l) => l.startsWith('## ')).length, 3);
+  assert.equal(run(dir, '--out', out, '--check').status, 0);
+});
+
+test('flow files with Windows line endings give the same page', () => {
+  const dir = project(THREE);
+  run(dir);
+  const crlf = project(Object.fromEntries(Object.entries(THREE).map(([f, t]) => [f, t.replace(/\n/g, '\r\n')])));
+  const r = run(crlf);
+  assert.equal(r.status, 0, said(r));
+  assert.ok(!pageOf(crlf).includes('\r'), 'a carriage return is on the page');
+  assert.equal(pageOf(crlf), pageOf(dir));
+});
+
+test('a file the system cannot open is named by its place in the flows folder, not by a full path', () => {
+  const dir = project(THREE);
+  fs.symlinkSync(path.join(dir, 'nowhere.md'), path.join(dir, '.flowchad/flows/gone.md'));
+  for (const folder of ['.flowchad/flows', path.join(dir, '.flowchad/flows')]) {
+    const r = run(dir, folder);
+    assert.equal(r.status, 1, said(r));
+    const page = pageOf(dir);
+    assert.match(row(page, 'gone.md'), /could not be read/);
+    assert.match(page, /ENOENT[^\n]*'gone\.md'/);
+    assert.ok(!page.includes(tmp) && !page.includes(fs.realpathSync(tmp)) && !page.includes(".flowchad/flows/gone.md'"), page);
+  }
+});
+
+test('a quoted value moment in a YAML flow loses its quotes', () => {
+  const dir = project({ 'a.yml': `${YAML}value_moment: "The dashboard is shown"\n`, 'b.yml': `${YAML}value_moment: 'Their own data'  # later\n` });
+  assert.equal(run(dir).status, 0);
+  const page = pageOf(dir);
+  assert.ok(page.includes('| The dashboard is shown |') && page.includes('| Their own data |'), page);
+});
+
+test('a page this command did not write is not overwritten, unless --force', () => {
+  const dir = project(THREE);
+  const file = path.join(dir, '.flowchad/FLOWS.md');
+  const mine = '# Our flows, written by hand\n';
+  fs.writeFileSync(file, mine);
+  const r = run(dir);
+  assert.equal(r.status, 2, said(r));
+  assert.equal((r.stdout + r.stderr).trim().split('\n').length, 1, said(r));
+  assert.match(r.stderr, /FLOWS\.md.*--force/);
+  assert.equal(fs.readFileSync(file, 'utf8'), mine);
+  const forced = run(dir, '--force');
+  assert.equal(forced.status, 0, said(forced));
+  assert.match(pageOf(dir), /\n# User flows\n/);
+  // its own page it writes again without being asked
+  assert.equal(run(dir).status, 0);
 });
 
 test('the OpenSEO example: three flows, each chart as its file has it', () => {
