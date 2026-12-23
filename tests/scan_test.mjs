@@ -319,7 +319,8 @@ const PLAIN = "fetch('/api/users/stripe')"; const CAUGHT = "fetch('/api/users/st
 
 test('3: a busy flag turned on by setIsLoading(!isLoading) and left on after the failure fires, even when the failure is told', ({ app }) => {
   const f = only(app(BILLING('false', PLAIN)), 'stuck');
-  assert.equal(f.rule, 3); assert.equal(f.harm, 5); assert.match(f.says, /stays busy|switched off/); assert.doesNotMatch(f.says, /nothing on the screen says so/);
+  assert.equal(f.rule, 3); assert.equal(f.harm, 5); assert.match(f.says, /if the request fails, the (?:screen stays busy|button stays switched off).* nothing says why\.$/); // a lost connection: no toast
+  assert.ok(!app(BILLING('false', PLAIN)).some((x) => /if the server answers with an error, .*nothing (?:on the screen says so|says why)/.test(x.says))); // the toast is shown there
   const told = only(app(BILLING('false', CAUGHT)), 'stuck'); // the toast is shown, and the button still spins
   assert.match(told.says, /until the page is reloaded\.$/); assert.doesNotMatch(told.says, /nothing says why/);
 });
@@ -329,11 +330,19 @@ test('3: the same flag put back before the toast, or a toggle that starts on, is
   assert.ok(!kinds(app(BILLING('true', PLAIN))).includes('stuck')); // !true is false: the press turns it off
 });
 
-test('3: a dialog opened with setOpen(!open) and no request is no fault', ({ app }) => {
-  none(app({ 'src/tells.tsx': TELLS, 'src/App.tsx': `${HOOKS}export function Menu() {
-  const [open, setOpen] = useState(false);
-  return <div><button onClick={() => setOpen(!open)}>Menu</button>{open && <div role="dialog"><p>Settings</p></div>}</div>;
-}` }));
+// A state turned on before a request and left on is only stuck when it keeps the screen busy.
+const OPENS = (before, after = '', drawn = '') => `import * as React from 'react';\nimport { toast } from 'sonner';\nexport function Menu() {
+  const [open, setOpen] = React.useState(false);
+  async function show() { ${before} const r = await fetch('/api/x').catch(() => null); if (!r?.ok) return toast.error('Could not load the menu'); ${after} }
+  return <div><button onClick={show}>Menu</button>${drawn}</div>;
+}`;
+
+test('3: a dialog opened with setOpen(!open) before a request, and never closed, is no fault', ({ app }) => {
+  none(app(OPENS('setOpen(!open);', '', '{open && <div role="dialog"><p>Settings</p></div>}')));
+});
+
+test('3: a state that is not busy, turned on before a request whose success leaves the page, is no fault', ({ app }) => {
+  none(app(OPENS('setOpen(true);', "window.location.href = '/next';", '{open && <p>Details</p>}')));
 });
 
 // ---------- 4: sent twice ----------
