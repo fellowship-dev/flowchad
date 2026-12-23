@@ -214,7 +214,7 @@ export function parseFlowFile(text, id) {
       const rows = pick(tables.states, c.role);
       const moves = pick(tables.transitions, c.role);
       return {
-        role: c.role, ...chart,
+        role: c.role, src: c.src, ...chart, // src: the chart as written, for a page that shows it
         states: rows && rows.flatMap((r) => ticked(r[0] || '').map((sid) => ({ id: sid, shows: r[1] || '', code: r.at(-1) }))),
         moves: moves && transitions(moves),
       };

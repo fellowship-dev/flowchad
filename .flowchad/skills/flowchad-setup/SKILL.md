@@ -330,7 +330,14 @@ lists the lines to adapt. Builds run in CI or a devbox, not necessarily here.
 
 ## Phase 4: Summary
 
-Print what was created:
+First write the page a person opens to see every flow, `.flowchad/FLOWS.md` (the `flowchad_skill` lookup is in 1g; no browser, and the app does not need to run). Run it again whenever a flow file changes; `--check` is the same guard for CI (flow-diagram, "Every Flow on One Page").
+
+```bash
+PAGE=$(flowchad_skill flow-diagram/scripts/flows-page.mjs)
+[ -n "$PAGE" ] && node "$PAGE"
+```
+
+Then print what was created:
 
 ```
 ## Flowchad initialized!
@@ -338,6 +345,7 @@ Print what was created:
 Created:
 - .flowchad/config.yml (updated)
 - .flowchad/flows/ — {N} flow definitions
+- .flowchad/FLOWS.md — every flow on one page; open it on GitHub
 - .mcp.json updated with {analytics_provider} (if applicable)
 
 i18n: detected locales [{detected_locales_csv}] from {source}.
