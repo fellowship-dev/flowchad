@@ -46,6 +46,8 @@ flowchart TD
 | Wait the person cannot skip | `id((Label))` | one wait |
 | Value moment | `:::value` after the node, or `class id value` | the target |
 
+A map has one value moment: mark one node, and split a flow that has two into two maps. When more are marked, `flowmap.mjs` measures to the nearest and says so in its output and in `results.json` (`map.values`).
+
 Edges: `-->`, with optional labels `-->|label|` or `-- label -->`. `A & B -->
 C` is two edges. Put every branch the person can take, including the error
 branches; a screen with no way out is a dead end.

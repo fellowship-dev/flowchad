@@ -9,4 +9,4 @@ Generate a mermaid diagram for the flow specified by $ARGUMENTS using the flow-d
 2. If the flow has been walked, overlay timing and status colors
 3. Print the mermaid source in a fenced code block
 4. If `all`, also generate a multi-flow overview diagram
-5. If `--page`, run the skill's `scripts/flows-page.mjs` instead: it writes `.flowchad/FLOWS.md`, every flow in `.flowchad/flows/` on one page, with the chart of each flow that has one
+5. If `--page`, run the skill's `scripts/flows-page.mjs` instead: it writes `.flowchad/FLOWS.md`, the flows in `.flowchad/flows/` on one page: each flow that has a chart with its chart, and the step lists with none in one list at the end

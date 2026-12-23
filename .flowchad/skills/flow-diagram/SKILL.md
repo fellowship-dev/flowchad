@@ -83,7 +83,7 @@ If multiple flows requested (`all`), generate one diagram per flow with a headin
 
 ## Every Flow on One Page
 
-`/flow-diagram --page` writes `.flowchad/FLOWS.md`: an index of every flow in `.flowchad/flows/` (its kind, its value moment, its path to value), then each flow with its chart, copied from its file. GitHub draws the charts, so the page is the link to share. It is a script: no browser, no model call, and the app does not need to run.
+`/flow-diagram --page` writes `.flowchad/FLOWS.md`: an index of the flows in `.flowchad/flows/` that have a chart (kind, value moment, path to value), then each of them with its chart, copied from its file, then one short list of the step lists that have none. GitHub draws the charts, so the page is the link to share. It is a script: no browser, no model call, and the app does not need to run.
 
 ```bash
 flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills" $(ls -dt "$HOME"/.claude/plugins/cache/*/flowchad/*/.flowchad/skills 2>/dev/null); do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
@@ -93,7 +93,9 @@ node "$PAGE"            # [<flows folder>] [--out <page.md>] [--force]
 node "$PAGE" --check    # writes nothing; exit 1 when the page is missing or out of date
 ```
 
-- It reads state-chart flow files (`*.md`), flow maps (`*.map.md`) and YAML step flows (`*.yml`). A YAML flow has no chart yet: it is listed as "steps only", with the `--save-map` line below that draws one. Once `{id}.map.md` or `{id}.md` is drawn, `{id}.yml` is the same flow and is not listed again.
+- It reads state-chart flow files (`*.md`), flow maps (`*.map.md`) and YAML step flows (`*.yml`). A YAML flow has no chart: it is one line in the list at the end of the page (its name, linked to its file), under the `--save-map` command below that draws one. A check that is not a user flow can stay there. Once `{id}.map.md` or `{id}.md` is drawn, `{id}.yml` is the same flow and is not listed again.
+- In a flow map that marks its value moment (`:::value`), the page adds one `classDef value` line to the chart it prints, so that step has a thick green border; a map that styles the class itself is left alone, and the flow file is never changed. State charts are printed as they are.
+- A map has one value moment. When more than one node is marked, the index row and the flow's line say how many and which one the path was measured to.
 - It reads one folder, `.flowchad/flows` unless another is given, and the page says which. It does not read `flow_files` from `config.yml`: when the flow files live there, give that folder.
 - It will not write over a file it did not make (its pages start with a marker line) unless `--force`.
 - A file it cannot read is on the page with the reason, and the exit is 1: fix the file, do not delete the row.
