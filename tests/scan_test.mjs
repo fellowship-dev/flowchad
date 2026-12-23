@@ -330,10 +330,10 @@ test('3: the same flag put back before the toast, or a toggle that starts on, is
 });
 
 test('3: a dialog opened with setOpen(!open) and no request is no fault', ({ app }) => {
-  none(app(`${HOOKS}export function Menu() {
+  none(app({ 'src/tells.tsx': TELLS, 'src/App.tsx': `${HOOKS}export function Menu() {
   const [open, setOpen] = useState(false);
   return <div><button onClick={() => setOpen(!open)}>Menu</button>{open && <div role="dialog"><p>Settings</p></div>}</div>;
-}`));
+}` }));
 });
 
 // ---------- 4: sent twice ----------
