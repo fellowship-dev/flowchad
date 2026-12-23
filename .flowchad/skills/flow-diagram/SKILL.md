@@ -89,11 +89,13 @@ If multiple flows requested (`all`), generate one diagram per flow with a headin
 flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills" $(ls -dt "$HOME"/.claude/plugins/cache/*/flowchad/*/.flowchad/skills 2>/dev/null); do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
 PAGE=$(flowchad_skill flow-diagram/scripts/flows-page.mjs)
 [ -n "$PAGE" ] || { echo "flows-page.mjs not found: install the flow-diagram and flow-walk skills"; exit 1; }
-node "$PAGE"            # [<flows folder>] [--out <page.md>]
+node "$PAGE"            # [<flows folder>] [--out <page.md>] [--force]
 node "$PAGE" --check    # writes nothing; exit 1 when the page is missing or out of date
 ```
 
-- It reads state-chart flow files (`*.md`), flow maps (`*.map.md`) and YAML step flows (`*.yml`). A YAML flow has no chart yet: it is listed as "steps only", with the `--save-map` line below that draws one.
+- It reads state-chart flow files (`*.md`), flow maps (`*.map.md`) and YAML step flows (`*.yml`). A YAML flow has no chart yet: it is listed as "steps only", with the `--save-map` line below that draws one. Once `{id}.map.md` or `{id}.md` is drawn, `{id}.yml` is the same flow and is not listed again.
+- It reads one folder, `.flowchad/flows` unless another is given, and the page says which. It does not read `flow_files` from `config.yml`: when the flow files live there, give that folder.
+- It will not write over a file it did not make (its pages start with a marker line) unless `--force`.
 - A file it cannot read is on the page with the reason, and the exit is 1: fix the file, do not delete the row.
 - Run it again after any change to a flow file, and commit the page with the flow. `node "$PAGE" --check` in the app's CI fails a pull request that forgot.
 

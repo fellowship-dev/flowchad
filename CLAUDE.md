@@ -41,7 +41,7 @@ QUALITY_SCORE.md              # Per-skill quality grades and open issues
 | `/flow-update <name> <change>` | Updates an existing flow to reflect product changes |
 | `/flow-suggest <name>` | Prioritized improvement plan ranked by effort vs impact |
 | `/flow-diff <name>` | Compares walk snapshots across time, or two builds side by side state by state (`--builds`); its `chart-diff.mjs` colors what a change did to the flow charts, for the PR check |
-| `/flow-diagram <name>` | Generates Mermaid flowchart from a flow definition; `--page` runs `flows-page.mjs`: every flow and its chart on one Markdown page (`.flowchad/FLOWS.md`), no browser |
+| `/flow-diagram <name>` | Generates Mermaid flowchart from a flow definition; `--page` runs `flows-page.mjs`: every flow of a folder on one Markdown page (`.flowchad/FLOWS.md`), with the chart of each flow that has one, no browser |
 | `/flow-reproduce <issue-ref>` | Reproduces a customer-reported bug in-browser, attaches evidence to the GitHub issue |
 | `/flow-pulse [init\|run]` | Content-matched HTTP check of each flow's key step after a deploy |
 | `/flow-gate <name\|all>` | PASS/FAIL/INCOMPLETE before human testing; `--changed` lists flows a diff touches |

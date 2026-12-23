@@ -59,7 +59,7 @@ Drop-in AI QA for any web project: walk user flows like a first-time user, judge
 | `/flow-report sign-up` | Reports whether each flow reaches its goal, and ranks findings as launch blockers / should fix / later with the exact words people see |
 | `/flow-suggest sign-up` | Prioritized improvements ranked by effort vs impact |
 | `/flow-diff sign-up` | Compares runs to catch regressions; `--builds main my-feature` puts two branches side by side, state by state, changed states first |
-| `/flow-diagram sign-up` | Mermaid flowchart from your YAML definition; `/flow-diagram --page` writes `.flowchad/FLOWS.md`, one page with every flow and its chart that GitHub draws, with no browser and the app not running |
+| `/flow-diagram sign-up` | Mermaid flowchart from your YAML definition; `/flow-diagram --page` writes `.flowchad/FLOWS.md`: one page that lists every flow in `.flowchad/flows/` and shows the chart of each flow that has one (setup draws a map for each), drawn by GitHub, with no browser and the app not running |
 | `/flow-add <description>` | Creates a new flow from natural language, scanning your codebase for selectors |
 | `/flow-update <name> <change>` | Updates an existing flow to reflect product changes |
 | `/flow-pulse [init\|run]` | Seconds-long after-deploy check of each flow's key step, matched on content |

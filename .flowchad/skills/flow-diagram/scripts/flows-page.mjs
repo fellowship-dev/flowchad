@@ -3,18 +3,21 @@
 // chart, for a person to open (GitHub draws the Mermaid blocks). No browser, no
 // model call, no network.
 //
-//   node flows-page.mjs [<flows folder>] [--out <page.md>] [--check]
+//   node flows-page.mjs [<flows folder>] [--out <page.md>] [--check] [--force]
 //
 // The folder (default .flowchad/flows) may hold state-chart flow files (*.md,
 // flow-walk/references/flow-files.md), flow maps (*.map.md, flow-maps.md) and
 // YAML step flows (*.yml). Charts are copied as their files have them; the
 // reading and the measures are flowfile.mjs's and flowmap.mjs's. A YAML flow has
 // no chart: its top-level name, url and priority are listed, with the command
-// that draws one. A Markdown file with no chart is notes, and is left out.
+// that draws one. Once <id>.map.md or <id>.md has a chart, <id>.yml is the same
+// flow and is not listed again. A Markdown file with no chart is notes, and is
+// left out. One folder is read; the page says which.
 //
 // The page (default .flowchad/FLOWS.md) is the same bytes for the same flows.
 //
 //   --check   write nothing; exit 1 when the page is missing or out of date
+//   --force   write over a file at --out that this command did not write
 //
 // A file that cannot be read is on the page with the reason, and the exit is 1.
 // Exit: 0 written (or up to date), 1 check failed or a flow could not be read,
@@ -26,6 +29,15 @@ import { MapError, extractMermaid, isCommand, mapResults, valueMoment } from '..
 import { parseFlowFile, proposal, scoreChart } from '../../flow-walk/scripts/flowfile.mjs';
 
 const FLOW_FILE = /\.(md|ya?ml)$/;
+const STEPS_FILE = /\.ya?ml$/;
+// The first line of every page: how the command knows a page is its own.
+export const MARKER = '<!-- Made by flows-page.mjs from the flow files. Change them and run it again; do not edit this page. -->';
+// Where a path really is, also when its last parts do not exist yet.
+const real = (p) => {
+  const abs = path.resolve(p);
+  try { return fs.realpathSync(abs); } catch { const up = path.dirname(abs); return up === abs ? abs : path.join(real(up), path.basename(abs)); }
+};
+const unquote = (v) => v.replace(/\s+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2');
 const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
 
@@ -39,22 +51,23 @@ function pathToValue(kind, c) {
 
 const mapFlow = (text, id) => {
   const r = mapResults(text, id);
-  return { kind: 'flow map', name: r.name, value_moment: r.value_moment, charts: [{ role: 'now', src: extractMermaid(text), ...r }] };
+  return { kind: 'flow map', name: r.name, value_moment: r.value_moment, charts: [{ role: 'now', src: extractMermaid(text).replace(/\r\n/g, '\n'), ...r }] };
 };
 
 // Only the top-level `key: value` lines: there is no YAML parser here.
 const topLevel = (text, key) => {
-  const v = text.match(new RegExp(`^${key}:[ \\t]*(\\S.*)$`, 'm'))?.[1].replace(/\s+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2');
-  return v || null;
+  const v = text.match(new RegExp(`^${key}:[ \\t]*(\\S.*)$`, 'm'))?.[1];
+  return (v && unquote(v)) || null;
 };
 
 // One flow, or null for notes. Throws what the parsers throw.
 export function readFlow(file) {
   const name = path.basename(file);
   const text = fs.readFileSync(file, 'utf8');
-  if (/\.ya?ml$/.test(name)) {
-    const id = name.replace(/\.ya?ml$/, '');
-    return { kind: 'steps', id, name: topLevel(text, 'name') || id, value_moment: valueMoment(text), url: topLevel(text, 'url'), priority: topLevel(text, 'priority'), charts: [] };
+  if (STEPS_FILE.test(name)) {
+    const id = name.replace(STEPS_FILE, '');
+    const value = valueMoment(text);
+    return { kind: 'steps', id, name: topLevel(text, 'name') || id, value_moment: value && unquote(value), url: topLevel(text, 'url'), priority: topLevel(text, 'priority'), charts: [] };
   }
   if (name.endsWith('.map.md')) return mapFlow(text, name.slice(0, -'.map.md'.length));
   const id = name.slice(0, -'.md'.length);
@@ -66,27 +79,37 @@ export function readFlow(file) {
 
 // The page for this folder, as it would be written to `out` (links are relative to it).
 export function buildPage(dir, out) {
-  const flows = []; const unreadable = [];
-  for (const name of fs.readdirSync(dir).filter((f) => FLOW_FILE.test(f)).sort()) {
+  const flows = []; const unreadable = []; const drawn = new Set();
+  const from = real(path.dirname(out)); const folder = real(dir);
+  const href = (to) => encodeURI(path.relative(from, to).split(path.sep).join('/'));
+  // the page itself may sit in the folder: it is not a flow
+  const names = fs.readdirSync(dir).filter((f) => FLOW_FILE.test(f) && path.join(folder, f) !== real(out)).sort();
+  // charts first, so a YAML flow knows whether its chart is drawn
+  for (const name of [...names.filter((f) => !STEPS_FILE.test(f)), ...names.filter((f) => STEPS_FILE.test(f))]) {
+    const steps = STEPS_FILE.test(name);
+    if (steps && drawn.has(name.replace(STEPS_FILE, ''))) continue;
     const file = path.join(dir, name);
-    const link = encodeURI(path.relative(path.dirname(out), file).split(path.sep).join('/'));
-    const entry = { file: name, anchor: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), source: `[\`${name}\`](${link})` };
-    try {
-      const flow = readFlow(file);
-      if (flow) flows.push({ ...entry, ...flow });
-    } catch (e) {
-      const message = oneLine(e.message);
+    const entry = { file: name, anchor: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), source: `[\`${name}\`](${href(path.join(folder, name))})` };
+    let flow;
+    try { flow = readFlow(file); } catch (e) {
+      // the system's messages carry the path it was given: on the page, the place in the folder
+      const message = oneLine(String(e.message).split(path.resolve(file)).join(name).split(file).join(name));
       unreadable.push({ file: name, message });
-      flows.push({ ...entry, kind: 'unreadable', name, message, charts: [] });
+      flow = { kind: 'unreadable', name, message, charts: [] };
     }
+    if (!flow) continue;
+    if (!steps) drawn.add(name.replace(/(\.map)?\.md$/, ''));
+    flows.push({ ...entry, ...flow });
   }
+  flows.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   const cell = (s) => oneLine(s).replace(/\|/g, '\\|');
   const main = (f) => proposal(f.charts);
   const draw = (f) => `\`/flow-diagram ${f.id} --save-map\``;
   const lines = [
+    MARKER,
     '# User flows',
     '',
-    'Every user flow, with its chart. This page is made from the flow files: change a flow file and make the page again with `/flow-diagram --page`. Do not edit it here.',
+    `Every user flow in [\`${path.basename(folder)}/\`](${href(folder) || '.'}/), with its chart when it has one. This page is made from those files: change a flow file and make the page again with \`/flow-diagram --page\`. Do not edit it here.`,
     '',
     '| Flow | Kind | Value moment | Path to value |',
     '| --- | --- | --- | --- |',
@@ -119,14 +142,15 @@ export function buildPage(dir, out) {
 }
 
 function main(argv) {
-  const paths = []; let out = '.flowchad/FLOWS.md'; let check = false;
+  const paths = []; let out = '.flowchad/FLOWS.md'; let check = false; let force = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--out') { if (argv[i + 1] === undefined) throw new MapError('--out needs a value'); out = argv[++i]; }
     else if (argv[i] === '--check') check = true;
+    else if (argv[i] === '--force') force = true;
     else if (argv[i].startsWith('--')) throw new MapError(`unknown option ${argv[i]}`);
     else paths.push(argv[i]);
   }
-  if (paths.length > 1) throw new MapError('usage: flows-page.mjs [<flows folder>] [--out <page.md>] [--check]');
+  if (paths.length > 1) throw new MapError('usage: flows-page.mjs [<flows folder>] [--out <page.md>] [--check] [--force]');
   const dir = paths[0] || '.flowchad/flows';
   if (!fs.existsSync(dir)) throw new MapError(`not found: ${dir}`);
   if (!fs.statSync(dir).isDirectory()) throw new MapError(`not a folder: ${dir}`);
@@ -139,6 +163,7 @@ function main(argv) {
     else process.stdout.write(`Flows page: ${out} is up to date · ${count(flows.length, 'flow')}\n`);
     if (have !== page) process.exitCode = 1;
   } else {
+    if (!force && fs.existsSync(out) && !fs.readFileSync(out, 'utf8').startsWith(MARKER)) throw new MapError(`${out} was not written by this command: move it, or write over it with --force`);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, page);
     process.stdout.write(`Flows page: ${out} · ${count(flows.length, 'flow')}${unreadable.length ? `, ${unreadable.length} could not be read` : ''}\n`);
