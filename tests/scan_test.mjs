@@ -192,7 +192,7 @@ test('1: the !ok path tells and throws, the rejected fetch reaches no catch: the
   const del = "import { useMutation } from '@tanstack/react-query';\nimport { api } from './lib/api-client';\nexport const deleteComment = ({ commentId }) => api.delete(`/comments/${commentId}`);\nexport const useDeleteComment = () => useMutation({ mutationFn: deleteComment });\n";
   const page = "import { useDeleteComment } from './delete-comment';\nexport const Comment = ({ id }) => { const del = useDeleteComment(); return <button onClick={() => del.mutate({ commentId: id })}>Delete</button>; };";
   const g = only(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(BARE), 'src/delete-comment.ts': del, 'src/App.tsx': page }, { ...ZUSTAND, '@tanstack/react-query': '5' }), 'quiet');
-  assert.equal(g.rule, 1); assert.match(g.says, /when the connection fails|if the connection fails/); assert.match(g.says, /the server's own errors are shown\.$/);
+  assert.equal(g.rule, 1); assert.match(g.says, /^“delete comment” can fail without a word when the connection fails: the person goes on as if it had worked; the server's own errors are shown\. It runs after pressing “Delete”\.$/);
   assert.doesNotMatch(g.says, /the (?:request fails|server answers with an error)/);
 });
 
