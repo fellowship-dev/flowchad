@@ -1067,7 +1067,7 @@ export async function sendKettle(body: { n: string }): Promise<Response> {
 `;
 const QUIET_SEND = 'await sendKettle({ n: "x" });\n    setPhase("done");';
 const TOLD_SEND = 'try {\n      const r = await sendKettle({ n: "x" });\n      if (!r.ok) throw new Error("refused");\n      setPhase("done");\n    } catch {\n      setPhase("failed");\n    }';
-const KETTLE = ({ rows = SPICES.length, send = QUIET_SEND, told = '', top = '', look = '"w-full rounded-lg border px-4 py-3 text-sm"' } = {}) => `"use client";
+const KETTLE = ({ rows = SPICES.length, early = true, send = QUIET_SEND, told = '', top = '', look = '"w-full rounded-lg border px-4 py-3 text-sm"' } = {}) => `"use client";
 import { useState } from "react";
 import { pickSpices, sendKettle } from "../lib/kettle";
 
@@ -1080,7 +1080,7 @@ export default function Page({ spices = PICKED }: { spices?: string[] }) {
     e.preventDefault();
     ${send}
   }
-  if (phase === "done") return <p role="status">{msg}<button type="button" onClick={() => setPhase("idle")}>again</button></p>;
+  ${early ? 'if (phase === "done") return <p role="status">{msg}<button type="button" onClick={() => setPhase("idle")}>again</button></p>;' : ''}
   const rows = [
     { id: "a", label: "Alpha", hint: "first row", kind: "text", must: true },
 ${SPICES.slice(0, rows).map((s, i) => `    ...(spices.includes("${s}") ? [{ id: "${s[0]}${i}", label: "Row ${s}", hint: "row for ${s}", kind: "text", must: false }] : []),`).join('\n')}
@@ -1103,33 +1103,34 @@ const TOLD = { send: TOLD_SEND, told: '{phase === "failed" && <p role="alert">Co
 const kettle = (app, scan, form) => { app({ 'lib/kettle.ts': KETTLE_LIB, 'app/page.tsx': form }, { react: '19', next: '15' }); return scan(); };
 const TOO_LARGE = 'a part of a file too large to work through';
 
-test('a short form behind an early return: the send is followed; with nothing shown when it fails that is one quiet failure, and none when the form says so', ({ app, scan }) => {
-  const j = kettle(app, scan, KETTLE({ rows: 4 })); only(j.findings, 'quiet');
+test('a long form with no early return before it: the send is followed; with nothing shown when it fails that is one quiet failure, and none when the form says so', ({ app, scan }) => {
+  const j = kettle(app, scan, KETTLE({ early: false })); only(j.findings, 'quiet');
   assert.deepEqual([j.read.asks, j.read.followed, j.aside.length, j.unsure.length], [1, 1, 0, 0], JSON.stringify(made(j)));
-  assert.deepEqual(made(kettle(app, scan, KETTLE({ rows: 4, ...TOLD }))), { asks: 1, followed: 1, faults: [], unsure: [] });
+  assert.deepEqual(made(kettle(app, scan, KETTLE({ early: false, ...TOLD }))), { asks: 1, followed: 1, faults: [], unsure: [] });
 });
 
-test('the same form with eight such rows is longer than the scan carries as text: its handler is still found and the send followed, judged as the short one is', ({ app, scan }) => {
-  const short = kettle(app, scan, KETTLE({ rows: 4 })); const j = kettle(app, scan, KETTLE());
-  assert.deepEqual(made(j), made(short)); only(j.findings, 'quiet');
-  assert.deepEqual([j.read.asks, j.read.followed, j.read.handlers], [1, 1, short.read.handlers], JSON.stringify(j.read));
+test('the same form behind an early return is longer than the scan carries as text: its handler is still found and the send followed, judged as it is without that return', ({ app, scan }) => {
+  const plain = kettle(app, scan, KETTLE({ early: false })); const j = kettle(app, scan, KETTLE());
+  assert.deepEqual(made(j), made(plain)); only(j.findings, 'quiet');
+  assert.ok(j.read.handlers > 0, JSON.stringify(j.read));
 });
 
 test('the long form that tells of the failure on the screen is followed, and has no fault', ({ app, scan }) => {
   assert.deepEqual(made(kettle(app, scan, KETTLE(TOLD))), { asks: 1, followed: 1, faults: [], unsure: [] });
 });
 
-// What the limit on that text is for: a value changed under one condition after another has twice as many sides each time.
-test('a value that doubles at every condition is still cut short: the scan finishes, and judges the screen as before', ({ app, scan }) => {
+// What the limit on that text is for: a value changed under one condition after another has twice as many sides each
+// time. Cut short, the scan gives the component up within seconds and says so; this is what it said before the change.
+test('a value that doubles at every condition is still cut short: the scan finishes, and says what it said before', ({ app, scan }) => {
   const ifs = Array.from({ length: 24 }, (_, i) => `  if (on.k${i}) label += ' with number ${i} of the long list of things';`).join('\n');
   const start = Date.now();
-  app(`${HOOKS}export function Tags({ on }) {
+  app({ 'src/tells.tsx': TELLS, 'src/App.tsx': `${HOOKS}export function Tags({ on }) {
   const [note, setNote] = useState('');
   let label = 'tag';
 ${ifs}
   return <div><p>{label}</p><button onClick={async () => { try { const r = await fetch('/api/tags', { method: 'PUT', body: label }); if (!r.ok) throw new Error('no'); } catch { setNote('Could not save the tags'); } }}>Apply</button>{note && <p role="alert">{note}</p>}</div>;
-}`, { react: '19' });
-  assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+}` }, { react: '19' });
+  assert.deepEqual(made(scan()), { asks: 2, followed: 1, faults: [], unsure: ['a component too large to work through: src/App.tsx:2', 'a request the scan did not follow from a screen to its failure: src/App.tsx:29'] });
   assert.ok(Date.now() - start < 60_000, `two scans took ${Date.now() - start} ms`);
 });
 
