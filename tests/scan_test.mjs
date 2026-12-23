@@ -1051,6 +1051,107 @@ test('a scan that breaks says so with an exit of its own', ({ dir, put }) => {
   assert.equal(r.status, 3, r.stdout); assert.match(r.stderr, /it broke on this repository, so nothing was judged: Error: odd �\[31m/); assert.equal(r.stdout, '');
 });
 
+// ---------- a render too long to carry as one text ----------
+
+// A form behind an early return. Its rows are a list with entries that are there on a condition, so the two sides of
+// that return come to more than 6,000 characters of text once there are eight of them.
+const SPICES = ['salt', 'pepper', 'sage', 'thyme', 'mint', 'basil', 'dill', 'clove'];
+const KETTLE_LIB = `export const SPICES = ["salt", "pepper"] as const;
+export function pickSpices(raw: string | undefined): string[] {
+  const wanted = new Set((raw ?? "").split(","));
+  return SPICES.filter((s) => wanted.has(s));
+}
+export async function sendKettle(body: { n: string }): Promise<Response> {
+  return fetch("/api/kettle", { method: "POST", body: JSON.stringify(body) });
+}
+`;
+const QUIET_SEND = 'await sendKettle({ n: "x" });\n    setPhase("done");';
+const TOLD_SEND = 'try {\n      const r = await sendKettle({ n: "x" });\n      if (!r.ok) throw new Error("refused");\n      setPhase("done");\n    } catch {\n      setPhase("failed");\n    }';
+const KETTLE = ({ rows = SPICES.length, send = QUIET_SEND, told = '', top = '', look = '"w-full rounded-lg border px-4 py-3 text-sm"' } = {}) => `"use client";
+import { useState } from "react";
+import { pickSpices, sendKettle } from "../lib/kettle";
+
+const PICKED = pickSpices(process.env.NEXT_PUBLIC_SPICES);
+${top}
+export default function Page({ spices = PICKED }: { spices?: string[] }) {
+  const [phase, setPhase] = useState("idle");
+  const [msg, setMsg] = useState("");
+  async function onGo(e: any) {
+    e.preventDefault();
+    ${send}
+  }
+  if (phase === "done") return <p role="status">{msg}<button type="button" onClick={() => setPhase("idle")}>again</button></p>;
+  const rows = [
+    { id: "a", label: "Alpha", hint: "first row", kind: "text", must: true },
+${SPICES.slice(0, rows).map((s, i) => `    ...(spices.includes("${s}") ? [{ id: "${s[0]}${i}", label: "Row ${s}", hint: "row for ${s}", kind: "text", must: false }] : []),`).join('\n')}
+  ];
+  return (
+    <form onSubmit={onGo} className="flex flex-col gap-4">
+      {rows.map((r) => (
+        <div key={r.id} className="flex flex-col gap-1">
+          <label htmlFor={\`k-\${r.id}\`} className="text-sm font-medium">{r.label}{r.must ? " *" : ""}</label>
+          <input id={\`k-\${r.id}\`} name={r.id} type={r.kind} required={r.must} placeholder={r.hint} className=${look} />
+        </div>
+      ))}
+      <button type="submit" className="rounded-lg px-6 py-3">go</button>
+      ${told}
+    </form>
+  );
+}
+`;
+const TOLD = { send: TOLD_SEND, told: '{phase === "failed" && <p role="alert">Could not send it. Try again in a moment.</p>}' };
+const kettle = (app, scan, form) => { app({ 'lib/kettle.ts': KETTLE_LIB, 'app/page.tsx': form }, { react: '19', next: '15' }); return scan(); };
+const TOO_LARGE = 'a part of a file too large to work through';
+
+test('a short form behind an early return: the send is followed; with nothing shown when it fails that is one quiet failure, and none when the form says so', ({ app, scan }) => {
+  const j = kettle(app, scan, KETTLE({ rows: 4 })); only(j.findings, 'quiet');
+  assert.deepEqual([j.read.asks, j.read.followed, j.aside.length, j.unsure.length], [1, 1, 0, 0], JSON.stringify(made(j)));
+  assert.deepEqual(made(kettle(app, scan, KETTLE({ rows: 4, ...TOLD }))), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('the same form with eight such rows is longer than the scan carries as text: its handler is still found and the send followed, judged as the short one is', ({ app, scan }) => {
+  const short = kettle(app, scan, KETTLE({ rows: 4 })); const j = kettle(app, scan, KETTLE());
+  assert.deepEqual(made(j), made(short)); only(j.findings, 'quiet');
+  assert.deepEqual([j.read.asks, j.read.followed, j.read.handlers], [1, 1, short.read.handlers], JSON.stringify(j.read));
+});
+
+test('the long form that tells of the failure on the screen is followed, and has no fault', ({ app, scan }) => {
+  assert.deepEqual(made(kettle(app, scan, KETTLE(TOLD))), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+// What the limit on that text is for: a value changed under one condition after another has twice as many sides each time.
+test('a value that doubles at every condition is still cut short: the scan finishes, and judges the screen as before', ({ app, scan }) => {
+  const ifs = Array.from({ length: 24 }, (_, i) => `  if (on.k${i}) label += ' with number ${i} of the long list of things';`).join('\n');
+  const start = Date.now();
+  app(`${HOOKS}export function Tags({ on }) {
+  const [note, setNote] = useState('');
+  let label = 'tag';
+${ifs}
+  return <div><p>{label}</p><button onClick={async () => { try { const r = await fetch('/api/tags', { method: 'PUT', body: label }); if (!r.ok) throw new Error('no'); } catch { setNote('Could not save the tags'); } }}>Apply</button>{note && <p role="alert">{note}</p>}</div>;
+}`, { react: '19' });
+  assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+  assert.ok(Date.now() - start < 60_000, `two scans took ${Date.now() - start} ms`);
+});
+
+test('a render over the limit that remains is named as a part too large to work through, before the request it hides', ({ app, scan, run }) => {
+  // The same eight rows, each input with a class list of some 45,000 characters: the two sides come to over 300,000.
+  const top = 'const L0 = "w-full rounded-lg border px-4 py-3 text-sm ";\n' + [1, 2, 3, 4, 5].map((n) => `const L${n} = L${n - 1} + L${n - 1} + L${n - 1} + L${n - 1};`).join('\n');
+  const form = KETTLE({ top, look: '{L5}' }); const line = form.split('\n').findIndex((l) => /function Page/.test(l)) + 1;
+  const files = { 'lib/kettle.ts': KETTLE_LIB, 'app/page.tsx': form }; const next = { react: '19', next: '15' };
+  app({ ...files, 'app/tells.tsx': TELLS }, next); const j = scan();
+  assert.deepEqual(made(j), { asks: 2, followed: 1, faults: [], unsure: [`${TOO_LARGE}: app/page.tsx:${line}`, 'a request the scan did not follow from a screen to its failure: lib/kettle.ts:7'] });
+  assert.equal(j.look[0].why, TOO_LARGE, JSON.stringify(j.look));
+  assert.match(run().stdout, new RegExp(`Could not tell: 2 places[^\\n]*\\n\\s*app/page\\.tsx:${line}: ${TOO_LARGE}\\n`));
+});
+
+test('when that render held the only request, the scan says a part was too large, and does not only say it reached no request', ({ put, run }) => {
+  const top = 'const L0 = "w-full rounded-lg border px-4 py-3 text-sm ";\n' + [1, 2, 3, 4, 5].map((n) => `const L${n} = L${n - 1} + L${n - 1} + L${n - 1} + L${n - 1};`).join('\n');
+  const form = KETTLE({ top, look: '{L5}' }); const line = form.split('\n').findIndex((l) => /function Page/.test(l)) + 1;
+  put('package.json', { dependencies: { react: '19', next: '15' } }); put('lib/kettle.ts', KETTLE_LIB); put('app/page.tsx', form);
+  const r = run(); assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, new RegExp(`Not scanned\\. 1 place in it asks a server, and the scan could not reach any from a screen: 1 part of it was too large to work through \\(app/page\\.tsx:${line}\\)\\.`));
+});
+
 // ---------- what was read, and honesty ----------
 
 test('an alias from tsconfig and a workspace package are followed', ({ app, put }) => {
