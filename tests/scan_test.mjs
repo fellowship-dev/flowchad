@@ -445,7 +445,7 @@ export async function pourKettle(cups: number): Promise<Brew> {
   }
 }
 `;
-const BREW_BUTTON = (spilled = 'if (state === "spilled") return <p role="status">The kettle spilled, nothing was poured.</p>;', pour = 'const brew = await pourKettle(2);\n    setState(brew.kind === "spilled" ? "spilled" : "hot");') => `"use client";
+const BREW_BUTTON = (spilled = 'if (state === "spilled") return <p role="status">The kettle spilled, nothing was poured.</p>;', pour = 'const brew = await pourKettle(2);\n    setState(brew.kind === "spilled" ? "spilled" : "hot");', ready = 'Tea is ready.') => `"use client";
 import { useState } from "react";
 import { pourKettle } from "../lib/kettle";
 export default function KettleButton() {
@@ -454,14 +454,30 @@ export default function KettleButton() {
     ${pour}
   }
   ${spilled}
-  if (state === "hot") return <p role="status">Tea is ready.</p>;
+  if (state === "hot") return <p role="status">${ready}</p>;
   return <button onClick={onPour}>Pour Tea</button>;
 }
 `;
 const brew = (app, scan, button, lib = BREW_LIB()) => { app({ 'lib/kettle.ts': lib, 'components/KettleButton.tsx': button, 'app/page.tsx': 'import KettleButton from "../components/KettleButton";\nexport default function Page() { return <main><KettleButton /></main>; }\n' }, { react: '19', next: '15' }); return scan(); };
 
-test('a failure that ends in an outcome an unexpected answer gives too is told, when that outcome draws a screen of its own', ({ app, scan }) => {
-  assert.deepEqual(made(brew(app, scan, BREW_BUTTON())), { asks: 1, followed: 1, faults: [], unsure: [] });
+const ALIKE = /^a failure that leaves the screen as an answer that is not the expected one does/;
+const SPILLED = (says) => `if (state === "spilled") return <p role="status">${says}</p>;`;
+
+test('a failure that ends in an outcome an unexpected answer gives too is told, when the screen of that outcome says something went wrong', ({ app, scan }) => {
+  assert.deepEqual(made(brew(app, scan, BREW_BUTTON(SPILLED('We could not pour the tea. Try again.')))), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('when that screen has no word of failure and none of success, it is a doubt: not a fault, and not a pass', ({ app, scan }) => {
+  const j = brew(app, scan, BREW_BUTTON()); none([...j.findings, ...j.aside]);
+  assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
+});
+
+test('a failure that ends in the outcome the expected answer gives: a fault when that screen says it worked, a doubt when it says neither', ({ app, scan }) => {
+  const lib = BREW_LIB('{ kind: "hot" }');
+  const said = brew(app, scan, BREW_BUTTON(undefined, undefined, 'Tea is ready, thanks.'), lib);
+  assert.equal(said.findings.length, 1, JSON.stringify(made(said))); assert.ok(!said.unsure.some((u) => ALIKE.test(u.why)), JSON.stringify(made(said)));
+  const j = brew(app, scan, BREW_BUTTON(), lib); none([...j.findings, ...j.aside]);
+  assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
 });
 
 test('7: the same outcome, when nothing is drawn for it, fails without a word', ({ app, scan }) => {
@@ -1231,6 +1247,12 @@ test('a long conditional and the same with its sides the other way round do not 
   assert.notEqual(m.ser(one), m.ser(other));
   assert.equal(m.either({ key: 'q' }, one, other).k, 'cond'); assert.notEqual(m.either({ key: 'q' }, one, other), one);
   assert.equal(m.ser(m.either({ key: 'p' }, b, a)), m.ser(other), 'the same conditional written the other way has the same name');
+});
+
+test('a long conditional given up at the top of a file, in no component and no call, is named at its statement', ({ app, scan }) => {
+  const file = [TELLS, 'const L0 = "w-full rounded-lg border px-4 py-3 text-sm ";', ...[1, 2, 3, 4, 5, 6].map((n) => `const L${n} = L${n - 1} + L${n - 1} + L${n - 1} + L${n - 1};`), 'export const banner = location.hash ? <p className={L6}>wide</p> : <div className={L6}>narrow</div>;'];
+  none(app(file.join('\n'), { react: '19' }));
+  assert.deepEqual(scan().unsure.map((u) => `${u.why}: ${u.where.join(', ')}`), [`${TOO_LARGE}: src/App.tsx:${file.length}`]);
 });
 
 // ---------- what was read, and honesty ----------
