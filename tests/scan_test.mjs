@@ -203,6 +203,83 @@ test('a cache refresh is not a request of its own', ({ app }) => {
   only(app(page("fetch('/api/rooms', { method: 'POST' });"), { react: '19', swr: '2' }), 'quiet');
 });
 
+// A Redux Toolkit thunk: what the slice keeps of its failure, and what the page does with what dispatch gives back.
+const REDUX = { react: '19', 'react-redux': '9', '@reduxjs/toolkit': '2' };
+const thunks = (cases, press, { options = '', label = 'Save' } = {}) => ({
+  'src/notes.ts': `import { createAsyncThunk, createSlice, isRejected } from '@reduxjs/toolkit';
+export const save = createAsyncThunk('notes/save', async (text, { rejectWithValue }) => {
+  try { const r = await fetch('/api/notes', { method: 'POST', body: text }); if (!r.ok) throw new Error('refused'); return await r.json(); } catch (e) { return rejectWithValue(e.message); }
+}${options});
+const notes = createSlice({ name: 'notes', initialState: { list: [] }, reducers: {}, extraReducers: ${cases} });
+export default notes.reducer;
+function selectIsLoading(state) { return state.notes.status === 'loading'; }`,
+  'src/App.tsx': `import { useDispatch } from 'react-redux';\nimport { toast } from 'sonner';\nimport { save } from './notes';\nexport function Note() { const dispatch = useDispatch(); return <button onClick={async () => { ${press} }}>${label}</button>; }`,
+});
+const FULFILLED = '(builder) => { builder.addCase(save.fulfilled, (state, action) => { state.list.push(action.payload); }); }';
+const REJECTED = '(builder) => { builder.addCase(save.fulfilled, (state, action) => { state.list.push(action.payload); }).addCase(save.rejected, (state, action) => { state.error = action.payload; }); }';
+
+test('1: a thunk whose failure no slice keeps and no caller unwraps is told of nowhere', ({ app, run, scan }) => {
+  const f = only(app(thunks(FULFILLED, "dispatch(save('hi'));"), REDUX), 'quiet'); assert.equal(f.rule, 1);
+  const { read } = scan(); assert.deepEqual([read.followed, read.asks], [1, 1]); assert.doesNotMatch(run().stdout, /Not scanned/);
+});
+
+test('a thunk failure kept in a slice is told through the store: a doubt, not a fault, in either form', ({ app, scan }) => {
+  const kept = () => scan().unsure.filter((u) => /kept in the store/.test(u.why)).map((u) => u.where);
+  none(app(thunks(REJECTED, "dispatch(save('hi'));"), REDUX)); assert.deepEqual(kept(), [['src/notes.ts:3']]);
+  none(app(thunks('{ [save.rejected]: (state, action) => { state.error = action.payload; } }', "dispatch(save('hi'));"), REDUX)); assert.deepEqual(kept(), [['src/notes.ts:3']]);
+  none(app(thunks('(builder) => { builder.addMatcher(isRejected(save), (state, action) => { state.error = action.payload; }); }', "dispatch(save('hi'));"), REDUX)); assert.deepEqual(kept(), [['src/notes.ts:3']]);
+  only(app(thunks("(builder) => { builder.addMatcher((action) => action.type.endsWith('/pending'), (state) => { state.busy = true; }); }", "dispatch(save('hi'));"), REDUX), 'quiet'); // a matcher that cannot take the failure
+  none(app(thunks(REJECTED, "dispatch(save('hi'));"), REDUX)); const { read } = scan(); assert.deepEqual([read.followed, read.asks], [1, 1]); // followed to the store
+});
+
+// realworld's common.js: a matcher on other slices' actions, by their `.type`, does not take a thunk's failure.
+const VIEWS = {
+  'src/views.ts': `import { createAction, createSlice } from '@reduxjs/toolkit';
+export const homeUnloaded = createAction('home/unloaded');
+const page = createSlice({ name: 'page', initialState: {}, reducers: { pageUnloaded: () => ({}) } });
+export const { pageUnloaded } = page.actions;
+export default page.reducer;`,
+  'src/common.ts': `import { createSlice } from '@reduxjs/toolkit';
+import { homeUnloaded, pageUnloaded } from './views';
+const common = createSlice({ name: 'common', initialState: { views: 0 }, reducers: {}, extraReducers: (builder) => {
+  builder.addMatcher((action) => [pageUnloaded.type, homeUnloaded.type].includes(action.type), (state) => { state.views++; });
+  builder.addMatcher((action) => /auth\\/.*\\/pending/.test(action.type), (state) => { state.busy = true; });
+} });
+export default common.reducer;`,
+};
+test('1: matchers on other actions by their type, or on pending, leave a silent thunk a fault', ({ app }) => {
+  assert.equal(only(app({ ...thunks(FULFILLED, "dispatch(save('hi'));"), ...VIEWS }, REDUX), 'quiet').rule, 1);
+});
+
+test('a matcher the scan cannot read hides only the failures of thunks its slice is about', ({ app, scan }) => {
+  const mystery = (where) => ({ [where]: `import { createSlice } from '@reduxjs/toolkit';\nimport { judge } from 'mystery-kit';\nconst other = createSlice({ name: 'other', initialState: {}, reducers: {}, extraReducers: (builder) => { builder.addMatcher((action) => judge(action), (state) => { state.n = 1; }); } });\nexport default other.reducer;` });
+  assert.equal(only(app({ ...thunks(FULFILLED, "dispatch(save('hi'));"), ...mystery('src/other.ts') }, { ...REDUX, 'mystery-kit': '1' }), 'quiet').rule, 1);
+  const own = thunks("(builder) => { builder.addMatcher((action) => judge(action), (state) => { state.n = 1; }); }", "dispatch(save('hi'));"); own['src/notes.ts'] = `import { judge } from 'mystery-kit';\n${own['src/notes.ts']}`;
+  none(app(own, { ...REDUX, 'mystery-kit': '1' })); assert.deepEqual(scan().unsure.filter((u) => /kept in the store/.test(u.why)).map((u) => u.where), [['src/notes.ts:4']]);
+});
+
+test('a thunk chosen by a condition is dispatched either way, and followed', ({ app, scan }) => {
+  only(app(thunks(FULFILLED, "dispatch(navigator.language === 'es' ? save('hola') : save('hi'));"), REDUX), 'quiet');
+  const { read } = scan(); assert.deepEqual([read.followed, read.asks], [1, 1]);
+});
+
+test('4: a thunk whose condition reads the loading state is guarded against a second send; any other condition is a doubt', ({ app, scan }) => {
+  const press = "dispatch(save('hi'));";
+  assert.equal(only(app(thunks(REJECTED, press, { label: 'Post' }), REDUX), 'twice').rule, 4);
+  none(app(thunks(REJECTED, press, { label: 'Post', options: ', { condition: (_, { getState }) => !selectIsLoading(getState()) }' }), REDUX));
+  none(app(thunks(REJECTED, press, { label: 'Post', options: ', { condition: (_, { getState }) => Boolean(getState().auth.token) }' }), REDUX));
+  assert.deepEqual(scan().unsure.filter((u) => /condition/.test(u.why)).map((u) => u.where), [['src/App.tsx:4']]);
+  none(app(thunks(REJECTED, press, { label: 'Post', options: ", { condition: (_, { getState }) => getState().auth.status === 'authenticated' }" }), REDUX));
+  assert.deepEqual(scan().unsure.filter((u) => /condition/.test(u.why)).map((u) => u.where), [['src/App.tsx:4']]);
+  none(app(thunks(REJECTED, press, { label: 'Post', options: ", { condition: (_, { getState }) => getState().notes.status !== 'loading' }" }), REDUX));
+  assert.deepEqual(scan().unsure.filter((u) => /condition/.test(u.why)), []);
+});
+
+test('7: a thunk awaited without unwrap still says “Saved”; one unwrapped and caught is told', ({ app }) => {
+  assert.match(only(app(thunks(FULFILLED, "await dispatch(save('hi')); toast.success('Saved');"), REDUX), 'done').says, /Saved/);
+  none(app(thunks(FULFILLED, "try { await dispatch(save('hi')).unwrap(); toast.success('Saved'); } catch (e) { toast.error('Could not save: ' + e); }"), REDUX));
+});
+
 // ---------- 3: stuck ----------
 
 test('3: a busy flag left on when the request throws fires, and one put back in finally does not', ({ app }) => {

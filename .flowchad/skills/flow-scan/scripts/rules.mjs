@@ -24,12 +24,13 @@ const measures = (q) => !/^(?:PUT|PATCH|DELETE)$/.test(q.verb || '') && [...(q.u
 const GRANTED = 'an answer the screen takes for granted, so something has to load it first';
 const HINGES = 'a failure the screen tells of only on a condition, and the scan could not work out when that holds';
 const HANDED = 'a failure passed on to code that is not in this repository, or that the scan could not find; the person may be told there';
+const STORED = 'a failure kept in the store for screens to read; the scan does not follow the store to what they draw';
 const LOST = 'a request the scan met once and could not reach again to make it fail';
 const UNTOLD = 'a failed write this app shows nowhere: either it tells of none, or it does so in one place the scan did not find';
 const CENTRAL = "the app's own query client was not found, and it may report every failure";
 const UNLED = 'a request the scan did not follow from a screen to its failure';
 // How much a look at a doubt is worth: first what was tried and could not be settled, last what was never tried.
-export const worth = (why) => (why === UNLED ? 9 : [UNTOLD, HINGES, HANDED, LOST, CENTRAL].indexOf(why) + 1 || 8);
+export const worth = (why) => (why === UNLED ? 9 : [UNTOLD, HINGES, HANDED, STORED, LOST, CENTRAL].indexOf(why) + 1 || 8);
 // What a call into code that is not here has to be named, to be taken for one that asks a server; it also has to be
 // waited for, or to change something on a client (`api.user.remove(id)`).
 const REMOTE = /^(?!removeDefault$)(?:create|add|update|edit|delete|remove|destroy|save|upsert|insert|patch|put|post|send|submit|mutate|query|fetch|list|load|find|search|get|upload|invite|revoke|cancel|publish|archive|invoke|sign(?:In|Out|Up)|login|logout)(?:[A-Z]\w*)?$/;
@@ -123,8 +124,9 @@ export class Scan {
   }
   // Places in the code that ask a server, and how many of them a screen or a handler led to. Those of a server or a
   // script are only counted, unless a screen led there.
+  // A failure kept in the store counts as followed: the scan followed it there.
   sites() {
-    this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure.values()].flatMap((places) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
+    this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure].filter(([why]) => why !== STORED).flatMap(([, places]) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
     for (const mod of this.repo.modules.values()) { const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
       const ask = asking(n); const id = spot(n);
       if (!ask) { if (/CallExpression$/.test(n.type) && this.m.outside.has(id) && !off && !this.tried.has(id) && REMOTE.test(called(n).split('.').pop()) && (up.type === 'AwaitExpression' || /^(?:then|catch|finally)$/.test(up.property?.name) || /\..*\.(?:delete|remove|update|save|upsert|insert|mutate|submit|invite|revoke|publish|archive)(?:[A-Z]\w*)?$/.test(called(n)))) this.outside.push({ call: called(n), at: at(n) }); return true; }
@@ -381,7 +383,7 @@ export class Scan {
         if (this.lost(runs.error, q)) continue;
         const heard = this.heard(runs.error, runs.full, r);
         if (heard.told) { this.seen.told++; continue; }
-        if (heard.part || heard.unsure) { this.unsureOf(heard.part ? HINGES : HANDED, q); continue; }
+        if (heard.part || heard.unsure) { this.unsureOf(heard.part ? HINGES : heard.stored ? STORED : HANDED, q); continue; }
         const s = Object.fromEntries(Object.entries(runs).map(([n, g]) => [n, { tree: g.value.after, text: treeText(g.value.after) }]));
         if (/^(?:PUT|PATCH|DELETE)$/.test(q.verb)) { // it changes a thing (a POST may only ask): silent when the screen is as it is after it went well, and draws nothing that only success sets
           const draws = (slot) => { const g = this.ask((m) => { m.write(slot, sym('set by success')); return treeText(r.draw(m)); }); return g.tooMuch || g.value !== s.full.text; };
@@ -437,7 +439,7 @@ export class Scan {
         const heard = this.heard(bad, fine, r, h, q);
         if (heard.told) { noticed = heard.says; this.seen.told++; if (q.write) this.seen.toldWrites++; continue; }
         const stuck = this.stays(mode.during, bad, fine, r, h, q);
-        if (heard.part || (heard.unsure && !stuck)) { this.unsureOf(heard.part ? HINGES : HANDED, q); continue; }
+        if (heard.part || (heard.unsure && !stuck)) { this.unsureOf(heard.part ? HINGES : heard.stored ? STORED : HANDED, q); continue; }
         this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed });
         break;
       }
@@ -470,7 +472,7 @@ export class Scan {
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
         case 'cache': out.reverts = true; break;
-        case 'unknown': case 'request': if (e.handed || fresh(e)) unsure = true; break;
+        case 'unknown': case 'request': if (e.handed || fresh(e)) { unsure = true; if (e.stored) out.stored = true; } break;
         default:
       }
       if (tells.length > n && !(e.val && (/\.hidden$/.test(e.key) || leaves(e.val).every((v) => isLit(v, false) || isLit(v, null))))) out.says = true; // not when it only shows or hides a part of the page
@@ -551,10 +553,11 @@ export class Scan {
         fn = free[0].fn; m.assume = free[0].assume;
       } else if (h.el?.k === 'sym' && m.truth(m.prop(h.el.id, 'disabled')) === true) return 'off';
       m.log.length = 0; go(fn);
-      return m.hit.v ? 'again' : 'guarded';
+      return !m.hit.v ? 'guarded' : m.log.some((e) => e.type === 'condition') ? 'condition' : 'again';
     }, { mode, assume: h.assume, contexts: h.contexts });
     if (got.tooMuch) { this.doubt('a handler too large to work through', h.node); return; }
     if (got.value === 'unseen') { this.doubt("a form or button from a package, which may stop a second press itself", h.node); return; }
+    if (got.value === 'condition') { this.doubt("a second send a Redux thunk's condition may stop; the scan takes only one that reads the loading state for a guard", h.node); return; }
     if (got.value !== 'again') return;
     this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) : spot(h.node)}`, asks: where(q) });
   }
@@ -790,7 +793,7 @@ function drops(program, call, names) {
 }
 function around(root, n) { let best = null; visit(root, (x) => { if (x.start > n.start || x.end < n.end) return x === root; if (/Function|ObjectMethod|ClassMethod/.test(x.type)) best = x; return true; }); return best; }
 // A catch with a reason written in it, not a note to come back to it.
-const passes = (n) => { const b = n.body?.body?.body ?? n.body?.body; return Array.isArray(b) && b[b.length - 1]?.type === 'ThrowStatement'; }; // a catch that only hands it on
+const passes = (n) => { const b = n.body?.body?.body ?? n.body?.body; const end = Array.isArray(b) && b[b.length - 1]; return end?.type === 'ThrowStatement' || (end?.type === 'ReturnStatement' && /(?:^|\.)rejectWithValue$/.test(called(end.argument))); }; // a catch that only hands it on, or gives it to Redux
 const explained = (n) => { const c = commentIn(n); return c.split(/\s+/).length > 3 && !/todo|fixme|hack|xxx|set (?:the )?error|handle (?:the |this )?error|show (?:an? |the )?error|eslint|@ts-/i.test(c); };
 const commentIn = (n) => (n.mod.text.slice(n.start, n.end).match(/\/\/[^\n]*|\/\*[^]*?\*\//g) || []).join(' ');
 function excerpt(mod, node) { const from = node.loc.start.line; const to = Math.min(node.loc.end.line, from + 5); return mod.lines.slice(from - 1, to).map((s, i) => ({ n: from + i, s: s.length > 220 ? `${s.slice(0, 217)}…` : s })); }

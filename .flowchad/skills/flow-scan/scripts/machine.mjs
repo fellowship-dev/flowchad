@@ -69,6 +69,7 @@ export class Machine {
     this.effects = []; this.handlers = []; this.roots = [];
     this.queries = new Map(); this.mutations = new Map(); // what each is told to be, by place
     this.clients = []; this.touched = null; this.frames = [];
+    this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
     this.dropped = []; // statements of a file given up as too large
     this.fuel = Infinity; this.mode = null; this.initial = false; this.depth = 0;
@@ -480,7 +481,7 @@ export class Machine {
       case 'StringLiteral': case 'NumericLiteral': case 'BooleanLiteral': case 'DirectiveLiteral': return lit(node.value);
       case 'BigIntLiteral': return lit(BigInt(node.value));
       case 'NullLiteral': return NULL;
-      case 'RegExpLiteral': return sym(`/${node.pattern}/`, { t: true });
+      case 'RegExpLiteral': return sym(`/${node.pattern}/`, { t: true, re: { pattern: node.pattern, flags: node.flags || '' } });
       case 'JSXText': return lit(node.value);
       case 'TemplateLiteral': {
         const parts = []; node.quasis.forEach((q, i) => { parts.push(lit(q.value.cooked)); if (node.expressions[i]) parts.push(this.settle(this.eval(node.expressions[i], env))); });
@@ -624,7 +625,7 @@ export class Machine {
         const v = this.settle(this.eval(p.argument, env));
         this.spread(out, v); continue;
       }
-      const name = p.computed ? (() => { const k = this.settle(this.eval(p.key, env)); return k.k === 'lit' ? String(k.v) : null; })() : p.key.name ?? String(p.key.value);
+      const name = p.computed ? (() => { const k = this.settle(this.eval(p.key, env)); return k.k === 'lit' ? String(k.v) : k.action ?? null; })() : p.key.name ?? String(p.key.value); // an action creator is keyed by its type
       if (name === null) { out.open = true; out.id = `object@${spot(node)}`; if (p.value) this.eval(p.value, env); continue; }
       if (p.type === 'ObjectMethod') {
         const f = this.define(p, { ...env, vars: env.vars, self: out, parent: env.parent }); f.name = name; f.env = this.env(env, { self: out });

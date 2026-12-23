@@ -2,7 +2,7 @@
 // browser, React and Preact, the request libraries, the stores. A call nobody
 // here knows is noted as unknown and never taken for an answer.
 import { spot, visit } from './source.mjs';
-import { BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, fail, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
+import { BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, called, fail, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
 
 export const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
 const cut = (s) => brief(s, 160);
@@ -71,6 +71,12 @@ function fromLib(m, spec, name) {
   if (/^axios$/.test(spec) && name === 'isAxiosError') return null;
   if (/^(?:ky|ofetch)$/.test(spec)) return client('plain', spec);
   if (name === 'createPortal') return native(name, ([x = NULL]) => x);
+  if (spec === '@reduxjs/toolkit') {
+    if (name === 'createAsyncThunk') return native(name, ([type = UNDEF, make = UNDEF, o = UNDEF], node) => asyncThunk(m, type.k === 'lit' ? String(type.v) : m.ser(type), make, o, node));
+    if (name === 'createSlice') return native(name, ([o = UNDEF], node) => slice(m, o, node));
+    if (name === 'createAction') return native(name, ([type = UNDEF]) => (type.k === 'lit' ? action(String(type.v)) : sym(`createAction(${cut(m.ser(type))})`)));
+    if (/^is(?:Rejected|RejectedWithValue|Fulfilled|Pending|AnyOf|AllOf)$/.test(name)) return native(name, (a) => matcher(m, name, a));
+  }
   if (/^(?:react-redux)$/.test(spec)) {
     if (name === 'useDispatch') return native(name, () => dispatcher(m));
     if (name === 'useSelector') return native(name, ([f]) => sym(`store ${f?.node ? spot(f.node) : m.ser(f)}`));
@@ -79,7 +85,75 @@ function fromLib(m, spec, name) {
   return null;
 }
 
-const dispatcher = (m) => native('dispatch', ([a = UNDEF], node) => (a.k === 'fn' ? m.callValue(a, [dispatcher(m), native('getState', () => sym('store'))], node, null) : (m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`))));
+function dispatcher(m) { // `dispatch(c ? one() : other())` is followed down both sides
+  const d = native('dispatch', ([a = UNDEF], node) => { a = m.settle(a); return a.k === 'cond' ? m.choose(a.c, () => d.call([a.a], node), () => d.call([a.b], node)) : a.k === 'fn' || a.thunk ? m.callValue(a, [d, native('getState', () => sym('store'))], node, null) : (m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`)); });
+  return d;
+}
+// Redux Toolkit. What createAsyncThunk makes, dispatched, runs its payload creator. The promise dispatch gives back
+// always resolves, to the rejected action when that failed; only `.unwrap()` rejects. A slice that reduces the rejected
+// action keeps the failure in the store, for screens to read; which screen does, the scan does not follow. A `condition`
+// is read as a guard against a second send while the first is under way only when it reads the loading state through
+// `getState()`; any other is noted, for a doubt where a second press would send again. The first is taken as sent.
+const typeOf = (a) => { const t = a?.k === 'obj' ? a.props.get('type')?.v : null; return t?.k === 'lit' ? t.v : null; };
+const action = (type) => { const a = native(type, ([payload = UNDEF]) => obj({ type: lit(type), payload })); a.action = type; a.props = new Map([['type', { v: lit(type) }], ['match', { v: native('match', ([x]) => { const t = typeOf(x); return t === null ? sym(`is ${type}`, { bool: true }) : bool(t === type); }) }]]); return a; };
+// isRejected(save), isAnyOf(a, b) and the like: a predicate on an action's type, unknown when that is not known.
+function matcher(m, name, args) {
+  const [, kind] = name.match(/^is(Rejected|Fulfilled|Pending|AnyOf|AllOf)/); const status = kind.toLowerCase();
+  return native(name, ([x = UNDEF], node) => {
+    if (kind === 'AnyOf' || kind === 'AllOf') { const all = args.map((f) => (f.action ? (typeOf(x) === null ? undefined : typeOf(x) === f.action) : isFn(f) ? m.truth(m.callValue(f, [x], node, null)) : undefined));
+      if (kind === 'AnyOf' ? all.includes(true) : all.length && all.every((t) => t === true)) return TRUE; if (kind === 'AnyOf' ? all.every((t) => t === false) : all.includes(false)) return FALSE; return sym(`${name}(…)`, { bool: true }); }
+    const t = typeOf(x); if (t === null) return sym(`${name}(…)`, { bool: true });
+    return bool(args.length ? args.some((f) => f.action && t === `${f.action}/${status}`) : t.endsWith(`/${status}`));
+  });
+}
+const LOADING = /loading|pending|inProgress|busy|submitting|fetching/i; // a name; or a status compared with 'loading' or 'pending'
+const readsLoading = (f) => { let state = false, loading = false; if (f.k === 'fn' && f.node) visit(f.node, (n) => { if (/CallExpression$/.test(n.type) && /(?:^|\.)getState$/.test(called(n))) state = true; if ((n.type === 'Identifier' && LOADING.test(n.name)) || (n.type === 'StringLiteral' && /^(?:loading|pending)$/i.test(n.value))) loading = true; }); return state && loading; };
+function asyncThunk(m, type, make, o, at) {
+  const [fulfilled, rejected] = ['fulfilled', 'rejected'].map((s) => action(`${type}/${s}`));
+  const cond = opt(m, o, 'condition'); const guarded = isFn(cond) && readsLoading(cond); const unsure = isFn(cond) && !guarded; const busy = { v: false };
+  const run = (arg, dispatch, getState, node) => {
+    if (unsure) m.note('condition', { node });
+    if (guarded && busy.v) return { ...ok(obj({ type: lit(rejected.action), meta: obj({ arg, requestStatus: lit('rejected'), condition: TRUE }) })), unwrap: fail(obj({ name: lit('ConditionError') })) };
+    const api = obj({ dispatch, getState, extra: UNDEF, requestId: sym('requestId', { t: true }), signal: sym('signal', { t: true }), rejectWithValue: native('rejectWithValue', ([v = UNDEF]) => obj({ payload: v }, { rejects: true })), fulfillWithValue: native('fulfillWithValue', ([v = UNDEF]) => v) });
+    const p = m.later(false, () => (isFn(make) ? m.callValue(make, [arg, api], node, null) : UNDEF));
+    if (p.s === 'pending') { if (guarded) m.write(busy, true); return p; }
+    const got = m.settle(p.v); const meta = (status) => obj({ arg, requestStatus: lit(status), rejectedWithValue: bool(!!got.rejects) });
+    if (p.s === 'ok' && !got.rejects) return { ...ok(obj({ type: lit(fulfilled.action), payload: p.v, meta: meta('fulfilled') }), p.f), unwrap: ok(p.v, p.f) };
+    const payload = got.rejects ? m.get(got, 'payload') : UNDEF;
+    const act = obj({ type: lit(rejected.action), payload, error: got.rejects ? obj({ message: lit('Rejected') }) : p.v, meta: meta('rejected') });
+    if (reduces(m, act, node, { type, mod: at?.mod })) m.later(true, () => { m.note('unknown', { name: rejected.action, stored: true, node }); return UNDEF; });
+    return { ...ok(act, true), unwrap: fail(got.rejects ? payload : p.v) };
+  };
+  const creator = native(type, ([arg = UNDEF]) => ({ ...native(type, ([dispatch = UNDEF, getState = UNDEF], node) => run(arg, dispatch, getState, node)), thunk: true }));
+  creator.action = type; creator.props = new Map([['pending', { v: action(`${type}/pending`) }], ['fulfilled', { v: fulfilled }], ['rejected', { v: rejected }], ['typePrefix', { v: lit(type) }]]);
+  return creator;
+}
+// Whether a slice reduces this thunk's action: by its type, or by a matcher that says yes. A matcher the scan cannot
+// settle is taken to say yes only for a thunk its slice is about: one made in the slice's file, or one whose other
+// actions it reduces by type. Otherwise one unreadable matcher would hide every failure in the app.
+function reduces(m, act, node, thunk) {
+  const type = m.get(act, 'type').v;
+  return [...m.cases].some((c) => {
+    if (typeof c === 'string') return c === type;
+    const was = { log: m.log.length, hit: m.hit.v, failed: m.failed.v }; let t;
+    try { t = m.truth(m.callValue(c.match, [act], node, null)); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; } finally { m.log.length = was.log; m.hit.v = was.hit; m.failed.v = was.failed; }
+    return t === true || (t !== false && (c.about.mod === thunk.mod || c.about.prefixes.has(thunk.type)));
+  });
+}
+// Which action types the slice reduces, and its matchers, in the builder's form or the older object's; and the
+// action creators of its own reducers, `${name}/${key}`.
+function slice(m, o, node) {
+  const extra = opt(m, o, 'extraReducers'); const about = { mod: node?.mod, prefixes: new Set() };
+  const add = (type) => { m.cases.add(type); about.prefixes.add(type.replace(/\/[^/]*$/, '')); };
+  const keep = (a = UNDEF) => { a = m.settle(a); const type = a.action ?? (a.k === 'lit' ? String(a.v) : null); if (type) add(type); };
+  if (isFn(extra)) {
+    const b = obj({}); for (const n of ['addCase', 'addMatcher', 'addDefaultCase']) b.props.set(n, { v: native(n, ([a]) => { if (n === 'addCase') keep(a); else if (n === 'addMatcher' && isFn(a)) m.cases.add({ match: a, about }); return b; }) });
+    try { m.callValue(extra, [b], node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; }
+  } else if (extra.k === 'obj') for (const k of extra.props.keys()) add(k);
+  const name = opt(m, o, 'name'); const reducers = opt(m, o, 'reducers');
+  const actions = obj(name.k === 'lit' && reducers.k === 'obj' ? Object.fromEntries([...reducers.props.keys()].map((k) => [k, action(`${name.v}/${k}`)])) : {}, { open: !(name.k === 'lit' && reducers.k === 'obj'), id: `slice@${spot(node)}.actions` });
+  return obj({ name, actions }, { open: true, id: `slice@${spot(node)}` });
+}
 const go = (m, name) => native(name, (a, node) => { m.note('go', { key: name, val: a[0] ?? UNDEF, node }); return ok(UNDEF); });
 function router(m) {
   const r = go(m, 'navigate');
@@ -437,6 +511,7 @@ function statics(m, f, n) {
 // those who are offline, is not told.
 const LIVE = { 'navigator.onLine': true, 'process.env.NODE_ENV': 'production', 'import.meta.env.DEV': false, 'import.meta.env.PROD': true, 'import.meta.env.MODE': 'production' };
 function symMember(m, v, n, name, node) {
+  if (v.re && n === 'test') return native(n, ([x = UNDEF]) => (x.k === 'lit' && typeof x.v === 'string' ? bool(new RegExp(v.re.pattern, v.re.flags.replace(/[gy]/g, '')).test(x.v)) : sym(`${v.id}.test(${cut(m.ser(x))})`, { bool: true })));
   if (Object.hasOwn(LIVE, `${v.id}.${n}`)) return lit(LIVE[`${v.id}.${n}`]);
   if (v.id === 'window' || v.id === 'globalThis' || v.id === 'self') return m.heap.has(`${v.id}.${n}`) ? null : globalValue(m, n);
   if (n === 'isSubmitting' || n === 'isMutating') return m.submitting?.v ? TRUE : null;
