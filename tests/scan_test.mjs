@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { worse } from '../.flowchad/skills/flow-scan/scripts/scan.mjs';
 import { looseJson } from '../.flowchad/skills/flow-scan/scripts/source.mjs';
+import { Machine, lit } from '../.flowchad/skills/flow-scan/scripts/machine.mjs';
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.flowchad/skills/flow-scan');
 const SCRIPT = path.join(SKILL, 'scripts/scan.mjs');
@@ -329,6 +330,53 @@ test('4: a thunk whose condition reads the loading state is guarded against a se
 test('7: a thunk awaited without unwrap still says “Saved”; one unwrapped and caught is told', ({ app }) => {
   assert.match(only(app(thunks(FULFILLED, "await dispatch(save('hi')); toast.success('Saved');"), REDUX), 'done').says, /Saved/);
   none(app(thunks(FULFILLED, "try { await dispatch(save('hi')).unwrap(); toast.success('Saved'); } catch (e) { toast.error('Could not save: ' + e); }"), REDUX));
+});
+
+// A reply read into one of two outcomes: the request that fails ends in the same outcome as an answer that is not the
+// expected one. The failure's value is then one a run that worked can leave too, on one of its two paths.
+const BREW_LIB = (thrown = '{ kind: "spilled" }') => `export type Brew = { kind: "hot" | "spilled" };
+export function readReply(ok: boolean, body: unknown): Brew {
+  const b = (body ?? {}) as { verdict?: unknown };
+  if (ok && b.verdict === "hot") return { kind: "hot" };
+  return { kind: "spilled" };
+}
+export async function pourKettle(cups: number): Promise<Brew> {
+  try {
+    const res = await fetch("/api/kettle", { method: "POST", body: JSON.stringify({ cups }) });
+    const body: unknown = await res.json().catch(() => null);
+    return readReply(res.ok, body);
+  } catch {
+    return ${thrown};
+  }
+}
+`;
+const BREW_BUTTON = (spilled = 'if (state === "spilled") return <p role="status">The kettle spilled, nothing was poured.</p>;', pour = 'const brew = await pourKettle(2);\n    setState(brew.kind === "spilled" ? "spilled" : "hot");') => `"use client";
+import { useState } from "react";
+import { pourKettle } from "../lib/kettle";
+export default function KettleButton() {
+  const [state, setState] = useState<"idle" | "hot" | "spilled">("idle");
+  async function onPour() {
+    ${pour}
+  }
+  ${spilled}
+  if (state === "hot") return <p role="status">Tea is ready.</p>;
+  return <button onClick={onPour}>Pour Tea</button>;
+}
+`;
+const brew = (app, scan, button, lib = BREW_LIB()) => { app({ 'lib/kettle.ts': lib, 'components/KettleButton.tsx': button, 'app/page.tsx': 'import KettleButton from "../components/KettleButton";\nexport default function Page() { return <main><KettleButton /></main>; }\n' }, { react: '19', next: '15' }); return scan(); };
+
+test('a failure that ends in an outcome an unexpected answer gives too is told, when that outcome draws a screen of its own', ({ app, scan }) => {
+  assert.deepEqual(made(brew(app, scan, BREW_BUTTON())), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('7: the same outcome, when nothing is drawn for it, fails without a word', ({ app, scan }) => {
+  const j = brew(app, scan, BREW_BUTTON('')); const f = only(j.findings, 'quiet');
+  assert.deepEqual([f.rule, j.read.followed], [7, 1], JSON.stringify(made(j))); assert.match(f.says, /can fail without a word/);
+});
+
+test('7: a value every run that worked leaves as well tells nobody, whatever it draws', ({ app, scan }) => {
+  const j = brew(app, scan, BREW_BUTTON(undefined, 'try { await pourKettle(2); } catch {}\n    setState("hot");'));
+  assert.equal(j.findings.length, 1, JSON.stringify(made(j))); assert.equal(j.read.followed, 1);
 });
 
 // ---------- 3: stuck ----------
@@ -1102,6 +1150,11 @@ ${SPICES.slice(0, rows).map((s, i) => `    ...(spices.includes("${s}") ? [{ id: 
 const TOLD = { send: TOLD_SEND, told: '{phase === "failed" && <p role="alert">Could not send it. Try again in a moment.</p>}' };
 const kettle = (app, scan, form) => { app({ 'lib/kettle.ts': KETTLE_LIB, 'app/page.tsx': form }, { react: '19', next: '15' }); return scan(); };
 const TOO_LARGE = 'a part of a file too large to work through';
+// The same eight rows, each input with a class list of some 45,000 characters: the two sides come to over 300,000.
+const HEAVY_FORM = () => {
+  const top = 'const L0 = "w-full rounded-lg border px-4 py-3 text-sm ";\n' + [1, 2, 3, 4, 5].map((n) => `const L${n} = L${n - 1} + L${n - 1} + L${n - 1} + L${n - 1};`).join('\n');
+  const form = KETTLE({ top, look: '{L5}' }); return { form, line: form.split('\n').findIndex((l) => /function Page/.test(l)) + 1 };
+};
 
 test('a long form with no early return before it: the send is followed; with nothing shown when it fails that is one quiet failure, and none when the form says so', ({ app, scan }) => {
   const j = kettle(app, scan, KETTLE({ early: false })); only(j.findings, 'quiet');
@@ -1135,9 +1188,7 @@ ${ifs}
 });
 
 test('a render over the limit that remains is named as a part too large to work through, before the request it hides', ({ app, scan, run }) => {
-  // The same eight rows, each input with a class list of some 45,000 characters: the two sides come to over 300,000.
-  const top = 'const L0 = "w-full rounded-lg border px-4 py-3 text-sm ";\n' + [1, 2, 3, 4, 5].map((n) => `const L${n} = L${n - 1} + L${n - 1} + L${n - 1} + L${n - 1};`).join('\n');
-  const form = KETTLE({ top, look: '{L5}' }); const line = form.split('\n').findIndex((l) => /function Page/.test(l)) + 1;
+  const { form, line } = HEAVY_FORM();
   const files = { 'lib/kettle.ts': KETTLE_LIB, 'app/page.tsx': form }; const next = { react: '19', next: '15' };
   app({ ...files, 'app/tells.tsx': TELLS }, next); const j = scan();
   assert.deepEqual(made(j), { asks: 2, followed: 1, faults: [], unsure: [`${TOO_LARGE}: app/page.tsx:${line}`, 'a request the scan did not follow from a screen to its failure: lib/kettle.ts:7'] });
@@ -1146,11 +1197,40 @@ test('a render over the limit that remains is named as a part too large to work 
 });
 
 test('when that render held the only request, the scan says a part was too large, and does not only say it reached no request', ({ put, run }) => {
-  const top = 'const L0 = "w-full rounded-lg border px-4 py-3 text-sm ";\n' + [1, 2, 3, 4, 5].map((n) => `const L${n} = L${n - 1} + L${n - 1} + L${n - 1} + L${n - 1};`).join('\n');
-  const form = KETTLE({ top, look: '{L5}' }); const line = form.split('\n').findIndex((l) => /function Page/.test(l)) + 1;
+  const { form, line } = HEAVY_FORM();
   put('package.json', { dependencies: { react: '19', next: '15' } }); put('lib/kettle.ts', KETTLE_LIB); put('app/page.tsx', form);
   const r = run(); assert.equal(r.status, 1, r.stdout);
   assert.match(r.stdout, new RegExp(`Not scanned\\. 1 place in it asks a server, and the scan could not reach any from a screen: 1 part of it was too large to work through \\(app/page\\.tsx:${line}\\)\\.`));
+});
+
+// An element wrapped again under one condition after another: the button is only reachable through the doubled value.
+const WRAPPED = (times) => `${HOOKS}export function Stack({ on }) {
+  const [note, setNote] = useState('');
+  const save = async () => { try { const r = await fetch('/api/stack', { method: 'PUT' }); if (!r.ok) throw new Error('no'); } catch { setNote('Could not save the stack'); } };
+  let view = <button onClick={save}>Apply</button>;
+${Array.from({ length: times }, (_, i) => `  if (on.k${i}) view = <div className="flex flex-col gap-4 rounded-lg border px-4 py-3 text-sm font-medium w-full max-w-md mx-auto my-2 shadow-sm bg-white text-gray-900 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 layer-${i}">{view}<span>layer ${i}</span></div>;`).join('\n')}
+  return <div>{view}{note && <p role="alert">{note}</p>}</div>;
+}`;
+
+test('an element that doubles at every condition is kept while it is under the limit: its button is found and judged', ({ app, scan }) => {
+  app(WRAPPED(8), { react: '19' });
+  assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('doubled past the limit, it is cut short: the scan finishes, and names the component as too large', ({ app, scan }) => {
+  const start = Date.now(); app({ 'src/tells.tsx': TELLS, 'src/App.tsx': WRAPPED(24) }, { react: '19' }); const j = scan();
+  assert.ok(j.unsure.some((u) => /too large to work through/.test(u.why) && u.where.includes('src/App.tsx:2')), JSON.stringify(made(j)));
+  none(j.findings); assert.ok(Date.now() - start < 60_000, `two scans took ${Date.now() - start} ms`);
+});
+
+test('a long conditional and the same with its sides the other way round do not go by one name', () => {
+  const m = new Machine({}); const long = (name) => ({ k: 'jsx', name, props: new Map([['className', lit(name.repeat(4000))]]), children: [] });
+  const [a, b] = [long('a'), long('b')];
+  const one = m.either({ key: 'p' }, a, b); const other = m.either({ key: 'p', neg: true }, a, b);
+  assert.ok(one.short && other.short, 'both are carried under a short name'); assert.deepEqual([other.a, other.b], [b, a]);
+  assert.notEqual(m.ser(one), m.ser(other));
+  assert.equal(m.either({ key: 'q' }, one, other).k, 'cond'); assert.notEqual(m.either({ key: 'q' }, one, other), one);
+  assert.equal(m.ser(m.either({ key: 'p' }, b, a)), m.ser(other), 'the same conditional written the other way has the same name');
 });
 
 // ---------- what was read, and honesty ----------
