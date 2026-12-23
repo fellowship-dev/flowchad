@@ -203,6 +203,36 @@ test('a cache refresh is not a request of its own', ({ app }) => {
   only(app(page("fetch('/api/rooms', { method: 'POST' });"), { react: '19', swr: '2' }), 'quiet');
 });
 
+// A Redux Toolkit thunk: what the slice keeps of its failure, and what the page does with what dispatch gives back.
+const REDUX = { react: '19', 'react-redux': '9', '@reduxjs/toolkit': '2' };
+const thunks = (cases, press) => ({
+  'src/notes.ts': `import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+export const save = createAsyncThunk('notes/save', async (text, { rejectWithValue }) => {
+  try { const r = await fetch('/api/notes', { method: 'POST', body: text }); if (!r.ok) throw new Error('refused'); return await r.json(); } catch (e) { return rejectWithValue(e.message); }
+});
+const notes = createSlice({ name: 'notes', initialState: { list: [] }, reducers: {}, extraReducers: ${cases} });
+export default notes.reducer;`,
+  'src/App.tsx': `import { useDispatch } from 'react-redux';\nimport { toast } from 'sonner';\nimport { save } from './notes';\nexport function Note() { const dispatch = useDispatch(); return <button onClick={async () => { ${press} }}>Save</button>; }`,
+});
+const FULFILLED = '(builder) => { builder.addCase(save.fulfilled, (state, action) => { state.list.push(action.payload); }); }';
+const REJECTED = '(builder) => { builder.addCase(save.fulfilled, (state, action) => { state.list.push(action.payload); }).addCase(save.rejected, (state, action) => { state.error = action.payload; }); }';
+
+test('1: a thunk whose failure no slice keeps and no caller unwraps is told of nowhere', ({ app, run, scan }) => {
+  const f = only(app(thunks(FULFILLED, "dispatch(save('hi'));"), REDUX), 'quiet'); assert.equal(f.rule, 1);
+  const { read } = scan(); assert.deepEqual([read.followed, read.asks], [1, 1]); assert.doesNotMatch(run().stdout, /Not scanned/);
+});
+
+test('a thunk failure kept in a slice is told through the store: a doubt, not a fault, in either form', ({ app, scan }) => {
+  const kept = () => scan().unsure.filter((u) => /kept in the store/.test(u.why)).map((u) => u.where);
+  none(app(thunks(REJECTED, "dispatch(save('hi'));"), REDUX)); assert.deepEqual(kept(), [['src/notes.ts:3']]);
+  none(app(thunks('{ [save.rejected]: (state, action) => { state.error = action.payload; } }', "dispatch(save('hi'));"), REDUX)); assert.deepEqual(kept(), [['src/notes.ts:3']]);
+});
+
+test('7: a thunk awaited without unwrap still says “Saved”; one unwrapped and caught is told', ({ app }) => {
+  assert.match(only(app(thunks(FULFILLED, "await dispatch(save('hi')); toast.success('Saved');"), REDUX), 'done').says, /Saved/);
+  none(app(thunks(FULFILLED, "try { await dispatch(save('hi')).unwrap(); toast.success('Saved'); } catch (e) { toast.error('Could not save: ' + e); }"), REDUX));
+});
+
 // ---------- 3: stuck ----------
 
 test('3: a busy flag left on when the request throws fires, and one put back in finally does not', ({ app }) => {
