@@ -330,14 +330,26 @@ lists the lines to adapt. Builds run in CI or a devbox, not necessarily here.
 
 ## Phase 4: Summary
 
-Print what was created:
+First draw each flow scaffolded in Phase 3: for every `.flowchad/flows/{id}.yml`, follow flow-diagram's "Save as a Flow Map" (`/flow-diagram {id} --save-map`), which writes `.flowchad/flows/{id}.map.md` beside it. No browser, and the app does not need to run.
+
+Then write the page a person opens to see every flow, `.flowchad/FLOWS.md`. A flow whose map is drawn shows its chart; one left undrawn is listed as "steps only". Run it again whenever a flow file changes; `--check` is the same guard for CI (flow-diagram, "Every Flow on One Page").
+
+```bash
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills" $(ls -dt "$HOME"/.claude/plugins/cache/*/flowchad/*/.flowchad/skills 2>/dev/null); do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+PAGE=$(flowchad_skill flow-diagram/scripts/flows-page.mjs)
+[ -n "$PAGE" ] || echo "flows-page.mjs not found: leave FLOWS.md out of the summary"
+[ -n "$PAGE" ] && node "$PAGE"
+```
+
+Then print what was created:
 
 ```
 ## Flowchad initialized!
 
 Created:
 - .flowchad/config.yml (updated)
-- .flowchad/flows/ — {N} flow definitions
+- .flowchad/flows/ — {N} flow definitions, each with its map ({id}.map.md)
+- .flowchad/FLOWS.md — every flow on one page; open it on GitHub (only if the command above wrote it)
 - .mcp.json updated with {analytics_provider} (if applicable)
 
 i18n: detected locales [{detected_locales_csv}] from {source}.
