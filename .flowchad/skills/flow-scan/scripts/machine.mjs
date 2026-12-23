@@ -69,6 +69,7 @@ export class Machine {
     this.effects = []; this.handlers = []; this.roots = [];
     this.queries = new Map(); this.mutations = new Map(); // what each is told to be, by place
     this.clients = []; this.touched = null; this.frames = [];
+    this.cases = new Set(); // the action types a Redux slice reduces
     this.ran = new Set(); // every call that was worked through
     this.dropped = []; // statements of a file given up as too large
     this.fuel = Infinity; this.mode = null; this.initial = false; this.depth = 0;
@@ -624,7 +625,7 @@ export class Machine {
         const v = this.settle(this.eval(p.argument, env));
         this.spread(out, v); continue;
       }
-      const name = p.computed ? (() => { const k = this.settle(this.eval(p.key, env)); return k.k === 'lit' ? String(k.v) : null; })() : p.key.name ?? String(p.key.value);
+      const name = p.computed ? (() => { const k = this.settle(this.eval(p.key, env)); return k.k === 'lit' ? String(k.v) : k.action ?? null; })() : p.key.name ?? String(p.key.value); // an action creator is keyed by its type
       if (name === null) { out.open = true; out.id = `object@${spot(node)}`; if (p.value) this.eval(p.value, env); continue; }
       if (p.type === 'ObjectMethod') {
         const f = this.define(p, { ...env, vars: env.vars, self: out, parent: env.parent }); f.name = name; f.env = this.env(env, { self: out });

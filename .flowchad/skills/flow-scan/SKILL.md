@@ -81,7 +81,7 @@ It does not search for patterns. It parses the code and works through every comp
 
 ## What it does not see
 
-- React and Preact only (TanStack Query, SWR, Apollo, axios, Zustand, Jotai, signals, plain `fetch`), and scripts in HTML pages. Vue, Svelte, Angular, and screens drawn by a server are counted, not read.
+- React and Preact only (TanStack Query, SWR, Apollo, axios, Zustand, Jotai, Redux Toolkit thunks, signals, plain `fetch`), and scripts in HTML pages. Vue, Svelte, Angular, and screens drawn by a server are counted, not read.
 - Requests through a package or client it does not know (an SDK's `api.user.remove(id)`, gRPC, GraphQL codegen, a client that was generated) are not followed, unless they go through a query or mutation hook or name an address. The report counts the ones it can tell apart, by name (`create…`, `remove…`, `fetch…`) and by being waited for, and names five.
 - A POST a screen sends by itself is not judged: too many only ask. Nor is a write that waits behind a condition on state (`if (!dirty) return`), nor one whose success the screen shows (“Not saved yet” simply stays).
 - An error kept in state counts as told unless the source shows plainly that nothing reads it: the name is never used, or every caller of the hook drops it.
