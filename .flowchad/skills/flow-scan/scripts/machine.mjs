@@ -412,6 +412,7 @@ export class Machine {
       case 'ReturnStatement': return { t: 'return', v: node.argument ? this.eval(node.argument, env) : UNDEF };
       case 'BlockStatement': { const e = this.env(env); this.hoist(node.body, e); return this.block(node.body, e); }
       case 'IfStatement': {
+        if (this.fillsUnset(node, env)) return this.stmt(node.consequent, env);
         const t = this.truth(this.eval(node.test, env));
         if (t === true) return this.stmt(node.consequent, env);
         if (t === false) return node.alternate ? this.stmt(node.alternate, env) : null;
@@ -441,6 +442,14 @@ export class Machine {
       case 'TSEnumDeclaration': env.vars.set(node.id.name, { v: this.enumOf(node, env) }); return null;
       default: return null;
     }
+  }
+  // `if (!ref.current) ref.current = make()`, or with `=== null`: the same as `ref.current ??= make()`, written out.
+  fillsUnset(node, env) {
+    const t = node.test; const asked = t.type === 'UnaryExpression' && t.operator === '!' ? t.argument : t.type === 'BinaryExpression' && /^===?$/.test(t.operator) && (t.right.type === 'NullLiteral' || t.right.name === 'undefined') ? t.left : null;
+    const then = node.consequent.type === 'BlockStatement' && node.consequent.body.length === 1 ? node.consequent.body[0] : node.consequent;
+    const set = then.type === 'ExpressionStatement' && then.expression.type === 'AssignmentExpression' && then.expression.operator === '=' ? then.expression.left : null;
+    const text = (n) => n.mod.text.slice(n.start, n.end);
+    return !!asked && !!set && !node.alternate && asked.type === 'MemberExpression' && text(asked) === text(set) && !!this.eval(asked, env).unset;
   }
   enumOf(node, env) { const o = obj(); let n = 0; for (const m of node.members || node.body?.members || []) { const v = m.initializer ? this.eval(m.initializer, env) : lit(n++); if (typeof v.v === 'number') n = v.v + 1; o.props.set(m.id.name ?? m.id.value, { v }); } return o; }
   once(run) { const c = run(); return c && (c.t === 'break' || c.t === 'continue' || (c.t === 'maybe' && c.as !== 'return')) ? null : c; }
@@ -520,7 +529,8 @@ export class Machine {
       case 'AssignmentExpression': {
         if (node.operator === '=') { const v = this.eval(node.right, env); this.assign(node.left, v, env); return v; }
         const was = this.eval(node.left, env); const op = node.operator.slice(0, -1);
-        if (/^(?:\|\||&&|\?\?)$/.test(op)) { const v = this.logical(op, was, () => this.eval(node.right, env)); if (v !== was) this.assign(node.left, v, env); return v; }
+        // `ref.current ??= make()`: a ref that started at null and is filled where it is first used holds what was made.
+        if (/^(?:\|\||&&|\?\?)$/.test(op)) { const v = this.logical(op, was.unset && op !== '&&' ? NULL : was, () => this.eval(node.right, env)); if (v !== was) this.assign(node.left, v, env); return v; }
         const v = this.binary(op, was, this.eval(node.right, env)); this.assign(node.left, v, env); return v;
       }
       case 'SequenceExpression': return node.expressions.reduce((_, e) => this.eval(e, env), UNDEF);
