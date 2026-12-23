@@ -209,7 +209,7 @@ If credentials are not configured, add a comment in the YAML noting manual auth 
 Reproduce on a writable surface whenever one exists. Priority: `environments.staging.url`, then `environments.dev.url`, then top-level `url` if it is localhost. Never fall back to production or to the affected URL's host on your own.
 
 ```bash
-flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills" $(ls -dt "$HOME"/.claude/plugins/cache/*/flowchad/*/.flowchad/skills 2>/dev/null); do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
 ENV_FIELD=$(flowchad_skill flow-reproduce/scripts/env_field.sh)
 [ -n "$ENV_FIELD" ] || { echo "flow-reproduce scripts not found: install the flow-reproduce skill"; exit 1; }
 # env_field ENV FIELD -> environments.ENV.FIELD from config.yml; commented lines ignored
@@ -273,8 +273,9 @@ The guard is not optional here either. Find flow-walk's `scripts/guard.mjs` (ins
 
 ```bash
 # One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
-# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs.
-flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs, then the newest
+# plugin copy, for a plugin installed during this session whose skills have not loaded yet.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills" $(ls -dt "$HOME"/.claude/plugins/cache/*/flowchad/*/.flowchad/skills 2>/dev/null); do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
 GUARD=$(flowchad_skill flow-walk/scripts/guard.mjs)
 [ -n "$GUARD" ] || { echo "flow-walk guard not found: install the flow-walk skill"; exit 1; }
 node "$(dirname "$GUARD")/doctor.mjs" --walk   # exit 1: stop and show its fix lines
@@ -399,8 +400,9 @@ Upload only when `config.yml` sets `evidence.backend: s3` or the user confirms u
 
 ```bash
 # One lookup for every Flowchad script: this skill's own install first (Claude Code fills in
-# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs.
-flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills"; do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+# CLAUDE_SKILL_DIR, plugin installs included), then project and home installs, then the newest
+# plugin copy, for a plugin installed during this session whose skills have not loaded yet.
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills" $(ls -dt "$HOME"/.claude/plugins/cache/*/flowchad/*/.flowchad/skills 2>/dev/null); do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
 UPLOAD=$(flowchad_skill evidence-upload/scripts/upload_evidence.sh)
 # The script's own gate: evidence.backend: s3 in config.yml, or FLOWCHAD_UPLOAD_CONFIRMED=1 for this run.
 # The script refuses to upload without it too (exit 3), so this is one gate, checked early.

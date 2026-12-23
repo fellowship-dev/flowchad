@@ -25,6 +25,12 @@ npx skills add Fellowship-dev/flowchad --skill '*'                     # other a
 
 **First value, no browser:** `/flowchad:flow-scan` (`/flow-scan` after a `skills` CLI install) reads the repository, with no setup and no browser, and ranks the places where a screen leaves people stuck or misled: failed requests nobody is told about, empty states shown as the truth, stuck buttons.
 
+Installed from inside a running session? Its skills load in the next session; the scan runs now:
+
+```bash
+node "$(ls -dt ~/.claude/plugins/cache/*/flowchad/*/.flowchad/skills | head -1)/flow-scan/scripts/scan.mjs" .
+```
+
 **Flow-Driven Development:** the flow is the spec, the walk is the test, and real usage is the judge.
 
 <p align="center">
@@ -498,7 +504,7 @@ The project data (config + flows) lives in `.flowchad/` and is committed to git.
 ## Requirements
 
 - An AI coding agent — [Claude Code](https://claude.ai/claude-code), Cursor, GitHub Copilot, Windsurf, Gemini, OpenHands, or [any of 40+ supported agents](https://skills.sh)
-- For walks: the Chrome, Chromium or Edge you already have, and the Playwright driver. `node .agents/skills/flow-walk/scripts/doctor.mjs --walk` checks both and prints the exact install line for anything missing; Flowchad never downloads a browser. Scan, gate, diff, report and pulse need neither.
+- For walks: the Chrome, Chromium or Edge you already have, and the Playwright driver. `/flowchad:flow-walk` runs its doctor first (from a plugin install, by hand: `node "$(ls -dt ~/.claude/plugins/cache/*/flowchad/*/.flowchad/skills | head -1)/flow-walk/scripts/doctor.mjs" --walk`), which checks both and prints the exact install line for anything missing; Flowchad never downloads a browser. Scan, gate, diff, report and pulse need neither.
 
 Optional:
 - [Navvi](https://github.com/Fellowship-dev/navvi) (headed automation; one option for steps behind bot checks)
