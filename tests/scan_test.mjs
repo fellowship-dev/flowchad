@@ -1634,6 +1634,45 @@ export default function Cup() { const [error, setError] = useState(null); const 
   put('src/Cup.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /Save cup/.test(f.says)), JSON.stringify(r.unsure));
 });
 
+// An axios client whose interceptor does `fail` with every failure, and two pages that send through it: `caught` is what their own catch does.
+const THROUGH = (fail, caught = '', more = '') => { const page = (name) => `import { toast } from 'sonner'; import { api } from './api';
+export const ${name} = () => <button onClick={async () => { try { await api.post('/${name}', {}); toast.success('Saved the ${name}'); } catch (e) { ${caught} } }}>Save ${name}</button>;`;
+  return { 'src/api.ts': `import axios from 'axios'; import { toast } from 'sonner'; export const api = axios.create({});\n${more}api.interceptors.response.use((r) => r, ${fail});\n`, 'src/Cup.tsx': page('cup'), 'src/Mug.tsx': page('mug') }; };
+const WHY = '// a request that was called off must not look like a lost server\n'; const AXIOS = { react: '19', axios: '1', sonner: '2' };
+const PASSED_ON = {
+  'on its last line': `(error) => { ${WHY} return Promise.reject(error); }`,
+  'as all it does': `(error) => /* the page that asked tells of it */ Promise.reject(error)`,
+  'on each of its ways, as a new error': `(error) => { ${WHY} if (axios.isCancel(error)) return Promise.reject(new Error('off')); if (error.code === 'ECONNABORTED') return Promise.reject(new Error('too slow')); return Promise.reject(new Error(error.message || 'failed')); }`,
+  'on each of its ways, async': `async (error) => { ${WHY} if (error.config.slow) return Promise.reject(new Error('too slow')); return Promise.reject(error); }`,
+  'once it has signed in again after a 401': `async (error) => { ${WHY} const was = error.config; if (error.response?.status === 401 && !was.again) { was.again = true; try { await api.post('/refresh'); return api(was); } catch (e) { return Promise.reject(e); } } return Promise.reject(error); }`,
+  'unless it can be asked again': `async (error) => { ${WHY} if (error.config.again) return api(error.config); return Promise.reject(error); }`,
+  'by a throw on one way': `(error) => { ${WHY} if (error.config.slow) throw new Error('too slow'); return Promise.reject(error); }`,
+};
+for (const [how, fail] of Object.entries(PASSED_ON)) test(`an axios interceptor that hands the failure on ${how}: each page that says nothing is named, one that tells is not`, ({ app, scan }) => {
+  const found = app(THROUGH(fail), AXIOS); const r = scan(); assert.deepEqual(found.map((f) => [f.file, f.kind]).sort(), [['src/Cup.tsx', 'quiet'], ['src/Mug.tsx', 'quiet']], JSON.stringify([found, r.aside].map((l) => l.map((f) => f.says)))); assert.deepEqual(r.aside, []);
+  none(app(THROUGH(fail, "toast.error('That did not work');"), AXIOS)); assert.deepEqual(scan().aside, []);
+});
+test('an axios interceptor that tells and hands the failure on: nothing to say', ({ app, scan }) => {
+  for (const tell of ["toast.error('That did not work');", "if (error.response?.status === 500) toast.error('The server broke'); else toast.error('No connection');"]) {
+    none(app(THROUGH(`(error) => { ${WHY} ${tell} if (error.config.slow) return Promise.reject(new Error('too slow')); return Promise.reject(error); }`), AXIOS)); assert.deepEqual(scan().aside, [], tell);
+  }
+});
+test('an axios interceptor that keeps the failure to itself, and says why: one line, set apart', ({ app, scan }) => {
+  for (const end of ['', 'return null;', "if (error.config.slow) return null; return undefined;"]) {
+    const files = THROUGH(`(error) => { ${WHY} ${end} }`, "toast.error('That did not work');"); for (const f of ['src/Cup.tsx', 'src/Mug.tsx']) files[f] = files[f].replace(/toast\.success\(.*?\);/, '');
+    none(app(files, AXIOS)); assert.deepEqual(scan().aside.map((f) => f.file), ['src/api.ts'], end);
+  }
+});
+test('two axios clients with one interceptor that hands the failure on: each page is judged by itself', ({ app }) => {
+  const files = THROUGH('fail', '', `const fail = (error) => { ${WHY} if (error.config.slow) return Promise.reject(new Error('too slow')); return Promise.reject(error); };\nexport const other = axios.create({}); other.interceptors.response.use((r) => r, fail);\n`);
+  files['src/Mug.tsx'] = files['src/Mug.tsx'].replace('{ api }', '{ other }').replace('api.post', 'other.post').replace('catch (e) {', "catch (e) { toast.error('That did not work');");
+  assert.deepEqual(app(files, AXIOS).map((f) => [f.file, f.kind]), [['src/Cup.tsx', 'quiet']]);
+});
+test('an answer an axios interceptor refuses in one case is a good one in a run where all is well', ({ app }) => {
+  const files = THROUGH('(error) => Promise.reject(error)', "toast.error('That did not work');"); files['src/api.ts'] = files['src/api.ts'].replace('(r) => r,', "(r) => { if (r.data.code !== 0) return Promise.reject(new Error(r.data.message)); return r.data; },");
+  none(app(files, AXIOS));
+});
+
 test('“Saved” is true when the write went well and only the reading after it did not', ({ app }) => {
   const page = (first) => `import { toast } from 'sonner';
 export const Cup = () => <button onClick={async () => { ${first} await fetch('/api/cups').catch(() => {}); toast.success('Saved the cup'); }}>Save cup</button>;`; const deps = { react: '19', sonner: '2' };
