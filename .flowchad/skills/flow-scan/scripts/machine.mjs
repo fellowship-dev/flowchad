@@ -736,7 +736,7 @@ export class Machine {
   }
   // An object filled under names nobody knows is open from then on, until what the run did is put back.
   fill(o, node) {
-    if (!o.filled) { o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), set: (v) => this.write(o.filled, v ? TRUE : FALSE), enumerable: true }); }
+    if (!o.filled) { o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), enumerable: true }); }
     this.write(o.filled, TRUE);
   }
   put(o, name, v, node) {
