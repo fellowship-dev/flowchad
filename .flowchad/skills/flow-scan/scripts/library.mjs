@@ -179,10 +179,11 @@ function reduces(m, act, node, thunk) {
 // action creators of its own reducers, `${name}/${key}`.
 function slice(m, o, node) {
   const extra = opt(m, o, 'extraReducers'); const about = { mod: node?.mod, prefixes: new Set() };
-  const add = (type) => { m.cases.add(type); about.prefixes.add(type.replace(/\/[^/]*$/, '')); };
+  const known = (x) => { if (m.cases.has(x)) return; m.cases.add(x); m.learn(() => m.cases.delete(x)); };
+  const add = (type) => { known(type); about.prefixes.add(type.replace(/\/[^/]*$/, '')); };
   const keep = (a = UNDEF) => { a = m.settle(a); const type = a.action ?? (a.k === 'lit' ? String(a.v) : null); if (type) add(type); };
   if (isFn(extra)) {
-    const b = obj({}); for (const n of ['addCase', 'addMatcher', 'addDefaultCase']) b.props.set(n, { v: native(n, ([a]) => { if (n === 'addCase') keep(a); else if (n === 'addMatcher' && isFn(a)) m.cases.add({ match: a, about }); return b; }) });
+    const b = obj({}); for (const n of ['addCase', 'addMatcher', 'addDefaultCase']) b.props.set(n, { v: native(n, ([a]) => { if (n === 'addCase') keep(a); else if (n === 'addMatcher' && isFn(a)) known({ match: a, about }); return b; }) });
     try { m.callValue(extra, [b], node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; }
   } else if (extra.k === 'obj') for (const k of extra.props.keys()) add(k);
   const name = opt(m, o, 'name'); const reducers = opt(m, o, 'reducers');
@@ -279,7 +280,7 @@ function signals(m, name) {
 
 function queries(m, spec, name) {
   if (/^(?:query|infiniteQuery|mutation)Options$/.test(name)) return native(name, ([o = UNDEF]) => o);
-  if (name === 'QueryClient') return native(name, ([o]) => { const c = obj({}, { open: true, id: 'queryClient' }); if (o?.k === 'obj' || !o) m.clients.push(o || obj()); return c; });
+  if (name === 'QueryClient') return native(name, ([o]) => { const c = obj({}, { open: true, id: 'queryClient' }); if (o?.k === 'obj' || !o) { m.clients.push(o || obj()); m.learn(() => m.clients.pop()); } return c; });
   if (/^(?:Query|Mutation)Cache$/.test(name)) return native(name, ([o = obj()]) => o);
   if (name === 'useQueryClient') return native(name, () => sym('queryClient', { t: true }));
   if (/^use(?:Infinite)?Query$/.test(name)) return native(name, (a, node) => query(m, options(a), node));
@@ -459,7 +460,7 @@ export const madeSo = (m, id) => { const from = way(id.replace(/^new /, '')); m.
 export const madeOf = (from, x) => from === x || (from.startsWith(x) && /^[.@]/.test(from.slice(x.length)));
 // What an app adds to every answer and every failure of a client.
 const hooked = (m, c, p) => (m.hooking ? p : c.hooks.reduce((was, [yes, no]) => { m.hooking = true; try { return m.then(was, yes, no); } finally { m.hooking = false; } }, p));
-const interceptors = (c) => obj({ request: obj({ use: native('use', () => UNDEF) }), response: obj({ use: native('use', ([yes = UNDEF, no = UNDEF], node) => { if (!c.hooks.some((h) => h[2] === node)) c.hooks.push([isFn(yes) ? yes : null, isFn(no) ? no : null, node]); return UNDEF; }), eject: native('eject', () => UNDEF) }) });
+const interceptors = (m, c) => obj({ request: obj({ use: native('use', () => UNDEF) }), response: obj({ use: native('use', ([yes = UNDEF, no = UNDEF], node) => { if (!c.hooks.some((h) => h[2] === node)) { c.hooks.push([isFn(yes) ? yes : null, isFn(no) ? no : null, node]); m.learn(() => c.hooks.pop()); } return UNDEF; }), eject: native('eject', () => UNDEF) }) });
 const response = (good, full, node) => obj({
   ok: bool(good), status: good ? lit(200) : BROKEN, statusText: lit(''), redirected: FALSE, headers: sym(good ? 'headers' : 'the error headers', { t: true }), body: sym('body', { t: true }), type: lit('basic'), url: sym('url', { t: true }),
   ...Object.fromEntries(['json', 'text', 'blob', 'arrayBuffer', 'formData'].map((n) => [n, native(n, () => ok(full))])), clone: native('clone', () => response(good, full, node)),
@@ -478,7 +479,7 @@ function clientCall(m, c, a, node) {
   const name = c.path.split('.').pop();
   if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, at: node, path: `${c.path}()`, throws: c.throws || name === 'throwOnError', of: /^(?:from|rpc|invoke)$/.test(name) && a[0]?.k === 'lit' && typeof a[0].v === 'string' ? a[0].v : c.of, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
   if (name === 'create' || name === 'extend') return client(c.kind, c.path.replace(/\.\w+$/, ''), c.made.v || mayTell(m, a)); // it can be called itself, as axios can
-  if (name === 'use' && mayTell(m, a)) c.made.v = true;
+  if (name === 'use' && !c.made.v && mayTell(m, a)) { c.made.v = true; m.learn(() => { c.made.v = false; }); }
   if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
   if (c.kind === 'rpc') { m.rpc.add(spot(node)); return m.request({ node, what: name, write: !READS.test(name), path: `/${name}`, data: arr(a), theirs: c.made.v && 'made' }); }
   if (c.kind === 'auth') return authCall(m, name, a, node, c);
@@ -575,7 +576,7 @@ export function member(m, v, name, node) {
     case 'builder': return n === 'handler' ? native(n, (a, at) => native('server function', (b, use) => m.request({ node: use, what: 'server function', write: v.write }))) : native(n, () => v);
     case 'client': {
       if (v.path.endsWith('()') || v.kind === 'supabase') { if (n === 'then' || n === 'catch' || n === 'finally') return member(m, settleClient(m, v, node), n, node); }
-      if (n === 'interceptors') return interceptors(v);
+      if (n === 'interceptors') return interceptors(m, v);
       if (n === 'defaults') return sym(`${v.path}.${n}`, { t: true });
       return { ...v, path: `${v.path}.${n}` };
     }

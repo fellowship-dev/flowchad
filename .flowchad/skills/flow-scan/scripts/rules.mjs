@@ -514,7 +514,7 @@ export class Scan {
     const id = r && !r.effect ? handOf(h) : null;
     const on = id && this.due.get(id);
     const due = on ? Math.max(0, --on.n) : 0;
-    const mine = { h: { fn: h.fn, assume: h.assume, turn: h.turn }, runs: new Map(), apart: due ? on.apart : null, asked: new Set(), wondered: new Set(), told: 0, leaned: false, size: 0, sure: '' };
+    const mine = { h: { fn: h.fn, assume: h.assume, turn: h.turn }, runs: new Map(), apart: due ? on.apart : null, asked: new Set(), wondered: new Set(), told: 0, leaned: false, size: 0, sure: 0 };
     const run = (mode, more, listen) => {
       const got = this.tap(h, mode, more, mine, listen);
       mine.leaned ||= this.m.leaned;
@@ -524,7 +524,7 @@ export class Scan {
     let good = run(null, null, true);
     if (!r || r.effect) this.hands.push({ h, reads: good.reads });
     const { handlers } = good;
-    mine.sure = this.learnt();
+    mine.sure = this.m.lessons;
     mine.told = this.m.telling.size;
     const was = id && this.runs.get(id)?.find((k) => this.again(k, h, good));
     if (was) good = { ...was.good, handlers };
@@ -564,14 +564,12 @@ export class Scan {
     this.weight = 0;
     return true;
   }
-  // What is remembered beside a function and may change what a later run finds.
-  learnt() { const { clients, cases } = this.m; return `${clients.length} ${cases.size}`; }
   // Was a package found since to tell of failures, and did this go through it?
   toldSince(k) { return [...this.m.telling].slice(k.told).some((x) => [...k.wondered].some((from) => madeOf(from, x))); }
   // A press on the next screen runs as it did on the one before when the handler is the same function holding the same
   // values, nothing it asked of what is taken for granted differs, and it read nothing that stands around it.
   again(k, h, good) {
-    if (k.leaned || this.m.leaned || k.good.tooMuch || good.tooMuch || k.sure !== this.learnt() || k.good.log.length !== good.log.length) return false;
+    if (k.leaned || this.m.leaned || k.good.tooMuch || good.tooMuch || k.sure !== this.m.lessons || k.good.log.length !== good.log.length) return false;
     if (this.toldSince(k)) return false;
     if (apartIn(k.h.assume, h.assume).some((key) => !k.apart.has(key) || k.asked.has(key) || HINGE.test(key))) return false;
     if (!k.good.log.every((e, i) => { const o = good.log[i]; return e.type === o.type && e.node === o.node && e.key === o.key && e.may === o.may && e.theirs === o.theirs && e.slot?.key === o.slot?.key; })) return false;
@@ -579,14 +577,17 @@ export class Scan {
   }
   // A screen that loads nothing itself and whose buttons ask, change and open nothing leaves nothing to judge, and most
   // are like that: they are found while they are drawn, and not drawn again. Other screens are still to be drawn, so what a
-  // press leaves behind (who tells of failures; the first value of a state, a ref or a mutation; what is in a list) is taken
-  // out again. A screen whose buttons left any of it is pressed later, in its turn, as the next ones may meet it then.
+  // press leaves behind (who tells of failures; what a client was given; the first value of a state, a ref or a mutation; what
+  // is in a list) is taken out again. A screen whose buttons left any of it is pressed later, in its turn, as the next ones
+  // may meet it then.
   idles(r) {
     if (r.effect || r.tooMuch || !r.handlers || r.effects.some((e) => e.frames.length <= 1)) return;
-    const { telling, tellers, states, boxes, heap, mutations } = this.m;
-    const sizes = [telling, tellers, states, boxes, heap, mutations].map((x) => [x, x.size]);
+    const { telling, tellers, states, boxes, heap, mutations, outside, rpc, dropped, writing, guard } = this.m;
+    const sizesOf = (all) => all.map((x) => [x, x.size]);
+    const sizes = sizesOf([telling, tellers, states, boxes, heap, mutations]);
+    const calls = sizesOf([outside, rpc]); // only counted at the end: a screen that is not pressed again keeps its own
+    const tooLarge = dropped.length;
     const left = this.m.left = [];
-    const was = this.learnt();
     const { now } = this;
     const ids = new Set();
     const kept = { wondered: new Set(), told: telling.size };
@@ -596,14 +597,15 @@ export class Scan {
       ids.add(id);
       this.now = h.node;
       const got = this.tap(h, null, null, kept);
-      return !got.tooMuch && !got.handlers.length && !got.log.some((e) => e.type === 'request' || e.type === 'mutate') && this.learnt() === was;
+      return !got.tooMuch && !got.handlers.length && !got.log.some((e) => e.type === 'request' || e.type === 'mutate');
     });
     this.now = now;
-    this.m.left = null;
-    const clean = !left.length && sizes.every(([all, size]) => all.size === size);
+    Object.assign(this.m, { left: null, writing, guard }); // a press given up as too large stops halfway
+    const idle = quiet && !left.length && dropped.length === tooLarge && sizes.every(([all, size]) => all.size === size);
     for (const undo of left.reverse()) undo();
-    for (const [all, size] of sizes) if (all.size > size) for (const x of [...all.keys()].slice(size)) all.delete(x);
-    if (quiet && clean) r.idle = { ...kept, ids: [...ids] };
+    dropped.length = tooLarge;
+    for (const [all, size] of idle ? sizes : [...sizes, ...calls]) if (all.size > size) for (const x of [...all.keys()].slice(size)) all.delete(x);
+    if (idle) r.idle = { ...kept, ids: [...ids] };
   }
   // The handler is called once. `more`: what to take from the machine before all is put back.
   tap(h, mode = null, more = null, watch = null, listen = false) {
@@ -619,7 +621,7 @@ export class Scan {
   // Kept until the last screen it stands on, and no more than two hundred thousand steps in all.
   keep(id, due, mine) {
     if (!id) return; if (!due) { for (const k of this.runs.get(id) || []) this.weight -= k.size; this.runs.delete(id); return; }
-    if (!mine || mine.leaned || mine.size > 200_000 || mine.sure !== this.learnt() || this.crowded()) return; if (!this.runs.has(id)) this.runs.set(id, []); this.runs.get(id).push(mine); this.weight += mine.size;
+    if (!mine || mine.leaned || mine.size > 200_000 || mine.sure !== this.m.lessons || this.crowded()) return; if (!this.runs.has(id)) this.runs.set(id, []); this.runs.get(id).push(mine); this.weight += mine.size;
     for (const [other, list] of this.runs) { if (this.weight < 200_000) break; if (other === id) continue; for (const k of list) this.weight -= k.size; this.runs.delete(other); }
   }
   follow(h, r, good, call, was) {

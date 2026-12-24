@@ -2110,6 +2110,23 @@ test('what an early press leaves behind is not there for the screens drawn after
   assert.deepEqual(said('const seen = [];', 'seen.push(1);', orders('', 'seen.length === 0 && ')), said('const seen = [];', '', orders('', 'seen.length === 0 && ')));
 });
 
+test('what a press gives a client is not there for the screens pressed before it', ({ app }) => {
+  // The screen that pays is judged before the one that signs in, so nothing the second press sets up tells of its failure.
+  const said = (top, pay, press) => app(`import axios from 'axios';\nimport ky from 'ky';\nimport { toast } from 'sonner';\nimport { useMutation, QueryClient } from '@tanstack/react-query';\n${top}\nexport function Pay() { ${pay} }\nexport function Login() { return <main><button onClick={${press}}>Enter</button></main>; }`, { react: '19', axios: '1', ky: '1', sonner: '1', '@tanstack/react-query': '5' }).filter((f) => f.kind === 'quiet').map((f) => f.says);
+  const http = "const http = axios.create({ baseURL: '/api' });"; const post = (c) => `return <main><button onClick={async () => { await ${c}.post('/pay'); }}>Pay</button></main>;`;
+  const hook = "http.interceptors.response.use((r) => r, (e) => { toast.error('Something went wrong'); return Promise.reject(e); });";
+  const same = (top, pay, press) => { const quiet = said(top, pay, '() => {}'); assert.equal(quiet.length, 1); assert.deepEqual(said(top, pay, `() => { ${press} }`), quiet); };
+  same(http, post('http'), hook);
+  same(http, post('http'), "http.use(() => { toast.error('Wrong'); });");
+  same("const api = ky.create({});", post('api'), "api.use(() => { toast.error('Wrong'); });");
+  same(http, "const m = useMutation({ mutationFn: () => http.post('/pay') }); return <main><button onClick={() => m.mutate()}>Pay</button></main>;", "window.c = new QueryClient({ defaultOptions: { mutations: { onError: () => toast.error('No') } } });");
+  // A function that has no name yet, and gets one that sounds like a message.
+  same(`${http}\nconst fns = [() => {}];\nconst run = (toast) => toast();`, "return <main><button onClick={async () => { try { await http.post('/pay'); } catch { fns[0](); } }}>Pay</button></main>;", 'run(fns[0]);');
+  // The same when it is set up only after an answer.
+  const signIn = (then) => `async () => { try { await http.post('/login'); ${then} } catch { toast.error('No'); } }`;
+  assert.equal(said(http, post('http'), signIn('')).length, 1); assert.deepEqual(said(http, post('http'), signIn(hook)), said(http, post('http'), signIn('')));
+});
+
 test('an address that is a number does not stop the scan', ({ app }) => {
   const said = kinds(app("export const Pay = () => <button onClick={async () => { await fetch(1, { method: 'POST' }); }}>Pay</button>;", { react: '19' })); assert.ok(said.includes('quiet'), said.join());
 });

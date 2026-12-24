@@ -189,6 +189,7 @@ export class Machine {
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
     this.wondered = null; this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
+    this.lessons = 0; // how many times it learnt something
     this.left = null; // while the scan listens: how to take out what a run leaves behind and no journal puts back
     this.leaned = false; // the run read something that stands around a handler: a context, or who made what is drawn
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
@@ -278,6 +279,10 @@ export class Machine {
     return sym(short);
   }
   // The component being drawn, or else the call being worked through, or else the statement of the file being read, is where a part was given up as too large.
+  // Something a run finds out for good: about a client, a store, or a function that had no name yet. A press that was kept
+  // ran without it, and so did the screens before. `undo` takes it out again after an early press.
+  learn(undo) { this.lessons++; this.left?.push(() => { this.lessons--; undo(); }); }
+  callIt(v, name) { if (v.k !== 'fn' || v.name) return; const was = v.name; v.name = name; if (v.born !== turn) this.learn(() => { v.name = was; }); }
   giveUp() { const n = this.frames[this.frames.length - 1]?.f.node ?? this.stack[this.stack.length - 1] ?? this.top; if (n?.mod && !this.dropped.includes(n)) this.dropped.push(n); }
 
   // ---------- what is known about a value ----------
@@ -475,7 +480,7 @@ export class Machine {
 
   bind(p, v, env, kind) {
     switch (p.type) {
-      case 'Identifier': env.vars.set(p.name, { v, top: env.top }); if (v.k === 'fn' && !v.name) v.name = p.name; return;
+      case 'Identifier': env.vars.set(p.name, { v, top: env.top }); this.callIt(v, p.name); return;
       case 'AssignmentPattern': this.bind(p.left, this.settle(v).k === 'lit' && this.settle(v).v === undefined ? this.eval(p.right, env) : this.orDefault(v, p.right, env), env, kind); return;
       case 'ArrayPattern': p.elements.forEach((e, i) => { if (e) this.bind(e.type === 'RestElement' ? e.argument : e, e.type === 'RestElement' ? (v.k === 'arr' ? arr(v.items.slice(i), v.open) : sym(`${this.ser(v)}.rest${i}`)) : this.get(v, i, p), env, kind); }); return;
       case 'ObjectPattern': {
@@ -796,7 +801,7 @@ export class Machine {
       if (p.type === 'ObjectMethod') {
         const f = this.define(p, { ...env, vars: env.vars, self: out, parent: env.parent }); f.name = name; f.env = this.env(env, { self: out });
         out.props.set(name, p.kind === 'get' ? { get: () => this.callFn(f, [], p, out) } : p.kind === 'set' ? out.props.get(name) || { v: UNDEF } : { v: f });
-      } else { const v = this.eval(p.value, env); if (v.k === 'fn' && !v.name) v.name = name; out.props.set(name, { v }); }
+      } else { const v = this.eval(p.value, env); this.callIt(v, name); out.props.set(name, { v }); }
     }
     return out;
   }
@@ -966,7 +971,7 @@ export class Machine {
         if (m.static || name === null) continue;
         if (/Method$/.test(m.type) && m.kind !== 'constructor' && m.body) { const fn = { k: 'fn', node: m, env: e, name: String(name), bound: self, props: new Map() }; self.props.set(String(name), m.kind === 'get' ? { get: () => this.callFn(fn, [], m, self) } : m.kind === 'set' ? self.props.get(name) || { v: UNDEF } : { v: fn }); }
       }
-      for (const m of cls.node.body.body) if (/^Class(?:Private)?Property$/.test(m.type) && !m.static) { const name = m.key.name ?? m.key.value ?? `#${m.key.id?.name}`; const v = m.value ? this.eval(m.value, e) : UNDEF; if (v.k === 'fn' && !v.name) v.name = String(name); self.props.set(String(name), { v }); }
+      for (const m of cls.node.body.body) if (/^Class(?:Private)?Property$/.test(m.type) && !m.static) { const name = m.key.name ?? m.key.value ?? `#${m.key.id?.name}`; const v = m.value ? this.eval(m.value, e) : UNDEF; this.callIt(v, String(name)); self.props.set(String(name), { v }); }
       const make = cls.node.body.body.find((m) => m.kind === 'constructor' && m.body);
       if (make && cls === f) {
         const inner = this.env(e); inner.fn = inner;
