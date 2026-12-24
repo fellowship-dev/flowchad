@@ -986,12 +986,13 @@ test('6: settings that send a link to no page, round in a ring or back to itself
   const go = sentOn(t); const is = (got, dead, perhaps = 0) => assert.deepEqual(got, { dead, perhaps });
   const config = (kind, ...rules) => ({ 'next.config.mjs': `export default { async ${kind}() { return ${JSON.stringify(rules.map(([source, destination]) => ({ source, destination, permanent: false })))}; } };` });
   is(go(config('redirects', ['/old/:path*', '/gone/:path*'], ['/p/:slug', '/:slug'], ['/a', '/b'], ['/b', '/a']), ['/old/a', '/p/cups', '/p/nope', '/a']), ['/a', '/old/a', '/p/nope']);
+  is(go({ ...config('redirects', ['/old/:path*', '/:path*'], ['/jars', '/shop/jars']), 'app/shop/jars/page.tsx': 'export default function Page() { return <b>Jars</b>; }' }, ['/old/jars', '/old/nope']), ['/old/nope']); // two steps, to a longer address
   is(go(config('rewrites', ['/:path*', '/:path*']), ['/cups', '/nope']), ['/nope']);
   is(go({ 'vercel.json': '{ "redirects": [{ "source": "/old", "destination": "/gone" }, { "source": "/was", "destination": "/cups" }] }' }, ['/old', '/was']), ['/old']);
 });
 test('6: a router in the browser never asks the server, so its settings save no link', ({ app }) => {
-  const f = app({ 'vercel.json': '{ "redirects": [{ "source": "/chat", "destination": "https://chat.example/x" }] }', 'src/App.tsx': `import { Routes, Route, Link } from 'react-router-dom'; const Home = () => <p><Link to="/chat">Chat</Link></p>;
-export const App = () => <Routes><Route path="/" element={<Home />} /><Route path="/cups" element={<Home />} /></Routes>;` }, { react: '19', 'react-router-dom': '6' });
+  const f = app({ 'vercel.json': '{ "redirects": [{ "source": "/chat", "destination": "https://chat.example/x" }, { "source": "/cups/old", "destination": "https://chat.example/x" }] }', 'src/App.tsx': `import { Routes, Route, Link } from 'react-router-dom'; ${TELLS} const Home = () => <p><Tells /><Link to="/chat">Chat</Link><a href="/cups/old">Old</a></p>;
+export const App = () => <Routes><Route path="/" element={<Home />} /><Route path="/cups" element={<Home />} /><Route path="/pots" element={<Home />} /></Routes>;` }, { react: '19', 'react-router-dom': '6' });
   assert.deepEqual(f.filter((x) => x.kind === 'link').map((x) => x.says), ['This link goes to /chat, and the app has no such page.']);
 });
 test('6: settings kept in a list, in another file, or in vercel.json are read, and what cannot be read is a doubt', (t) => {

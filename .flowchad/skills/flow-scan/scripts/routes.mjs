@@ -350,7 +350,7 @@ export function deadLinks(repo, found, late = () => false) {
       if (r.vercel && how === 'link' && !repo.deps.has('next')) continue; // a router in the browser never asks the server
       const got = takes(s, r, p, how); if (!got) continue; const { by } = got;
       let to = got.to.split(/[?#]/)[0]; if (s.locales.includes(split(to)[0])) to = `/${split(to).slice(1).join('/')}`; to = to.replace(/:\w+(?![\w(*+?])/g, '\0');
-      if (met.includes(to) || tidy(to) === tidy(p) || (met.length && to.endsWith(p))) continue; // round in a ring, to no page
+      if (met.includes(to) || tidy(to) === tidy(p) || (met.length && to.endsWith(p) && !paths.some((x) => fits(to, x)))) continue; // round in a ring, to no page
       if (met.length > 3) { best = 'perhaps'; continue; }
       const there = (r.whole && (s.base || r.kind === 'rewrites')) || r.to.includes('\0') || !/^\/(?![/\0]|$)[^:*+(){}$]*$/.test(to) ? 'yes' : answers(to, 'link', () => [s], [...met, p]); // only an address of the app's own can be looked up
       if (there === 'yes' && by === 'yes') return 'yes'; if (there) best = 'perhaps'; else if (by === 'yes' && r.kind === 'redirects') break;
