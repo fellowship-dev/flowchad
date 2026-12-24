@@ -145,7 +145,7 @@ Variables are resolved from environment at walk time.
 
 ## i18n Locale Detection
 
-The `locales` field tells flow-walk which locale prefixes are valid for this project. It is auto-populated by `/flowchad-setup` via `scripts/detect-i18n.sh` and should be updated whenever the site's i18n config changes (re-run `/flowchad-setup` to refresh).
+The `locales` field tells flow-walk which locale prefixes are valid for this project. It is auto-populated by `/flowchad-setup` via its own `scripts/detect-i18n.sh` and should be updated whenever the site's i18n config changes (re-run `/flowchad-setup` to refresh).
 
 ### Detection priority (first match wins)
 

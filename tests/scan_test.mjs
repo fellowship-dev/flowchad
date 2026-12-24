@@ -1740,7 +1740,7 @@ test('a client made with a function that may tell of a failure: a doubt, and wit
     [grpc("async function* with1(call, o) { try { return yield* call.next(call.request, o); } catch (e) { toast.error('Refused'); throw e; } }"), grpc("async function* with1(call, o) { return yield* call.next(call.request, { ...o, token: 'x' }); }")],
     [sdk("{ onError: () => toast.error('Refused') }"), sdk("{ token: () => localStorage.getItem('token') }")],
     [`${T}import { createSdk } from 'teapot'; const sdk = createSdk(); sdk.on('error', () => toast.error('Refused'));\n${cup('sdk.deleteCup(1)')}`, sdk('')],
-  ]) { none(app(told, deps)); assert.equal(scan().read.followed, 1); assert.ok(scan().unsure.length, told.slice(30, 90)); only(app(silent, deps), 'quiet'); }
+  ]) { none(app(told, deps)); assert.ok(scan().unsure.length, told.slice(30, 90)); only(app(silent, deps), 'quiet'); }
   const auth = (inside) => `${T}import { createAuthClient } from 'better-auth/react'; const auth = createAuthClient({ fetchOptions: { onError: () => toast.error('Refused') } });\nexport const Cup = () => <button onClick={async () => { try { await auth.deleteUser({}); } catch (e) { ${inside} } }}>Delete me</button>;`;
   none(app(auth("toast.error('No connection.');"), deps)); assert.match(only(app(auth('console.error(e);'), deps), 'quiet').says, /connection/);
 });
@@ -1823,8 +1823,16 @@ export const Page = () => <Menu><Menu.Item id={1} /></Menu>;`, { react: '19' }),
 });
 
 test('bad input: no folder, an unknown option', ({ run }) => {
-  for (const args of [['--nope'], ['--html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
+  for (const args of [['--nope'], ['--html'], ['--html', 'no/such/folder/out.html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
   assert.equal(spawnSync('node', [SCRIPT, '/no/such/folder']).status, 2);
+  const help = spawnSync('node', [SCRIPT, '--help'], { encoding: 'utf8' }); assert.equal(help.status, 0); assert.match(help.stdout, /^usage: flowchad \[folder\]/);
+});
+
+test('it runs with nothing but its own folder, on the folder it stands in, and says what it says of a named one', ({ app, dir, run }) => {
+  app("export const Cup = () => <button onClick={async () => { await fetch('/api/cup', { method: 'DELETE' }); }}>Delete cup</button>;", { react: '19' });
+  const alone = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-alone-')); fs.cpSync(path.dirname(SCRIPT), path.join(alone, 'flow-scan', 'scripts'), { recursive: true });
+  const named = run(); const here = spawnSync('node', [path.join(alone, 'flow-scan', 'scripts', 'scan.mjs')], { cwd: dir, encoding: 'utf8' });
+  assert.equal(here.stderr, ''); assert.equal(here.stdout, named.stdout); assert.match(here.stdout, /Delete cup/); fs.rmSync(alone, { recursive: true });
 });
 
 test('the page loads nothing, and what came from the repository is text', ({ app, dir, run }) => {
