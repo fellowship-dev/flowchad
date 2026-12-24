@@ -92,7 +92,7 @@ apps, each pinned to a commit in `apps.json`:
 
 - **13 `open` apps**, to read, debug and improve the scan on.
 - **13 `held` apps**, split off by a hash of their name before any was opened. A run
-  prints their counts and never their findings. They are for one blind reading; an app
+  prints and keeps their counts, never their findings. They are for one blind reading; an app
   that has been read moves to `open`.
 
 ```bash
@@ -102,10 +102,12 @@ node tests/apps/plant.mjs --set open                           # how many plante
 
 `plant.mjs` blanks one line that tells a person of a failure, in memory, and scans the
 app again: the scan should now say something it did not say before. It counts `found`,
-`doubt` (it says that it could not tell) and `silent`. A planted fault is a silence
-where the developers thought a word was needed, so a miss there is a real miss.
+`doubt` (it says that it could not tell), `known` (it already had something to say in
+that function) and `silent`. It takes only lines after which nothing else there reaches
+the person, as far as the code of that function shows; read a `silent` one before you
+call it a miss. Every build gets the same faults, so two runs can be compared.
 
-The `apps` workflow runs both on every pull request that touches the scan, beside the
-build it would replace, and writes one table to the run's summary. It never blocks a
-merge: read what is new before you trust it, since more findings are not better ones.
+The `apps` workflow runs both on every pull request that touches the scan, and writes one
+table to the run's summary. `run.mjs` sets the build beside the one it would replace;
+`plant.mjs` runs the new build alone. The workflow never blocks a merge: read what is new before you trust it, since more findings are not better ones.
 Nothing of an app is installed or run.
