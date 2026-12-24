@@ -31,7 +31,7 @@ Not sure yet? Try it on any React app with nothing to install:
 npx github:Fellowship-dev/flowchad path/to/your/app
 ```
 
-It reads the source and runs nothing of yours. A small app takes seconds, a very large one up to two minutes. What you get looks like this, each with the lines of code:
+It needs Node 18 or later, reads the source and runs nothing of yours. A small app takes seconds, a very large one about two minutes. What you get looks like this, each with the lines of code:
 
 ```
 1. Pressing “Delete order”: if the request fails, nothing on the screen says so.

@@ -29,7 +29,7 @@ Reference material the AI reads *during* skill execution. The friction taxonomy,
 
 ### Skill References (`.flowchad/skills/flow-walk/references/`)
 
-`npx skills add` installs each skill's folder and nothing outside it (see the skills CLI README: the lock hash covers "every file in the skill folder"). `.flowchad/knowledge/` therefore does not reach users. The rules every walk must follow live inside the flow-walk skill so the documented install carries them; other skills refer to them as `flow-walk/references/…`.
+`npx skills add` installs each skill's folder and nothing outside it (see the skills CLI README: the lock hash covers "every file in the skill folder"). `.flowchad/knowledge/` therefore does not reach a person who installs that way; only the Claude Code plugin, a copy of this repository, has it. The rules every walk must follow live inside the flow-walk skill so the documented install carries them; other skills refer to them as `flow-walk/references/…`.
 
 | File | Purpose |
 |------|---------|
@@ -71,7 +71,7 @@ A Claude Code subagent that carries the same defaults in short behavioural prose
 
 ## Config Template vs User Config
 
-The `.flowchad/config.yml` in this repo is a **template** — it ships to the user's project when they run the installer. In a user's project, they fill in their actual URL, type, and credentials.
+The `.flowchad/config.yml` in this repo is a **template** — `/flowchad-setup` writes a project's own `.flowchad/config.yml` in this shape, with the URL, type and credential variables of that project.
 
 **Critical constraint:** Never commit real values into the template. All sensitive values must use `$ENV_VAR` references. The template is public and committed to this repo.
 

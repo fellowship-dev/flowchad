@@ -131,6 +131,7 @@ test('the locales of a Next.js config, of a folder, and none', () => {
   const found = (files) => { const dir = tmp(); for (const [f, s] of Object.entries(files)) { plant(dir, f); fs.writeFileSync(path.join(dir, f), s); } return spawnSync('bash', [DETECT, dir], { encoding: 'utf8' }).stdout.trim(); };
   assert.equal(found({ 'next.config.js': "module.exports = {\n  i18n: {\n    locales: ['en', 'es'],\n    defaultLocale: 'en',\n  },\n};" }), 'en es');
   assert.equal(found({ 'next.config.mjs': 'export default { reactStrictMode: true };', 'messages/en.json': '{}', 'messages/pt-BR.json': '{}' }), 'en pt-BR');
+  assert.equal(found({ 'next.config.ts': "const url = 'https://cups.example'; // a shop\nexport default {\n\ti18n: {\n\t\t// locales: ['de'],\n\t\tlocales: [\n\t\t\t'en', // first\n\t\t\t/* 'fr', */\n\t\t\t'es',\n\t\t],\n\t},\n};" }), 'en es');
   assert.equal(found({ 'package.json': '{}' }), 'en');
 });
 

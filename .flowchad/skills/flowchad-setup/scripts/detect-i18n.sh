@@ -15,8 +15,8 @@ for cfg in \
   "$PROJECT_DIR/next.config.ts" \
   "$PROJECT_DIR/next.config.cjs"; do
   if [ -f "$cfg" ]; then
-    # Extract locales array: i18n: { locales: ['en', 'es', 'fr'] }
-    locales=$(tr '\n' ' ' < "$cfg" \
+    # Extract locales array: i18n: { locales: ['en', 'es', 'fr'] }, without what is commented out
+    locales=$(sed -E 's#(^|[[:space:]])//.*##' "$cfg" | tr '\n\t\r' '   ' | sed 's#/\*[^*]*\*/##g' \
       | grep -oE 'i18n.*' | grep -oE 'locales["'"'"']?:[[:space:]]*\[[^]]*' | head -1 | sed 's/.*\[//' \
       | tr -d "'" | tr -d '"' | tr ',' ' ' | tr -s ' ' | sed 's/^ //;s/ $//' \
       2>/dev/null || true)
