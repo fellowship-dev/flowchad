@@ -2050,6 +2050,7 @@ test('a read that failed and is then asked another way is a doubt; one that is l
   press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { try { x = await probe('/b'); } catch {} } setFound(x);"); assert.equal(scan().findings.filter((f) => /cannot be loaded|nothing on the screen/.test(f.says) && f.line === 3 && /\/a/.test(f.says)).length, 0);
   press("try { setFound(await probe('/a')); } catch {}"); assert.equal(only(scan().findings, 'quiet-read').kind, 'quiet-read');
   press("try { setFound(await probe('/a')); } catch { await probe('/errors', { method: 'POST' }); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // a report of the failure is no second way
+  press("try { setFound(await probe('/a')); } catch { await probe('/audit', { method: 'POST' }); setFound([]); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // an emptied list is not its answer
   press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { setMe(await probe('/me')); return; } setFound(x);"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // nor is what is asked for something else
  
   press("try { await fetch('/cup', { method: 'POST' }).then((r) => { if (!r.ok) throw 1; }); setFound(await probe('/cups')); } catch { setFound(await probe('/cups')); }"); only(scan().findings, 'quiet'); // the list is read again: the save that failed is still untold
@@ -2058,6 +2059,8 @@ test('a read that failed and is then asked another way is a doubt; one that is l
 test('a table called analytics or clipboard is a table, and a chain told to throw throws', ({ app, scan }) => {
   const press = (work) => app({ 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');", 'src/Page.tsx': `import { toast } from 'sonner'; import { supabase } from './db';\nexport const Page = () => <button onClick={async () => { ${work} }}>Remove</button>;` }, { react: '19', '@supabase/supabase-js': '2', sonner: '1' });
   for (const name of ['analytics', 'track', 'clipboard']) { press(`await supabase.from('${name}').delete().eq('id', 1);`); const [f, ...more] = scan().findings.filter((x) => x.kind === 'quiet'); assert.ok(f, name); assert.equal(more.length, 0); assert.doesNotMatch(f.says, /browser refuses/); }
+  for (const after of ["supabase.from('errors').insert({ a: 1 })", "supabase.storage.from('pics').remove(['a'])", "fetch('/api/log-error', { method: 'POST' })"]) { press(`const { error } = await supabase.from('cups').insert({ a: 1 }); if (error) { await ${after}; return; }`); assert.equal(scan().findings.filter((x) => x.kind === 'quiet').length, 1, after); } // it is written down or cleared away, and nobody is told
+  press("const { error } = await supabase.from('cups').insert({ a: 1 }); if (error) await fetch('/api/cups', { method: 'POST' });"); assert.equal(scan().findings.filter((x) => x.kind === 'quiet').length, 0); // a second way
   press("try { await supabase.from('cups').delete().eq('id', 1).throwOnError(); } catch { toast.error('No'); }"); assert.deepEqual(scan().findings.filter((x) => x.kind === 'quiet'), []);
 });
 
