@@ -1879,6 +1879,22 @@ test('a mutation handed down through a context with one provider is judged where
   none(page({ own: " }); useEffect(() => { if (save.isError) toast.error('Could not save it.'); }, [save.isError]); void ({" }).filter((x) => x.kind !== 'never')); // said by an effect beside it
   none(page({ more: '\nexport const Other = ({ children }) => <CupProvider value={{}}>{children}</CupProvider>;' })); // which of the two is around it, nobody knows
 });
+test('a button drawn by the useRender of Base UI is pressed like any other', ({ app }) => {
+  const page = (use, { own = 'props', o = '', says = 'console.error(e)', more = '' } = {}) => app({ 'src/button.tsx': `import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';\nexport function Button({ render, loading = false, disabled, children, ...props }) { return useRender({ render, defaultTagName: 'button', ${o} props: ${own.replace('props', "{ 'data-slot': 'button', disabled: disabled || loading, children: loading ? <><span>{children}</span><i /></> : children, ...props }")} }); }`,
+    'src/Page.tsx': `import { useState } from 'react'; import { toast } from 'sonner'; import { Button } from './button';\n${TELLS}\nexport default function Page({ on }) { const [busy, setBusy] = useState(false); ${more}\nconst drop = async () => { setBusy(true); try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${says}; } finally { setBusy(false); } };\nreturn <div>${use}</div>; }` }, { react: '19', '@base-ui/react': '1', sonner: '2' });
+  const plain = '<Button loading={busy} onClick={drop}>Drop the cup</Button>';
+  assert.match(only(page(plain), 'quiet').says, /Pressing “Drop the cup”/); none(page(plain, { says: "toast.error('Could not drop it.')" }));
+  // Put together with `mergeProps`: both handlers run, whichever of them asks, and one that is not given takes nothing away.
+  only(page(plain, { own: "mergeProps({ className: 'b' }, props)" }), 'quiet'); only(page(plain, { own: 'mergeProps({ onClick: () => console.log(1) }, props)' }), 'quiet'); only(page(plain, { own: 'mergeProps(props, { onClick: () => console.log(1) })' }), 'quiet');
+  only(page(plain, { own: 'mergeProps(props, { onClick: undefined })' }), 'quiet');
+  // Drawn as another tag, as one or the other, or by a function: that is pressed. The tag's own words and handler count.
+  only(page('<Button render={<a href="#top" />} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet'); only(page('<Button render={<a onClick={drop} />} disabled={busy}>Drop the cup</Button>'), 'quiet'); only(page('<Button render={on ? <a href="#top" /> : undefined} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet');
+  only(page('<Button render={(p) => <b {...p} />} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet');
+  assert.match(only(page('<Button render={<a>Let it go</a>} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet').says, /Pressing “Let it go”/);
+  // Two buttons of the same kind are two handlers.
+  assert.equal(page(`${plain}<Button disabled={busy} onClick={async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the plate</Button>`, { own: 'mergeProps({ onClick: () => console.log(1) }, props)' }).length, 2);
+  none(page(plain, { o: 'enabled: false,' })); // not drawn
+});
 test('a chat of the AI SDK that fails says so where the screen draws its error, or in onError; else nobody is told', ({ app, scan }) => {
   const page = (take, view = '', o = '', id = '') => `import { useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { toast } from 'sonner';\n${TELLS}
 export function Talk({ id }) { const [text, setText] = useState(''); const { messages, sendMessage, ${take} } = useChat({ ${o} });

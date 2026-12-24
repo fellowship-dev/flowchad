@@ -92,6 +92,10 @@ function fromLib(m, spec, name) {
   if (/^axios$/.test(spec) && name === 'isAxiosError') return null;
   if (/^(?:ky|ofetch)$/.test(spec)) return client('plain', spec);
   if (name === 'createPortal') return native(name, ([x = NULL]) => x);
+  if (/^@base-ui(?:-components)?\/react(?:\/|$)/.test(spec)) {
+    if (name === 'useRender') return native(name, ([o = UNDEF], node) => rendered(m, m.settle(o), node));
+    if (name === 'mergeProps') return native(name, (a, node) => merged(m, a, node));
+  }
   if (spec === '@reduxjs/toolkit') {
     if (name === 'createAsyncThunk') return native(name, ([type = UNDEF, make = UNDEF, o = UNDEF], node) => asyncThunk(m, type.k === 'lit' ? String(type.v) : m.ser(type), make, o, node));
     if (name === 'createSlice') return native(name, ([o = UNDEF], node) => slice(m, o, node));
@@ -110,6 +114,33 @@ function fromLib(m, spec, name) {
   });
   if (spec === 'next-auth/react' && name === 'signOut') return native(name, (a, node) => m.request({ node, what: name, write: true }));
   return null;
+}
+
+// Base UI draws a tag through a hook: `useRender({ defaultTagName: 'button', props })`, or as the tag or the function in `render`.
+function rendered(m, o, node) {
+  const get = (n) => m.settle(opt(m, o, n)); if (isLit(get('enabled'), false)) return NULL;
+  const props = get('props'); const tag = get('defaultTagName'); const name = tag.k === 'lit' && tag.v ? tag.v : 'div';
+  const as = (r) => {
+    if (r.k === 'cond') return m.either(r.c, as(r.a), as(r.b)); if (isFn(r)) return m.callValue(r, [props, get('state')], node, null);
+    const el = r.k === 'jsx' ? r : { k: 'jsx', node, by: m.maker, type: lit(name), name, props: new Map(), children: [] };
+    const own = obj({}, el.props.has('...') ? { open: true, id: m.ser(el.props.get('...')) } : {}); for (const [n, v] of el.props) if (n !== '...') own.props.set(n, { v });
+    const all = merged(m, [props, own], node); const out = new Map([...all.props].map(([n, s]) => [n, s.v])); if (all.open) out.set('...', sym(all.id));
+    return { ...el, props: out, children: el.children.length || !out.has('children') ? el.children : [out.get('children')] };
+  };
+  return as(get('render'));
+}
+// Its `mergeProps`: the later wins, but of two handlers both run, the later one first.
+function merged(m, all, node) {
+  const out = obj({});
+  for (const p of all.map((x) => m.settle(x))) {
+    if (p.k !== 'lit' && (p.k !== 'obj' || p.open)) Object.assign(out, { open: true, id: p.id || m.ser(p) });
+    if (p.k === 'obj') for (const [n, s] of p.props) {
+      let v = m.readSlot(s); const was = out.props.get(n)?.v;
+      if (/^on[A-Z]/.test(n) && was && was.k !== 'lit') { const last = v; v = v.k === 'lit' ? was : Object.assign(native(n, (a, at) => { const r = m.callValue(last, a, at, null); m.callValue(was, a, at, null); return r; }), { node: last.node || was.node || node }); }
+      out.props.set(n, { v });
+    }
+  }
+  return out;
 }
 
 // What every column of the table at hand draws there: its `cell`, `header` or `footer`.
