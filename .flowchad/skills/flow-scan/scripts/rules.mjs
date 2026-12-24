@@ -2,7 +2,7 @@
 // fault. One request at a time is left unanswered, refused or answered with
 // nothing; the rest of the app is taken to work.
 import { CLIENT, at, spot, visit } from './source.mjs';
-import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, lit, obj, sym, treeText } from './machine.mjs';
+import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, Watched, anyNode, bool, bound, called, isLit, lit, obj, sameValue, sym, treeText } from './machine.mjs';
 import { REMOTE } from './library.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
@@ -94,6 +94,7 @@ export class Scan {
     this.met = new Map(); // where a request is judged -> the places it goes through; they count as followed unless that judgement is a doubt
     this.outside = []; // calls that seem to ask a server through code that is not here
     this.repo = repo; this.m = new Machine(repo); this.findings = new Map(); this.unsure = new Map(); this.seen = { requests: new Set(), handlers: 0, queries: 0, told: 0, toldWrites: 0 };
+    this.due = new Map(); this.runs = new Map(); this.weight = 0; // on how many more screens a handler stands, and what its press ran on those before
     this.left = []; this.hands = []; // what failed reads leave behind, and the handlers that read it
   }
   // The one clock. `what` is the work given up when it has run out.
@@ -123,7 +124,7 @@ export class Scan {
     this.components = roots.length;
     const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = null; }; // a drawn screen is large: one at a time
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
-    m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); this.queriesOf(r); drop(r); this.went.looked++; }
+    m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); if (!r.effect) for (const id of new Set((r.handlers || []).map(handOf))) this.due.set(id, (this.due.get(id) || 0) + 1); this.queriesOf(r); drop(r); this.went.looked++; }
     this.settleQueries();
     m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
     this.loose(); this.afterwards();
@@ -166,9 +167,9 @@ export class Scan {
 
   // ---------- running something, and putting everything back ----------
 
-  ask(fn, { mode = null, initial = false, assume = new Map(), contexts = [], fuel = FUEL } = {}) {
+  ask(fn, { mode = null, initial = false, assume = new Map(), contexts = [], fuel = FUEL, watch = null } = {}) {
     const m = this.m; const r = { log: [], writes: new Map() };
-    Object.assign(m, { maker: null, mode, initial, fuel, fresh: null, seeds: [], spy: null, reads: null, assume: new Map(assume), log: [], stack: [], frames: [], contexts: contexts.slice(), depth: 0, active: new Map(), handlers: [], effects: [], touched: [], drawn: [], journals: [], naming: undefined });
+    Object.assign(m, { maker: null, mode, initial, fuel, fresh: null, seeds: [], spy: null, reads: null, assume: watch ? new Watched(assume, watch) : new Map(assume), leaned: false, log: [], stack: [], frames: [], contexts: contexts.slice(), depth: 0, active: new Map(), handlers: [], effects: [], touched: [], drawn: [], journals: [], naming: undefined });
     m.failed.v = false; m.hit.v = false; m.open();
     try { r.value = fn(m); } catch (e) {
       if (e instanceof Thrown) r.thrown = e; else if (e instanceof Paused) r.paused = true; else if (e instanceof TooMuch || e instanceof RangeError) r.tooMuch = true; else { r.tooMuch = true; this.doubt(`the scan itself failed there (${String(e.message).slice(0, 80)})`, this.now); } // one odd file must not end the scan
@@ -449,7 +450,7 @@ export class Scan {
   handlersOf(r) {
     const done = new Set(); const todo = [...r.handlers || []].sort((a, b) => first(a) - first(b)).map((h) => [h, r, 0]);
     while (todo.length) {
-      const [h, on, deep] = todo.shift(); const id = `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) : h.fn.name}`; if (done.has(id)) continue; done.add(id);
+      const [h, on, deep] = todo.shift(); const id = handOf(h); if (done.has(id)) continue; done.add(id);
       const more = this.press(h, on) || []; if (deep > 1 || !more.length) continue;
       // The press opened something with buttons of its own: a dialog the app draws there and then, or one of a library.
       const open = { ...on, effect: true, draw: (m) => { const under = on.draw(m); m.drawn = []; const a = m.assume; m.assume = new Map(h.assume); try { m.callValue(h.fn, [sym('event', { t: true })], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; } m.assume = a; return [...under, ...m.drawn]; } };
@@ -470,10 +471,35 @@ export class Scan {
   press(h, r) {
     this.seen.handlers++; this.now = h.node;
     const event = sym('event', { t: true });
-    const call = (mode, more, listen) => this.ask((m) => { if (listen) m.reads = new Set(); let out; try { out = m.callValue(h.fn, [event], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; out = { threw: e, paused: e instanceof Paused }; } return { out, more: more?.(m) }; }, { mode, assume: h.assume, contexts: h.contexts });
-    const good = call(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads });
+    const id = r && !r.effect ? handOf(h) : null; const due = id ? (this.due.get(id) || 1) - 1 : 0; if (id) this.due.set(id, due);
+    const mine = { h, runs: new Map(), asked: due ? new Set() : null, leaned: false, size: 0, sure: '' };
+    const run = (mode, more, listen) => { const got = this.ask((m) => { if (listen) m.reads = new Set(); let out; try { out = m.callValue(h.fn, [event], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; out = { threw: e, paused: e instanceof Paused }; } return { out, more: more?.(m) }; }, { mode, assume: h.assume, contexts: h.contexts, watch: mine.asked }); mine.leaned ||= this.m.leaned; mine.size += got.log.length; return got; };
+    let good = run(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads }); const { handlers } = good; mine.sure = this.learnt();
+    const was = id && this.runs.get(id)?.find((k) => this.again(k, h, good)); if (was) good = { ...was.good, handlers }; else mine.good = good;
+    // One request that ends one way is run once: a press asks for the good end twice, and other screens ask for all of it.
+    const call = (mode, more) => { const key = `${mode.how} ${mode.key}`; let k = was?.runs.get(key) || mine.runs.get(key); if (!k) { const got = run(mode, more); got.handlers = got.effects = got.touched = null; k = { got, during: mode.during }; mine.runs.set(key, k); } mode.during = k.during; return k.got; };
+    try { return this.follow(h, r, good, call, was); } finally { this.keep(id, due, was ? null : mine); }
+  }
+  // What is remembered beside a function and may change what a later run finds.
+  learnt() { const { telling, clients, cases } = this.m; return `${telling.size} ${clients.length} ${cases.size}`; }
+  // A press on the next screen runs as it did on the one before when the handler is the same function holding the same
+  // values, nothing it asked of what is taken for granted differs, and it read nothing that stands around it.
+  again(k, h, good) {
+    if (k.leaned || this.m.leaned || k.good.tooMuch || good.tooMuch || k.sure !== this.learnt() || k.good.log.length !== good.log.length) return false;
+    for (const key of new Set([...k.h.assume.keys(), ...h.assume.keys()])) if (k.h.assume.get(key) !== h.assume.get(key) && (k.asked.has(key) || HINGE.test(key))) return false;
+    if (!k.good.log.every((e, i) => { const o = good.log[i]; return e.type === o.type && e.node === o.node && e.key === o.key && e.may === o.may && e.theirs === o.theirs && e.slot?.key === o.slot?.key; })) return false;
+    try { return sameValue(k.h.fn, h.fn); } catch (e) { if (!(e instanceof RangeError)) throw e; return false; }
+  }
+  // Kept until the last screen it stands on, and no more than some hundred thousand steps in all.
+  keep(id, due, mine) {
+    if (!id) return; if (!due) { for (const k of this.runs.get(id) || []) this.weight -= k.size; this.runs.delete(id); return; }
+    if (!mine || mine.leaned || mine.size > 300_000 || mine.sure !== this.learnt()) return; if (!this.runs.has(id)) this.runs.set(id, []); this.runs.get(id).push(mine); this.weight += mine.size;
+    for (const [other, list] of this.runs) { if (this.weight < 400_000) break; if (other === id) continue; for (const k of list) this.weight -= k.size; this.runs.delete(other); }
+  }
+  follow(h, r, good, call, was) {
     if (good.tooMuch) { this.doubt('a handler too large to work through', h.node); return good.handlers; }
-    const asked = unique(good.log.filter((x) => x.type === 'request')); for (const e of good.log) if (e.type === 'mutate') this.mark(null, e.slot.node);
+    let asked = unique(good.log.filter((x) => x.type === 'request')); if (was) { const own = (q) => { const given = new Map(q.given); for (const k of was.h.assume.keys()) if (!h.assume.has(k)) given.delete(k); for (const [k, v] of h.assume) if (v !== was.h.assume.get(k)) given.set(k, v); return { ...q, given }; }; asked = asked.map(own); } // under what this screen takes for granted
+    for (const e of good.log) if (e.type === 'mutate') this.mark(null, e.slot.node);
     for (const [i, q] of asked.entries()) {
       if (i > 13 && !q.write && this.tried.has(spot(where(q)))) continue; // a long chain of reads that other presses share: each is tried once at least
       if (this.late()) break; this.seen.requests.add(spot(where(q))); this.mark(q);
@@ -892,6 +918,7 @@ function press(h, q) {
   if (/^on(?:ok|confirm|accept|continue|proceed)$/i.test(h.attr)) return short ? `Confirming “${short}”` : 'Confirming this';
   return `Using this control (${h.attr})`;
 }
+const handOf = (h) => `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) : h.fn.name}`; // the same handler, whichever screen it was found on
 const first = (h) => (/submit/i.test(h.attr) ? 0 : /click|press/i.test(h.attr) ? 1 : 2); // the plainest way in names the finding
 // The component a piece of code sits in.
 function owner(node) {

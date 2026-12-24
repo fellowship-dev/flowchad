@@ -189,10 +189,10 @@ function slice(m, o, node) {
   const actions = obj(name.k === 'lit' && reducers.k === 'obj' ? Object.fromEntries([...reducers.props.keys()].map((k) => [k, action(`${name.v}/${k}`)])) : {}, { open: !(name.k === 'lit' && reducers.k === 'obj'), id: `slice@${spot(node)}.actions` });
   return obj({ name, actions }, { open: true, id: `slice@${spot(node)}` });
 }
-const go = (m, name) => native(name, (a, node) => { m.note('go', { key: name, val: a[0] ?? UNDEF, node }); return ok(UNDEF); });
+const go = (m, name) => native(name, (a, node) => { m.note('go', { key: name, val: a[0] ?? UNDEF, node }); return ok(UNDEF); }, []);
 function router(m) {
   const r = go(m, 'navigate');
-  r.props = new Map(['push', 'replace', 'back', 'navigate', 'forward'].map((n) => [n, { v: go(m, n) }]).concat(['refresh', 'prefetch', 'invalidate'].map((n) => [n, { v: native(n, () => ok(UNDEF)) }])));
+  r.props = new Map(['push', 'replace', 'back', 'navigate', 'forward'].map((n) => [n, { v: go(m, n) }]).concat(['refresh', 'prefetch', 'invalidate'].map((n) => [n, { v: native(n, () => ok(UNDEF), []) }])));
   return r;
 }
 
@@ -223,7 +223,7 @@ function react(m, name) {
     case 'createContext': return native(name, ([init = UNDEF], node) => { const c = { k: 'context', id: m.naming || spot(node), init }; c.provider = { k: 'provider', ctx: c }; return c; });
     case 'useContext': case 'use': return native(name, ([c = UNDEF]) => {
       if (c.k === 'promise') return m.wait(c);
-      if (c.k !== 'context') return sym(`context ${m.ser(c)}`);
+      if (c.k !== 'context') return sym(`context ${m.ser(c)}`); m.leaned = true;
       for (let i = m.contexts.length - 1; i >= 0; i--) if (m.contexts[i][0] === c) return m.contexts[i][1];
       return sym(`context ${c.id}`);
     });
@@ -239,7 +239,7 @@ function react(m, name) {
     });
     case 'useId': return native(name, (a, node) => sym(`id@${spot(node)}`, { t: true }));
     case 'useSyncExternalStore': return native(name, (a, node) => sym(`outside store@${spot(node)}`));
-    case 'useTransition': return native(name, (a, node) => { const slot = m.stateSlot(`${m.place(node)} pending`, 'isPending', FALSE); return arr([m.readState(slot), native('startTransition', ([f], at) => transition(m, slot, f, at))]); });
+    case 'useTransition': return native(name, (a, node) => { const slot = m.stateSlot(`${m.place(node)} pending`, 'isPending', FALSE); return arr([m.readState(slot), native('startTransition', ([f], at) => transition(m, slot, f, at), [slot])]); });
     case 'startTransition': return native(name, ([f], node) => transition(m, null, f, node));
     case 'useActionState': case 'useFormState': return native(name, ([f, init = UNDEF], node) => { const s = m.stateSlot(m.place(node), m.naming, init); const p = m.stateSlot(`${m.place(node)} pending`, 'isPending', FALSE); return arr([m.readState(s), native('action', (a, at) => transition(m, p, native('run', () => { const r = isFn(f) ? m.callValue(f, [m.readState(s), ...a], at, null) : UNDEF; if (r.k === 'promise' && r.s === 'ok') m.later(r.f, () => { m.setState(s, r.v, at); return UNDEF; }); return r; }), at)), m.readState(p)]); });
     case 'useOptimistic': return native(name, ([v = UNDEF]) => arr([v, native('setOptimistic', () => UNDEF)]));
@@ -309,7 +309,7 @@ export function query(m, o, node, more = {}) {
   const say = (status, data, flags = {}) => {
     const is = (s) => bool(status === s);
     const q = obj({ data, error: status === 'error' ? ERROR : NULL, status: lit(status), isError: is('error'), isLoadingError: is('error'), isRefetchError: FALSE, isSuccess: is('success'), isPending: is('pending'), isLoading: is('pending'), isInitialLoading: is('pending'), loading: is('pending'), fetching: is('pending'), isFetching: is('pending'), isRefetching: FALSE, isFetched: bool(status !== 'pending'), isFetchedAfterMount: bool(status !== 'pending'), isPlaceholderData: FALSE, isStale: FALSE, isPaused: FALSE, fetchStatus: lit(status === 'pending' ? 'fetching' : 'idle'), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(status === 'error' ? 1 : 0), errorUpdateCount: lit(status === 'error' ? 1 : 0), dataUpdatedAt: lit(status === 'success' ? 1 : 0), hasNextPage: sym(`${id} has more`, { bool: true }), isFetchingNextPage: FALSE, isFetchingPreviousPage: FALSE, called: TRUE, ...flags }, { query: key });
-    for (const n of ['refetch', 'fetchNextPage', 'fetchPreviousPage', 'fetchMore', 'remove', 'mutate']) q.props.set(n, { v: native(n, () => ok(sym(`${id} again`))) });
+    for (const n of ['refetch', 'fetchNextPage', 'fetchPreviousPage', 'fetchMore', 'remove', 'mutate']) q.props.set(n, { v: native(n, () => ok(sym(`${id} again`)), [id]) });
     for (const [n, v] of Object.entries(more)) q.props.set(n, { v });
     for (const n of ['error', 'status', 'isError', 'isLoadingError', 'failureReason', 'failureCount', 'errorUpdateCount']) m.watch(q, n, key);
     return q;
@@ -339,7 +339,7 @@ export function mutation(m, o, node) {
   const key = site(m, node); let slot = m.mutations.get(key);
   if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); if (node.mod?.made) { const way = m.stack.filter((n) => n.mod); slot.by = way[way.findIndex((n) => n.mod.made) - 1] || way.at(-1); } }
   const status = slot.v; const is = (s) => bool(status === s);
-  const r = obj({ error: status === 'error' ? ERROR : NULL, status: lit(status === 'unseen' ? 'idle' : status), isError: is('error'), isSuccess: is('success'), isIdle: bool(status === 'idle' || status === 'unseen'), isPending: is('pending'), isLoading: is('pending'), loading: is('pending'), data: status === 'success' ? sym(`result of ${key}`, { t: true }) : UNDEF, variables: status === 'idle' ? UNDEF : sym(`variables of ${key}`, { same: true }), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(0), submittedAt: lit(0), reset: native('reset', () => { m.write(slot, 'idle'); return UNDEF; }) }, { mutation: slot });
+  const r = obj({ error: status === 'error' ? ERROR : NULL, status: lit(status === 'unseen' ? 'idle' : status), isError: is('error'), isSuccess: is('success'), isIdle: bool(status === 'idle' || status === 'unseen'), isPending: is('pending'), isLoading: is('pending'), loading: is('pending'), data: status === 'success' ? sym(`result of ${key}`, { t: true }) : UNDEF, variables: status === 'idle' ? UNDEF : sym(`variables of ${key}`, { same: true }), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(0), submittedAt: lit(0), reset: native('reset', () => { m.write(slot, 'idle'); return UNDEF; }, [slot]) }, { mutation: slot });
   for (const n of ['error', 'status', 'isError', 'isIdle', 'variables', 'failureReason']) m.watch(r, n, slot); // whoever draws the error asks for one of these
   const run = (args, at) => {
     const [vars = UNDEF, mine] = args; const start = m.log.length;
@@ -369,8 +369,8 @@ export function mutation(m, o, node) {
     });
     return err ? p : p2.s === 'fail' ? p2 : { ...ok(p.v), f: p.f };
   };
-  r.props.set('mutateAsync', { v: native('mutateAsync', run) });
-  r.props.set('mutate', { v: native('mutate', (a, at) => { run(a, at); return UNDEF; }) });
+  r.props.set('mutateAsync', { v: native('mutateAsync', run, [o, slot]) });
+  r.props.set('mutate', { v: native('mutate', (a, at) => { run(a, at); return UNDEF; }, [o, slot]) });
   return r;
 }
 function apolloMutation(m, o, node) { const r = mutation(m, o, node); const run = r.props.get('mutateAsync').v; return arr([native('mutate', (a, at) => { const p = run.call(a, at); return p.s === 'fail' && isFn(opt(m, o, 'onError')) ? ok(obj({ errors: ERROR }), true) : p; }), r]); }
@@ -408,10 +408,10 @@ function hookForm(m, o, node) {
   if (m.fresh) { const now = from('values'); if (!isLit(now, undefined)) m.write(slot, now); else if (!m.fresh.has(slot) && slot.v === null) m.write(slot, isFn(from('defaultValues')) ? UNDEF : from('defaultValues')); m.fresh.add(slot); }
   const typed = () => { const v = m.fresh ? m.settle(m.readState(slot)) : UNDEF; if (isLit(v, undefined)) return sym('the form', { t: true }); m.seeds.push(v); return v; };
   const f = obj({}, { open: true, id: `form@${spot(node)}` });
-  f.props.set('handleSubmit', { v: native('handleSubmit', ([yes]) => native('submit', (a, at) => submitting(m, () => (isFn(yes) ? m.callValue(yes, [typed()], at, null) : UNDEF)))) });
-  f.props.set('reset', { v: native('reset', ([v], at) => { if (m.fresh && v) m.write(slot, v); else if (!m.fresh) m.note('unknown', { name: 'reset', args: [], node: at }); return UNDEF; }) });
-  f.props.set('setValue', { v: native('setValue', ([n, v = UNDEF], at) => { if (m.fresh && n?.k === 'lit') { const next = obj({}); const was = m.settle(m.readState(slot)); if (was.k === 'obj') m.spread(next, was); next.props.set(String(n.v), { v }); m.write(slot, next); } else if (!m.fresh) m.note('unknown', { name: 'setValue', args: [], node: at }); return UNDEF; }) });
-  f.props.set('setError', { v: native('setError', (a, at) => { m.note('tell', { name: 'setError', args: a, node: at }); return UNDEF; }) });
+  f.props.set('handleSubmit', { v: native('handleSubmit', ([yes]) => native('submit', (a, at) => submitting(m, () => (isFn(yes) ? m.callValue(yes, [typed()], at, null) : UNDEF)), [slot, yes]), [slot]) });
+  f.props.set('reset', { v: native('reset', ([v], at) => { if (m.fresh && v) m.write(slot, v); else if (!m.fresh) m.note('unknown', { name: 'reset', args: [], node: at }); return UNDEF; }, [slot]) });
+  f.props.set('setValue', { v: native('setValue', ([n, v = UNDEF], at) => { if (m.fresh && n?.k === 'lit') { const next = obj({}); const was = m.settle(m.readState(slot)); if (was.k === 'obj') m.spread(next, was); next.props.set(String(n.v), { v }); m.write(slot, next); } else if (!m.fresh) m.note('unknown', { name: 'setValue', args: [], node: at }); return UNDEF; }, [slot]) });
+  f.props.set('setError', { v: native('setError', (a, at) => { m.note('tell', { name: 'setError', args: a, node: at }); return UNDEF; }, []) });
   return f;
 }
 
@@ -697,7 +697,7 @@ function translate(m, part = UNDEF, prefix = UNDEF) {
     if (typeof text !== 'string') return sym(`t(${[key, ...given].map((x) => m.ser(x, 2)).join()})`, { t: true });
     const values = given.find((x) => x.k === 'obj'); const pieces = text.replace(/<\/?\w+\s*\/?>/g, '').split(/\{\{?\s*([\w.]+)[^{}]*\}\}?/);
     return pieces.length < 2 ? lit(pieces[0]) : m.joinText(pieces.map((s, i) => (i % 2 ? (values ? m.get(values, s) : sym(`t.${s}`)) : lit(s))));
-  });
+  }, [part, prefix]);
   for (const [n, f] of [['rich', t], ['markup', t]]) t.props = (t.props || new Map()).set(n, { v: f });
   return t;
 }

@@ -13,7 +13,7 @@ export const lit = (v) => ({ k: 'lit', v });
 export const UNDEF = lit(undefined); export const NULL = lit(null); export const TRUE = lit(true); export const FALSE = lit(false);
 export const bool = (b) => (b ? TRUE : FALSE);
 export const sym = (id, more) => ({ k: 'sym', id: brief(id, 400), ...more });
-export const native = (name, call) => ({ k: 'native', name, call });
+export const native = (name, call, kept) => ({ k: 'native', name, call, kept }); // `kept`: all that its answer hangs on, where two of them may be found to be the same (`sameValue`)
 export const arr = (items, open = false) => ({ k: 'arr', items, open });
 export const obj = (props = {}, more = {}) => ({ k: 'obj', props: new Map(Object.entries(props).map(([n, v]) => [n, { v }])), ...more });
 export const ok = (v, f = false) => (v?.k === 'promise' ? { ...v, f: v.f || f } : { k: 'promise', s: 'ok', v, f });
@@ -79,6 +79,33 @@ export function kindOf(m, v, name, cls) {
   return v.from ? name === ({ fetch: 'TypeError', axios: 'AxiosError' }[v.from] ?? v.from) : undefined;
 }
 export const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id; }; // what a value was reached through, without what was given on the way; a lone bracket in a text leaves some of that in
+// Is a value found on one screen the same as one found on another: made in the same place, of the same things? A state,
+// a ref and a place in the code are the same only when they are one. Of a function, only what its code names is looked at.
+// Who made a thing is left out: that only counts when a component is drawn (`leaned`).
+export function sameValue(a, b, seen = new Map(), left = { n: 1500 }) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || a.k !== b.k || --left.n < 0) return false;
+  if (seen.get(a) === b) return true; seen.set(a, b); const same = (x, y) => sameValue(x, y, seen, left);
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]));
+  if (a instanceof Map) return b instanceof Map && a.size === b.size && same([...a], [...b]);
+  if (a.state || b.state || a.loc || b.loc || a.ast || a.lazy || b.lazy) return false;
+  if (a.k === 'native') return a.name === b.name && !!a.kept && !!b.kept && same(a.kept, b.kept) && same(a.props, b.props);
+  if (a.k === 'fn') {
+    if (a.node !== b.node || a.name !== b.name || !same(a.bound, b.bound) || !same(a.props, b.props) || !same(a.env.self, b.env.self)) return false;
+    const names = (a.node.free ??= (() => { const out = new Set(); visit(a.node, (n) => { if (/Identifier$/.test(n.type)) out.add(n.name); return true; }); return [...out]; })());
+    return names.every((n) => same(slotIn(n, a.env), slotIn(n, b.env)));
+  }
+  const keys = (x) => Object.keys(x).filter((k) => !/^(?:by|hinge)$/.test(k)); const all = keys(a);
+  return all.length === keys(b).length && all.every((k) => k in b && (k === 'get' && a.who !== undefined ? same(a.who, b.who) : same(a[k], b[k])));
+}
+const slotIn = (name, env) => { for (let e = env; e; e = e.parent) { const s = e.vars.get(name); if (s) return s; } return null; };
+// What is taken for granted, with a list of what was asked of it.
+export class Watched extends Map {
+  constructor(from, asked) { super(from); this.asked = asked; }
+  has(k) { this.asked?.add(k); return super.has(k); }
+  get(k) { this.asked?.add(k); return super.get(k); }
+}
+
 const SHORT = Symbol('optional chain stopped'); const NONE = Symbol('nothing stood there');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
@@ -151,6 +178,7 @@ export class Machine {
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
     this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
+    this.leaned = false; // the run read something that stands around a handler: a context, or who made what is drawn
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
   }
 
@@ -344,7 +372,7 @@ export class Machine {
   // ---------- names ----------
 
   env(parent, more = {}) { return { vars: new Map(), parent, mod: parent?.mod, self: parent?.self, ...more }; }
-  slot(name, env) { for (let e = env; e; e = e.parent) { const s = e.vars.get(name); if (s) return s; } return null; }
+  slot(name, env) { return slotIn(name, env); }
   read(slot, name) {
     if (slot.from) return this.exported(slot.from, slot.name, slot);
     if (slot.get) return slot.get();
@@ -759,7 +787,7 @@ export class Machine {
     const own = n.type === 'CallExpression' && n.callee.type === 'Identifier'; const o = own ? n.callee : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && (own ? v.kind === 'axios' : v.kind === 'rpc');
   }
   // Remember that somebody asked for this part of what a query or a mutation gives back.
-  watch(o, name, who) { const s = o.props.get(name); if (s) { const { v } = s; o.props.set(name, { v, get: () => { this.asked?.add(who); return v; } }); } }
+  watch(o, name, who) { const s = o.props.get(name); if (s) { const { v } = s; o.props.set(name, { v, who, get: () => { this.asked?.add(who); return v; } }); } }
   readSlot(s) { return s.get ? s.get() : s.state ? this.readState(s) : s.v; }
 
   // ---------- reaching into a value ----------
@@ -1071,7 +1099,7 @@ export class Machine {
     // nobody knows how deep it goes. It is known by who made the element: a row that makes the next row comes back to one
     // place in the code. A stack handed into a stack comes back there too, and was made outside; so was what a function makes
     // that was handed in.
-    for (let x = by; x; x = x.by) if (x.f.node === f.node && x.node === node) return [{ t: 'val', id: `${f.name} again` }];
+    this.leaned = true; for (let x = by; x; x = x.by) if (x.f.node === f.node && x.node === node) return [{ t: 'val', id: `${f.name} again` }];
     if (this.depth > 34 || this.frames.length > 80) return [{ t: 'val', id: `${f.name} again` }];
     const frame = { f, node, by, from: this.stack.length }; this.frames.push(frame);
     try {
