@@ -554,13 +554,14 @@ export class Scan {
   // expected one ends where a lost connection does). Its screen is drawn, beside the one before the press and the one
   // each other path of that run gives. 'sorry': it adds a line that says something went wrong and none that says it
   // worked, so the person is told. 'unsure': it adds lines of neither kind, or of both, so the scan cannot tell.
-  // null: it is no screen of its own, or it only says it worked, or there is no screen to draw; the value tells
-  // nobody, as when every path leaves it.
+  // So is a state that shows nowhere in the drawn screen. null: the screen is that of a run that worked, or it only says
+  // it worked, or there is no screen to draw; the value tells nobody, as when every path leaves it.
   apart(slot, v, rest, r, h) {
     if (!r || r.effect || !slot.state || !/^(?:lit|obj|arr)$/.test(v.k)) return null;
     const was = h?.assume?.get(`=${slot.key}`);
     const show = (x) => this.with(slot, x, r); const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
-    if (!mine || others.some((o) => !o || o.text === mine.text)) return null;
+    if (!mine || others.some((o) => !o) || others.every((o) => o.text === mine.text)) return 'unsure'; // too large to draw, or this state shows nowhere in it: it belongs to a dialog or a tab that is not open there
+    if (others.some((o) => o.text === mine.text)) return null;
     const known = new Set(others.flatMap((o) => o.said)); const added = mine.said.filter((w) => !known.has(w));
     const sorry = added.some((w) => SORRY.test(w)); const done = added.some((w) => DONE.test(w) && !SORRY.test(w));
     return sorry && !done ? 'sorry' : done && !sorry ? null : 'unsure';

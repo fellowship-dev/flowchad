@@ -2051,6 +2051,11 @@ test('a read that failed and is then asked another way is a doubt; one that is l
   press("try { setFound(await probe('/a')); } catch {}"); assert.equal(only(scan().findings, 'quiet-read').kind, 'quiet-read');
 });
 
+test('a failure shown in a dialog that the large screen does not draw open is no silence', ({ app, scan }) => {
+  const text = (extra = '') => `import { useState } from 'react'; import { check } from './check';\nfunction Row({ id }) { const [bad, setBad] = useState(false); const run = async () => { setBad(false); try { await fetch('/api/row', { method: 'PUT' }); if (check(id)) throw new Error('changed'); } catch { setBad(true); } };\n return <section>{bad && <p role="alert">Something went wrong</p>}<button onClick={run}>Keep mine</button></section>; }\nexport function Page() { const [open, setOpen] = useState(false); return <main><button onClick={() => setOpen(true)}>Open</button>{open && <Row id="1" />}${extra}</main>; }`;
+  app({ 'src/check.ts': 'export const check = (x) => localStorage.getItem(x) === null;', 'src/Page.tsx': text() }); assert.deepEqual(scan().findings.filter((f) => /connection|request/.test(f.says) && f.kind === 'quiet').map((f) => f.says), []);
+});
+
 test('a picture made smaller on the device asks no server', ({ app, scan }) => {
   app("import shrink from 'browser-image-compression';\nexport const Photo = ({ onPick }) => <input type=\"file\" onChange={async (e) => { try { const f = await shrink(e.target.files[0], {}); onPick(await shrink.getDataUrlFromFile(f)); } catch (x) { console.error(x); } }} />;", { react: '19', 'browser-image-compression': '2' });
   const s = scan(); assert.equal(s.read.asks, 0); assert.deepEqual(s.findings, []);
