@@ -69,7 +69,7 @@ export function kindOf(m, v, name, cls) {
   if (CALLED_OFF.test(name)) return false;
   return v.from ? name === ({ fetch: 'TypeError', axios: 'AxiosError' }[v.from] ?? v.from) : undefined;
 }
-const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id.split('(')[0]; }; // what a value was reached through, without what was given on the way
+const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id; }; // what a value was reached through, without what was given on the way; a lone bracket in a text leaves some of that in
 const SHORT = Symbol('optional chain stopped');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
@@ -740,7 +740,7 @@ export class Machine {
     this.write(o.filled, TRUE);
   }
   put(o, name, v, node) {
-    o = this.settle(o); if (o.k === 'sym' && o.id === 'console') return; // whoever takes the console over (a server's log file) shows nobody anything
+    o = this.settle(o); if (o.k === 'sym' && o.id === 'console' && this.repo.offScreen(node.mod)) return; // a server that takes its own console over (a log file) shows nobody anything
     if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') { if (!o.dom && !o.open) this.fill(o, node); this.note('var', { name: '[]', val: v, node }); } return; } // something is in it from here on, and nobody can say what
     if (o.k === 'signal') { if (name === 'value' && o.slot) this.setState(o.slot, v, node); return; }
     if (o.k === 'cond') { this.put(o.a, name, v, node); this.put(o.b, name, v, node); return; }
