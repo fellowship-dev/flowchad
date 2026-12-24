@@ -630,6 +630,7 @@ function list(m, v, n, node) {
 
 // Packages that work on this device: storage, databases in the browser, translations, files. No server is asked.
 export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util|expo-(?!auth|updates|notifications)[a-z-]+)(?:[/-][^:]*)?:/;
+const NODE = /^(?:node:[\w/]+|fs|fs\/promises|path|os|util|events|stream|zlib|crypto|child_process|worker_threads|perf_hooks):/; // part of Node: a file or a process, never a screen
 export const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {
   if (f.k === 'signal' || f.k === 'lit') return UNDEF;
@@ -673,6 +674,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   // What fails inside a function the parent handed down fails in the parent's hands, and it may well say so.
   if (bad && /^props of /.test(id)) m.later(true, () => { m.note('unknown', { name: id, args, node, handed: true }); return UNDEF; });
   if (bad) return bad; if (wait) return wait;
+  if (NODE.test(id)) return out();
   if (!QUIET_CALL.test(name) || (m.failed.v && HANDS_ON.test(name) && args.some((x) => x.err || /the error/.test(m.ser(x, 2))))) m.note('unknown', { name: id, args, node });
   return out();
 }

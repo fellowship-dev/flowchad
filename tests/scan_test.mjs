@@ -1698,6 +1698,10 @@ test('a hook reached through something else a package makes is still a hook of t
     assert.deepEqual(app(`${head}\nexport function Cup() { const { deleteCup, error } = ${take}; return <>{error && <p>Could not delete it.</p>}<button onClick={async () => { try { await deleteCup(1); } catch (e) { console.error(e); } }}>Delete cup</button></>; }\nexport const Pot = () => <button onClick={async () => { try { const r = await fetch('/api/pot', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not delete the pot.'); } }}>Delete pot</button>;`, { react: '19', teapot: '1' }).map((f) => f.says), [], take);
   }
 });
+test('a server that writes the console to a file tells the person nothing', ({ app, scan }) => {
+  only(app({ 'server/log.ts': "import fs from 'fs'; const write = (...all) => { fs.appendFileSync('/var/log/app', all.join(' ')); };\nfor (const level of ['log', 'error']) { console[level] = (...all) => write(level, ...all); }\nconsole.error = (...all) => write(...all); Object.assign(console, { warn: write });",
+    'src/App.tsx': "export const Cup = () => <button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Delete cup</button>;" }, { react: '19' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
+});
 test('a function kept in a ref is the one the parent gives in this render', ({ app, scan }) => {
   const f = only(app(`import { useRef } from 'react'; import { toast } from 'sonner';
 function Ask({ onYes, what }) { const yes = useRef(onYes); return <button onClick={() => { yes.current(); }}>{what}</button>; }
