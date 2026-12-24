@@ -127,6 +127,10 @@ export function doubtLines(r, all) {
     ...(all ? r.unsure.map((u) => `${u.why} (${u.count}): ${u.where.join(', ')}`) : r.look.map((d) => `${d.at}: ${d.why}`))];
 }
 
+// What is listed apart, and why: a few are told one by one, more are only counted.
+export const FEW = 5;
+export const apartLine = (r) => `${many(r.aside.length, 'place')} where a failure is not told. Often meant, so not ranked`;
+
 // Every line may hold words of the repository, so every line is made plain here, at the last moment.
 const print = (lines) => lines.map(plain).join('\n');
 const SAME = 8; // how many of the others the terminal names
@@ -143,7 +147,7 @@ function report(r, top, doubts) {
     out.push('');
   });
   const more = all.slice(top).reduce((n, g) => n + 1 + g.more.length, 0); if (more) out.push(`${many(more, 'more fault')}: use --top, --json or --html.`, '');
-  if (r.aside.length) out.push(`Apart: ${many(r.aside.length, 'part')} of a screen quietly missing when a request fails. Often meant; listed in --json and --html.`);
+  if (r.aside.length) out.push(...(r.aside.length > FEW ? [`Apart: ${apartLine(r)}; listed in --json and --html.`] : [`Apart: ${apartLine(r)}:`, ...r.aside.map((f) => `   ${place(f)}: ${f.says}`)]));
   doubtLines(r, doubts).forEach((l, i) => out.push(i ? `   ${l}` : l));
   out.push('', ...rest);
   return print(out);

@@ -1397,8 +1397,16 @@ test('of the doubts only the count and the five most worth a look are shown; the
   for (const s of [text, page()]) { assert.match(s, /src\/a\.ts:4/); assert.doesNotMatch(s, /src\/a\.ts:[156]/); } const all = run('--doubts', '--html', 'out.html').stdout; for (const s of [all, page()]) assert.match(s, /to its failure \(6\): src\/a\.ts:2, .*src\/a\.ts:1/);
 });
 
-test('parts of a screen quietly missing are said to be listed apart', ({ app, run }) => {
-  app(LIST('return <div><h1>Shop</h1>{data && <p>You have {data.count} orders</p>}</div>;')); assert.match(run().stdout, /\nApart: 1 part of a screen quietly missing/);
+test('what is listed apart is told one by one when there are few, under words that are true of all of it', ({ app, run, dir }) => {
+  const quiet = (n) => `export const Copy${n} = ({ text }) => <button onClick={() => navigator.clipboard.writeText(text)}>Copy ${n}</button>;`;
+  const files = { 'src/App.tsx': LIST('return <div><h1>Shop</h1>{data && <p>You have {data.count} orders</p>}</div>;'), 'src/Copy1.tsx': quiet(1) };
+  const open = () => { run('--html', 'out.html'); return /<h2>Apart<\/h2><details open>/.test(fs.readFileSync(path.join(dir, 'out.html'), 'utf8')); };
+  app(files); let said = run().stdout; assert.match(said, /\nApart: 2 places where a failure is not told\. Often meant, so not ranked:\n/); assert.doesNotMatch(said, /quietly missing/);
+  const { aside } = JSON.parse(run('--json').stdout); assert.equal(aside.length, 2); for (const f of aside) assert.ok(said.includes(`\n   ${f.usedAt || `${f.file}:${f.line}`}: ${f.says}\n`), said);
+  assert.match(said, /src\/Copy1\.tsx:1: .*if the browser refuses to copy, nothing on the screen says so/); assert.ok(open());
+  for (const n of [2, 3, 4]) files[`src/Copy${n}.tsx`] = quiet(n);
+  app(files); assert.match(run().stdout, /\nApart: 5 places .*:\n   src/); files['src/Copy5.tsx'] = quiet(5);
+  app(files); said = run().stdout; assert.match(said, /\nApart: 6 places where a failure is not told\. Often meant, so not ranked; listed in --json and --html\.\n/); assert.doesNotMatch(said, /refuses to copy/); assert.ok(!open());
 });
 
 test('files that do not parse are named, the first five of them, and more of those than were read is not a scan', ({ put, run }) => {
