@@ -62,6 +62,19 @@ export function scan(root, minutes = MINUTES) {
   return { repo: path.basename(path.resolve(root)), headline: headline(read, findings, why), read, trouble: why, findings, aside: all.filter(apart), look: doubts.slice(0, 5).map((d) => ({ at: d.at, why: d.why })), unsure };
 }
 
+// One fault in many places is one thing to read: the worst of them in full, the others as a line each. They are the
+// same when they say the same of other things, and what cannot be taken back never stands behind what can.
+const pattern = (f) => [f.rule, f.kind, f.final, f.says.replace(/ It runs after .*$/, '').replace(/“[^”]*”/g, '“”').replace(/ \([\w$.]+\)/g, '')].join('|');
+export function alike(findings) {
+  const out = new Map(); for (const f of findings) { const k = pattern(f); if (out.has(k)) out.get(k).more.push(f); else out.set(k, { first: f, more: [] }); }
+  return [...out.values()];
+}
+// Where to go for it: the button or the screen, since the request itself often stands in a file all screens share.
+export const place = (f) => f.by || `${f.file}:${f.line}`;
+export const usedAt = (f) => (f.by && f.by !== `${f.file}:${f.line}` ? `Used at ${f.by}.` : '');
+// A fault among others that say the same: only what is its own.
+export const short = (f) => { const after = / It runs after (.*?)\.?$/.exec(f.says)?.[1]; const [named] = f.says.match(/“[^”]*”/) || []; const [fn] = f.says.match(/\([\w$.]+\)/) || []; return [named || fn?.slice(1, -1) || f.component || 'here', after && after !== `pressing ${named}` ? `after ${after}` : ''].filter(Boolean).join(', '); };
+
 // The one place that says how the scan went, for the terminal, the page and the JSON: what was looked for and what
 // was found, never that the app is fine.
 const broken = (read) => read.unread.filter((u) => !/\.json$/.test(u.file)).length;
@@ -111,16 +124,20 @@ export function doubtLines(r, all) {
 
 // Every line may hold words of the repository, so every line is made plain here, at the last moment.
 const print = (lines) => lines.map(plain).join('\n');
+const SAME = 8; // how many of the others the terminal names
 function report(r, top, doubts) {
   const out = [r.repo, '', ...readLines(r), '', r.headline.text];
   if (r.trouble) return print(out);
   out.push('');
-  r.findings.slice(0, top).forEach((f, i) => {
-    out.push(`${i + 1}. ${f.says}`, `   ${f.file}:${f.line}${f.component ? `  <${f.component}>` : ''}`);
+  const all = alike(r.findings);
+  all.slice(0, top).forEach(({ first: f, more }, i) => {
+    out.push(`${i + 1}. ${f.says}`, `   ${f.file}:${f.line}${f.component ? `  <${f.component}>` : ''}`, ...(usedAt(f) ? [`   ${usedAt(f)}`] : []));
     for (const l of f.code.slice(0, 3)) out.push(`   ${String(l.n).padStart(5)} | ${l.s}`);
-    out.push(`   Screens: ${f.screens.length ? f.screens.slice(0, 4).join(', ') + (f.screens.length > 4 ? ` and ${f.screens.length - 4} more` : '') : 'none named'}. How sure: ${f.sure}. Rule ${f.rule}. Score ${f.score}.`, `   ${f.why}${f.note ? ` ${f.note[0].toUpperCase()}${f.note.slice(1)}.` : ''}`, '');
+    out.push(`   Screens: ${f.screens.length ? f.screens.slice(0, 4).join(', ') + (f.screens.length > 4 ? ` and ${f.screens.length - 4} more` : '') : 'none named'}. How sure: ${f.sure}. Rule ${f.rule}. Score ${f.score}.`, `   ${f.why}${f.note ? ` ${f.note[0].toUpperCase()}${f.note.slice(1)}.` : ''}`);
+    if (more.length) out.push(`   The same ${more.length === 1 ? 'in 1 more place' : `in ${more.length} more places`}:`, ...more.slice(0, SAME).map((x) => `     ${short(x)}: ${place(x)}`), ...(more.length > SAME ? [`     and ${more.length - SAME} more: use --json or --html.`] : []));
+    out.push('');
   });
-  if (r.findings.length > top) out.push(`${many(r.findings.length - top, 'more fault')}: use --top, --json or --html.`, '');
+  const rest = all.slice(top).reduce((n, g) => n + 1 + g.more.length, 0); if (rest) out.push(`${many(rest, 'more fault')}: use --top, --json or --html.`, '');
   if (r.aside.length) out.push(`Apart: ${many(r.aside.length, 'part')} of a screen quietly missing when a request fails. Often meant; listed in --json and --html.`);
   doubtLines(r, doubts).forEach((l, i) => out.push(i ? `   ${l}` : l));
   return print(out);

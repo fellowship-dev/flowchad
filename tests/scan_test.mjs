@@ -1491,6 +1491,15 @@ export default function Orders() { const signedIn = useAuth((s) => s.status === 
   put('src/Orders.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /No orders yet/.test(f.says)), JSON.stringify(r.unsure));
 });
 
+test('one fault in many places is told once, with the place of each; what cannot be undone stands on its own', ({ dir, put, run, scan }) => {
+  put('package.json', { dependencies: { react: '19' } }); put('src/api.ts', "export const send = async (path) => { const r = await fetch(path, { method: 'POST' }); if (!r.ok) throw new Error('no'); };");
+  const button = (name) => `import { send } from './api';\nexport const ${name} = () =>\n  <button onClick={async () => { try { await send('/api/${name}'); } catch {} }}>${name}</button>;`;
+  const names = ['Archive', 'Copy', 'Follow', 'Invite', 'Move', 'Pin', 'Rename', 'Share', 'Star', 'Watch', 'Delete']; for (const n of names) put(`src/${n}.tsx`, button(n));
+  const r = scan(); assert.equal(r.findings.length, names.length); assert.ok(r.findings.every((f) => /^src\/[A-Z]\w+\.tsx:3$/.test(f.by)), JSON.stringify(r.findings.map((f) => f.by)));
+  const text = run().stdout; assert.match(text, /^1\. Pressing “Delete”/m); assert.match(text, /^2\. Pressing “\w+”[\s\S]*The same in 9 more places:\n( {5}“\w+”: src\/\w+\.tsx:3\n){8} {5}and 1 more: use --json or --html\./m); assert.doesNotMatch(text, /^3\./m); assert.match(text, /11 faults found/);
+  run('--html', path.join(dir, 'out.html')); const html = fs.readFileSync(path.join(dir, 'out.html'), 'utf8'); for (const n of names) assert.match(html, new RegExp(`src/${n}\\.tsx:3`)); assert.match(html, /The same in 9 more places/);
+});
+
 test('an app it does not understand is said to be so, and the exit is not zero', ({ dir, put, run }) => {
   const says = (re) => { const r = run(); assert.equal(r.status, 1, r.stdout); assert.match(r.stdout, re); assert.doesNotMatch(r.stdout, /None of/); };
   says(/No JavaScript or TypeScript was read/);
