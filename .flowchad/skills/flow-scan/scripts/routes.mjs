@@ -225,12 +225,13 @@ export function deadLinks(repo, found, late = () => false) {
   const placed = [...repo.deps].some((d) => /^(?:next-intl|next-i18next|next-i18n-router|next-international|nextra)$/.test(d)) || [...repo.modules.values()].some((x) => /(?:^|\/)(?:middleware|proxy)\.[cm]?[jt]s$/.test(x.file));
   const paths = found.routes.filter((r) => !r.page).flatMap((r) => [r.path, ...(placed && /^\/(?:\[{1,2}|:|\$)(?:locale|lang|lng|language)\b/.test(r.path) ? [tidy(r.path.split('/').slice(2).join('/'))] : [])]);
   const shape = (n) => (n?.type === 'StringLiteral' ? n.value : n?.type === 'TemplateLiteral' ? n.quasis.map((q, i) => q.value.cooked + (i < n.expressions.length ? '\0' : '')).join('') : n?.type === 'JSXExpressionContainer' ? shape(n.expression) : null);
-  const links = []; const linkNodes = new Set();
+  const links = []; const linkNodes = new Set(); const hashed = [...repo.modules.values()].some((m) => /\b(?:HashRouter|createHashRouter|createHashHistory|useHashLocation)\b/.test(m.text));
   for (const mod of repo.modules.values()) visit(mod.ast.program, (n, up) => {
     let v = null; let how = '';
     if (n.type === 'JSXAttribute' && (n.name.name === 'href' || n.name.name === 'to') && up.type === 'JSXOpeningElement') { v = n.value; how = up.name.name === 'a' ? 'a' : 'link'; } else if (n.type === 'CallExpression' && /^(?:navigate|redirect|push|replace)$/.test(n.callee.name ?? n.callee.property?.name ?? '') && (n.callee.type === 'Identifier' || /router|navigat|history/i.test(n.callee.object?.name || ''))) { v = n.arguments[0]; how = 'link'; if (v?.type === 'ObjectExpression') v = prop(v, 'to')?.value; }
     const s = shape(v); if (s === null) return true;
     visit(v, (x) => { linkNodes.add(x); return true; });
+    if (s.startsWith('#') && !hashed) return true; // a place on this page, or one not made yet
     const p = s.replace(/^#(?=\/)/, '').split(/[?#]/)[0];
     if (!p.startsWith('/') || p.startsWith('//') || p === '/' || p.startsWith('/\0')) return true;
     links.push({ p, node: n, how }); return true;
