@@ -81,7 +81,7 @@ jobs:
           merge-multiple: true
       - run: |
           set -o pipefail
-          { echo '```'; node tests/apps/summary.mjs "$RUNNER_TEMP/out" | tee "$RUNNER_TEMP/out/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; node tests/apps/summary.mjs "$RUNNER_TEMP/out" 6 | tee "$RUNNER_TEMP/out/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/out/summary.txt"
       - uses: actions/upload-artifact@v7
         with:

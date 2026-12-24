@@ -479,6 +479,13 @@ export class Scan {
     const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask((x) => r.draw(x)); slot.v = was; return g.tooMuch ? null : { tree: g.value || [] }; };
     const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
   }
+  // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
+  // changes the answer, and drawing is the dear part, so each screen is asked once.
+  drawsError(r, slot) {
+    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot);
+    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask((x) => r.draw(x)); slot.v = was; return g.tooMuch ? null : { tree: g.value || [] }; };
+    const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
+  }
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
   heard(bad, good, r, h = null, q = null) {
