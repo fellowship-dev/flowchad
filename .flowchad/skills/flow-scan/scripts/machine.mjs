@@ -286,6 +286,8 @@ export class Machine {
   learn(undo) { this.lessons++; this.left?.push(() => { this.lessons--; undo(); }); }
   // The same for a change in `v` that no journal puts back. What this run made itself, nobody meets later.
   changes(v, undo) { if (v.born !== turn) this.learn(undo); }
+  // What a ref or a state starts with is there for the next runs too, so it counts as older at once.
+  stays(v) { if (v?.born) v.born = 0; return this; }
   callIt(v, name) { if (v.k !== 'fn' || v.name) return; const was = v.name; v.name = name; this.changes(v, () => { v.name = was; }); }
   giveUp() { const n = this.frames[this.frames.length - 1]?.f.node ?? this.stack[this.stack.length - 1] ?? this.top; if (n?.mod && !this.dropped.includes(n)) this.dropped.push(n); }
 
@@ -1169,7 +1171,7 @@ export class Machine {
   place(node) { return [...this.hooks(node), node].map((n) => spot(n)).join('>'); }
   stateSlot(key, name, init) {
     let s = this.states.get(key);
-    if (!s) { s = { state: true, key: `state ${key}`, name, init, v: null }; this.states.set(key, s); }
+    if (!s) { this.stays(init); s = { state: true, key: `state ${key}`, name, init, v: null }; this.states.set(key, s); }
     return s;
   }
 }
