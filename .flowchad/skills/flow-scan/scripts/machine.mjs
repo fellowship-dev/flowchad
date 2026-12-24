@@ -21,6 +21,7 @@ export const fail = (v) => ({ k: 'promise', s: 'fail', v, f: true });
 export const PENDING = { k: 'promise', s: 'pending', v: UNDEF, f: false };
 export const ERROR = sym('the error', { t: true, err: true, whole: true });
 // Whatever is made of a failure keeps these words in its name, so a condition on it can be told from any other.
+const NEARBY = /form|field|router|navigat|storage|cache|clipboard|audio|video|sound|player|editor|camera|recorder|worker|lock|queue|map\.|set\.|\bdb\b|window|document|props\.$/i; // what a thing is called that waits for something of this page or this machine, not of a server
 export const HINGE = /the error|error@/;
 
 export class Thrown { constructor(value, crash = null) { this.value = value; this.crash = crash; } }
@@ -567,8 +568,10 @@ export class Machine {
         // Inside a write, a call to code not in the repository whose failure is caught right here is the request.
         if (v.k !== 'sym' || v.full || !this.guard || node.argument.type !== 'CallExpression') return this.wait(v);
         if (this.writing) return this.wait(this.request({ node: node.argument, what: 'call', write: true }));
-        // A package this scan does not know, waited for in a `try` with a `catch`: the code itself says that this can fail.
-        const name = called(node.argument).split('.').pop(); if (this.initial || this.inner || !OUTSIDE.test(v.id.replace(/^new /, '')) || !REMOTE.test(name)) return this.wait(v);
+        // A package this scan does not know, or a client that was handed over (`client.cancelTasks()`), waited for in a
+        // `try` with a `catch`: the code itself says that this can fail.
+        const path = called(node.argument); const name = path.split('.').pop(); const handed = path.includes('.') && !NEARBY.test(path.slice(0, -name.length)) && !/^props of [^.]*\.[^.]*$/.test(v.id);
+        if (this.initial || this.inner || !(handed || OUTSIDE.test(v.id.replace(/^new /, ''))) || !REMOTE.test(name)) return this.wait(v);
         this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name) }));
       }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;

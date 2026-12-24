@@ -1490,6 +1490,16 @@ export default function Cup() { const [error, setError] = useState(null); const 
   put('src/Cup.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /Save cup/.test(f.says)), JSON.stringify(r.unsure));
 });
 
+test('a client that was handed to the component, waited for in a try: told is told, silent is silent, and what is of this page asks nobody', ({ put, scan }) => {
+  put('package.json', { dependencies: { react: '19', sonner: '2' } });
+  const page = (call, caught, given = '{ client, form, onSave, save }') => `import { toast } from 'sonner'; import { useCallback } from 'react'; import { useClient } from 'some-search-kit';
+export function Tasks(${given}) { const cancel = useCallback(async (id) => { try { ${call}; toast.success('Cancelled'); } catch (e) { ${caught} } }, []); return <button onClick={() => cancel(1)}>Cancel task</button>; }`;
+  put('src/Tasks.tsx', page('await client.cancelTasks({ ids: [id] })', "toast.error('Could not cancel.')")); let r = scan(); assert.deepEqual([r.findings.length, r.read.asks, r.read.followed], [0, 1, 1], JSON.stringify(r));
+  put('src/Tasks.tsx', page('await client.cancelTasks({ ids: [id] })', 'console.warn(e)')); r = scan(); assert.deepEqual(r.findings.map((f) => f.kind), ['quiet'], JSON.stringify(r.findings)); assert.match(r.findings[0].says, /Cancel task/);
+  put('src/Tasks.tsx', page('await store.index.update({ id })', 'console.warn(e)', '{ store }')); r = scan(); assert.deepEqual(r.findings.map((f) => f.kind), ['quiet']);
+  for (const [call, given] of [['await form.submit()'], ['await onSave(id)'], ['await save(id)'], ['await props.save(id)', 'props'], ['await form.fields.update(id)']]) { put('src/Tasks.tsx', page(call, 'console.warn(e)', given)); assert.deepEqual(scan().findings.map((f) => f.says), [], call); }
+});
+
 test('what a screen loads once somebody is signed in is followed, though the store starts with nobody', ({ put, scan }) => {
   put('package.json', { dependencies: { react: '19', zustand: '5' } });
   put('src/auth.ts', "import { create } from 'zustand'; export const useAuth = create((set) => ({ status: 'loading', user: null, signIn: (user) => set({ status: 'in', user }) }));");
