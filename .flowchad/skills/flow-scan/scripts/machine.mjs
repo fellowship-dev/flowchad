@@ -744,7 +744,7 @@ export class Machine {
     this.write(o.filled, TRUE);
   }
   put(o, name, v, node) {
-    o = this.settle(o); if (o.k === 'sym' && o.id === 'console' && this.repo.offScreen(node.mod) && !this.repo.byScreen(node.mod)) return; // a server that takes its own console over (a log file) shows nobody anything
+    o = this.settle(o);
     if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') { if (!o.dom && !o.open) this.fill(o, node); this.note('var', { name: '[]', val: v, node }); } return; } // something is in it from here on, and nobody can say what
     if (o.k === 'signal') { if (name === 'value' && o.slot) this.setState(o.slot, v, node); return; }
     if (o.k === 'cond') { this.put(o.a, name, v, node); this.put(o.b, name, v, node); return; }

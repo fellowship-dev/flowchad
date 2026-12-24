@@ -139,24 +139,6 @@ export class Repo {
     return !!interpreter || !!part?.server || directives.some((d) => d.value.value === 'use server') || /^(?:scripts|bin)[\\/]/.test(path.relative(part?.dir || this.root, mod.path))
       || body.some((s) => s.type === 'ImportDeclaration' && s.importKind !== 'type' && (ON_SERVER.test(s.source.value) || SERVER.test(s.source.value)) && !this.resolve(mod, s.source.value));
   }
-  // Is this file part of what draws a screen: does a file that draws, or that leads to one, import it by any way? What an
-  // Electron app does with files stands beside its screens, so what a file imports does not say.
-  byScreen(mod) {
-    if (!this.screenFiles) {
-      const to = new Map(); const from = new Map(); const draws = [];
-      for (const x of this.modules.values()) {
-        if (!to.has(x)) to.set(x, []); if (x.page) draws.push(x);
-        visit(x.ast.program, (n) => {
-          if (/^JSX(?:Element|Fragment)$/.test(n.type) && draws.at(-1) !== x) draws.push(x);
-          const spec = /^(?:Import|ExportNamed|ExportAll)Declaration$/.test(n.type) && n.importKind !== 'type' ? n.source : n.type === 'ImportExpression' ? n.source : n.type === 'CallExpression' && (n.callee.type === 'Import' || n.callee.name === 'require') ? n.arguments[0] : null;
-          const y = spec?.type === 'StringLiteral' && this.resolve(x, spec.value); if (y) { to.get(x).push(y); if (!from.has(y)) from.set(y, []); from.get(y).push(x); } return true;
-        });
-      }
-      const all = (some, next) => { const seen = new Set(some); for (const x of seen) for (const y of next.get(x) || []) seen.add(y); return seen; };
-      this.screenFiles = all(all(draws, from), to);
-    }
-    return this.screenFiles.has(mod);
-  }
   leave(why, file, count = 1) { if (!this.left.has(why)) this.left.set(why, []); this.left.get(why).push({ file, count }); }
   // What a file says, or null with the reason noted.
   text(p) {
