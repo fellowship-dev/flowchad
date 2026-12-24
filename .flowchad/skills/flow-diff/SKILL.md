@@ -151,7 +151,7 @@ The pictures can show signed-in data: keep the output out of git
 
 ## What a change did to the flow charts
 
-The pull request check (`docs/pr-check.md`) shows each flow file that a pull
+The pull request check ([docs/pr-check.md](https://github.com/Fellowship-dev/flowchad/blob/main/docs/pr-check.md)) shows each flow file that a pull
 request changed as one colored state diagram, with the shortest path to the
 value moment before and after. To see it without the check, give two folders of
 flow files, for example the base's extracted with `git show`:

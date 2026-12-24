@@ -47,6 +47,24 @@ test('no skill, command or README line runs a script by a path inside the reposi
   }
 });
 
+// `bash scripts/detect-i18n.sh` named a file at the top of this repository, which no install carries.
+const shipped = (text, dir) => [...text.matchAll(/\b(?:node|bash|sh)\s+["'`]?(?:\.\/)?(scripts\/[\w./-]+)/g)].map((m) => m[1]).filter((p) => !fs.existsSync(path.join(dir, p)));
+test('a script a skill tells people to run lies in that skill\'s folder, or goes through the lookup', () => {
+  assert.deepEqual(shipped('Run `bash scripts/nowhere.sh .`', SKILLS), ['scripts/nowhere.sh'], 'the check misses a planted path');
+  for (const f of docs) {
+    const s = fs.readFileSync(f, 'utf8'); assert.deepEqual(shipped(s, path.dirname(f)), [], path.relative(ROOT, f));
+    for (const [, rel] of s.matchAll(/flowchad_skill ([a-z][\w./-]+)/g)) assert.ok(fs.existsSync(path.join(SKILLS, rel)), `${path.relative(ROOT, f)} looks for ${rel}`);
+  }
+});
+
+test('the locales of a Next.js config, of a folder, and none', () => {
+  const DETECT = path.join(SKILLS, 'flowchad-setup', 'scripts', 'detect-i18n.sh');
+  const found = (files) => { const dir = tmp(); for (const [f, s] of Object.entries(files)) { plant(dir, f); fs.writeFileSync(path.join(dir, f), s); } return spawnSync('bash', [DETECT, dir], { encoding: 'utf8' }).stdout.trim(); };
+  assert.equal(found({ 'next.config.js': "module.exports = {\n  i18n: {\n    locales: ['en', 'es'],\n    defaultLocale: 'en',\n  },\n};" }), 'en es');
+  assert.equal(found({ 'next.config.mjs': 'export default { reactStrictMode: true };', 'messages/en.json': '{}', 'messages/pt-BR.json': '{}' }), 'en pt-BR');
+  assert.equal(found({ 'package.json': '{}' }), 'en');
+});
+
 // Claude Code replaces $0, $1, ... in skill text with the skill's arguments (zero-based), code
 // blocks included, so `/flow-reproduce 42` would turn awk's $0 into 42. Shipped scripts are
 // not substituted: positional parameters belong there.

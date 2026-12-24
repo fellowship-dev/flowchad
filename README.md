@@ -25,6 +25,12 @@ npx skills add Fellowship-dev/flowchad --skill '*'                     # other a
 
 **First value, no browser:** `/flowchad:flow-scan` (`/flow-scan` after a `skills` CLI install) reads the repository, with no setup and no browser, and ranks the places where a screen leaves people stuck or misled: failed requests nobody is told about, empty states shown as the truth, stuck buttons.
 
+Not sure yet? Try it on any React app with nothing to install:
+
+```bash
+npx github:Fellowship-dev/flowchad path/to/your/app
+```
+
 Installed from inside a running session? Its skills load in the next session; the scan runs now:
 
 ```bash

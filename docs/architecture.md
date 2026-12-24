@@ -29,7 +29,7 @@ Reference material the AI reads *during* skill execution. The friction taxonomy,
 
 ### Skill References (`.flowchad/skills/flow-walk/references/`)
 
-`npx skills add` installs each skill's folder and nothing outside it (see the skills CLI README: the lock hash covers "every file in the skill folder"). `.flowchad/knowledge/` therefore reaches users only through `scripts/update.sh`. The rules every walk must follow live inside the flow-walk skill so the documented install carries them; other skills refer to them as `flow-walk/references/…`.
+`npx skills add` installs each skill's folder and nothing outside it (see the skills CLI README: the lock hash covers "every file in the skill folder"). `.flowchad/knowledge/` therefore does not reach users. The rules every walk must follow live inside the flow-walk skill so the documented install carries them; other skills refer to them as `flow-walk/references/…`.
 
 | File | Purpose |
 |------|---------|

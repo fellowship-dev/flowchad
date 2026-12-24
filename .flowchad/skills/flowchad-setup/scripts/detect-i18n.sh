@@ -16,8 +16,8 @@ for cfg in \
   "$PROJECT_DIR/next.config.cjs"; do
   if [ -f "$cfg" ]; then
     # Extract locales array: i18n: { locales: ['en', 'es', 'fr'] }
-    locales=$(grep -A5 'i18n' "$cfg" 2>/dev/null \
-      | grep -oP "(?<=locales:\s*\[)[^\]]*" \
+    locales=$(tr '\n' ' ' < "$cfg" \
+      | grep -oE 'i18n.*' | grep -oE 'locales["'"'"']?:[[:space:]]*\[[^]]*' | head -1 | sed 's/.*\[//' \
       | tr -d "'" | tr -d '"' | tr ',' ' ' | tr -s ' ' | sed 's/^ //;s/ $//' \
       2>/dev/null || true)
     if [ -n "$locales" ]; then
@@ -69,8 +69,8 @@ if [ -z "$DETECTED_LOCALES" ]; then
   fi
   if [ -n "$BASE_URL" ]; then
     hreflang=$(curl -s --max-time 5 "$BASE_URL" 2>/dev/null \
-      | grep -oP 'hreflang="[^"]+"' \
-      | grep -oP '(?<=hreflang=")[^"]+' \
+      | grep -oE 'hreflang="[^"]+"' \
+      | sed 's/^hreflang="//;s/"$//' \
       | grep -v 'x-default' \
       | sort -u | tr '\n' ' ' | sed 's/ $//' || true)
     if [ -n "$hreflang" ]; then
