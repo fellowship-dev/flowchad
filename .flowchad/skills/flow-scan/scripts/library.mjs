@@ -291,6 +291,7 @@ export function query(m, o, node, more = {}) {
     const q = obj({ data, error: status === 'error' ? ERROR : NULL, status: lit(status), isError: is('error'), isLoadingError: is('error'), isRefetchError: FALSE, isSuccess: is('success'), isPending: is('pending'), isLoading: is('pending'), isInitialLoading: is('pending'), loading: is('pending'), fetching: is('pending'), isFetching: is('pending'), isRefetching: FALSE, isFetched: bool(status !== 'pending'), isFetchedAfterMount: bool(status !== 'pending'), isPlaceholderData: FALSE, isStale: FALSE, isPaused: FALSE, fetchStatus: lit(status === 'pending' ? 'fetching' : 'idle'), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(status === 'error' ? 1 : 0), errorUpdateCount: lit(status === 'error' ? 1 : 0), dataUpdatedAt: lit(status === 'success' ? 1 : 0), hasNextPage: sym(`${id} has more`, { bool: true }), isFetchingNextPage: FALSE, isFetchingPreviousPage: FALSE, called: TRUE, ...flags }, { query: key });
     for (const n of ['refetch', 'fetchNextPage', 'fetchPreviousPage', 'fetchMore', 'remove', 'mutate']) q.props.set(n, { v: native(n, () => ok(sym(`${id} again`))) });
     for (const [n, v] of Object.entries(more)) q.props.set(n, { v });
+    for (const n of ['error', 'status', 'isError', 'isLoadingError', 'failureReason', 'failureCount', 'errorUpdateCount']) m.watch(q, n, key);
     return q;
   };
   switch (how) {
@@ -319,7 +320,7 @@ export function mutation(m, o, node) {
   if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); }
   const status = slot.v; const is = (s) => bool(status === s);
   const r = obj({ error: status === 'error' ? ERROR : NULL, status: lit(status === 'unseen' ? 'idle' : status), isError: is('error'), isSuccess: is('success'), isIdle: bool(status === 'idle' || status === 'unseen'), isPending: is('pending'), isLoading: is('pending'), loading: is('pending'), data: status === 'success' ? sym(`result of ${key}`, { t: true }) : UNDEF, variables: status === 'idle' ? UNDEF : sym(`variables of ${key}`, { same: true }), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(0), submittedAt: lit(0), reset: native('reset', () => { m.write(slot, 'idle'); return UNDEF; }) }, { mutation: slot });
-  for (const n of ['error', 'status', 'isError', 'isIdle', 'variables', 'failureReason']) { const { v } = r.props.get(n); r.props.set(n, { get: () => { m.asked?.add(slot); return v; } }); } // whoever draws the error asks for one of these
+  for (const n of ['error', 'status', 'isError', 'isIdle', 'variables', 'failureReason']) m.watch(r, n, slot); // whoever draws the error asks for one of these
   const run = (args, at) => {
     const [vars = UNDEF, mine] = args; const start = m.log.length;
     m.note('mutate', { slot, node: at });

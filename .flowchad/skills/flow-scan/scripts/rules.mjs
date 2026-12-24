@@ -222,13 +222,16 @@ export class Scan {
       const inside = this.inside(t); this.mark(null, t.node); for (const q of inside.asked) this.mark(q, t.node);
       if (this.global.query === 'all' || this.global.boundary || (flag('throwOnError') && !isLit(flag('throwOnError'), false)) || isLit(flag('suspense') ?? UNDEF, true)) { r.told.add(key); continue; }
       const swallowed = this.swallows(t, inside);
+      const asked = new Set(); const quiet = !r.tooMuch && !r.effects.some((e) => e.frames.length <= 1);
       const show = (how, keep) => {
-        this.m.queries.set(key, how); this.m.swallowed = swallowed?.value;
+        if (how === 'full' && quiet) return { tree: r.tree, said: [], text: treeText(r.tree) }; // as it was first drawn
+        this.m.asked = how === 'error' ? asked : null; this.m.queries.set(key, how); this.m.swallowed = swallowed?.value;
         const got = this.ask((m) => { const tree = r.draw(m); const fx = m.effects.filter((e) => e.frames.length <= 1); const n = m.log.length; for (const e of fx) { try { m.callValue(e.fn, [], e.node, null); } catch (x) { if (!(x instanceof Thrown || x instanceof Paused)) throw x; } } return { tree, said: m.log.slice(n).filter((e) => /^(?:tell|go|state|dom)$/.test(e.type)).map((e) => ({ when: e.when, text: `${e.type} ${e.key ?? e.slot?.key ?? e.node?.start} ${e.val ? m.ser(e.val) : ''}` })) }; });
-        this.m.queries.delete(key); keep?.(got.handlers);
+        this.m.queries.delete(key); this.m.asked = null; keep?.(got.handlers);
         const s = { tree: got.value?.tree || [], said: got.value?.said || [] }; return got.tooMuch ? null : { ...s, text: treeText(s.tree) + s.said.map((e) => e.text).join('\n') };
       };
-      let held = []; const seen = show; const s = { error: seen(swallowed ? 'swallowed' : 'error', (h) => { held = h; }), unseen: swallowed ? null : show('unseen'), pending: show('pending'), none: show('none'), full: show('full') };
+      let held = []; const seen = show; const s = { error: seen(swallowed ? 'swallowed' : 'error', (h) => { held = h; }), unseen: null, pending: show('pending'), none: show('none'), full: show('full') };
+      if (!swallowed) s.unseen = s.error && !asked.has(key) ? s.error : show('unseen');
       if (!s.error || !s.pending || !s.none || !s.full || (!swallowed && !s.unseen)) { this.doubt('a component too large to work through', t.node); continue; }
       const heard = swallowed ? 'none' : looked(s.error, s.unseen);
       if (heard === 'all') { r.told.add(key); this.seen.told++; continue; }

@@ -257,7 +257,7 @@ export class Machine {
       case 'empty': return `none:${v.id}`;
       case 'cond': if (v.short) { this.bulk += v.size; return v.short; } return deep > 6 ? `?${v.c.key}` : `(${v.c.key}?${this.ser(v.a, deep + 1)}:${this.ser(v.b, deep + 1)})`;
       case 'arr': return deep > 4 ? '[…]' : `[${v.items.map((x) => this.ser(x, deep + 1)).join(',')}${v.open ? '…' : ''}]`;
-      case 'obj': return deep > 3 || v.cls ? `{${v.id || v.cls?.name || '…'}}` : `{${[...v.props].map(([n, s]) => `${n}:${s.get ? 'get' : this.ser(s.v, deep + 1)}`).join(',')}${v.open ? `…${v.id || ''}` : ''}}`;
+      case 'obj': return deep > 3 || v.cls ? `{${v.id || v.cls?.name || '…'}}` : `{${[...v.props].map(([n, s]) => `${n}:${s.get && !s.v ? 'get' : this.ser(s.v ? this.readSlot(s) : s.v, deep + 1)}`).join(',')}${v.open ? `…${v.id || ''}` : ''}}`;
       case 'fn': return `fn@${spot(v.node)}`;
       case 'native': return `native ${v.name}`;
       case 'jsx': return `<${v.name} ${[...v.props].map(([n, p]) => `${n}=${this.ser(p, deep + 1)}`).join(' ')}>${deep > 5 ? '…' : this.ser(v.children, deep + 1)}</>`;
@@ -694,6 +694,8 @@ export class Machine {
     if (from?.k === 'client' && from.kind === 'auth') return !/(?:^|\.)(?:use[A-Z]|\$)/.test(called(n)); // better-auth: `auth.signIn.email()`, or `signOut()` taken out of it
     const own = n.type === 'CallExpression' && n.callee.type === 'Identifier'; const o = own ? n.callee : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && (own ? v.kind === 'axios' : v.kind === 'rpc');
   }
+  // Remember that somebody asked for this part of what a query or a mutation gives back.
+  watch(o, name, who) { const s = o.props.get(name); if (s) { const { v } = s; o.props.set(name, { v, get: () => { this.asked?.add(who); return v; } }); } }
   readSlot(s) { return s.get ? s.get() : s.state ? this.readState(s) : s.v; }
 
   // ---------- reaching into a value ----------
