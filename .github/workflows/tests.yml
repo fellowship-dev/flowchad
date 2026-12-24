@@ -18,7 +18,7 @@ concurrency:
 jobs:
   plan:
     # Linux runs on every commit. macOS runs nightly, on demand (workflow_dispatch) and on a pull
-    # request that changes a shell script: macOS runners were out of capacity for hours twice on
+    # request that changes shell the scripts job runs (see pattern): macOS runners were out of capacity for hours twice on
     # December 23, 2026, and no macOS-only failure had shown in any run that got one.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -36,9 +36,13 @@ jobs:
         run: |
           os='["ubuntu-latest"]'
           both='["ubuntu-latest","macos-latest"]'
+          # Shell that the scripts job runs: scripts, SKILL.md blocks, the action's steps, and this file.
+          pattern='\.sh$|/SKILL\.md$|^action\.yml$|^\.github/workflows/tests\.yml$'
           case "$EVENT" in
             schedule|workflow_dispatch) os=$both ;;
-            pull_request) if git diff --name-only "$BASE"...HEAD | grep -q '\.sh$'; then os=$both; fi ;;
+            pull_request)
+              changed=$(git diff --name-only "$BASE"...HEAD) # a failing diff fails the job, never picks Linux only
+              if grep -qE "$pattern" <<<"$changed"; then os=$both; fi ;;
           esac
           echo "os=$os" | tee -a "$GITHUB_OUTPUT"
 

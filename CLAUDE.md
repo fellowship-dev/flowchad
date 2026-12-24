@@ -54,7 +54,7 @@ QUALITY_SCORE.md              # Per-skill quality grades and open issues
 
 1. **Skill specs are the core product** — edit with care; they have subtle inter-skill dependencies.
 2. **Never commit credentials** to `config.yml`; use `$ENV_VAR` references only.
-3. **Scripts must be portable bash** — no bash 4+ features, no `greadlink`. Test on macOS + Linux. CI runs Linux on every commit; macOS runs nightly, on a pull request that changes a `.sh` file, and on demand (`gh workflow run tests --ref <branch>`).
+3. **Scripts must be portable bash** — no bash 4+ features, no `greadlink`. Test on macOS + Linux. CI runs Linux on every commit; macOS runs nightly, on a pull request that changes a `.sh` file, a `SKILL.md`, `action.yml` or the tests workflow, and on demand (`gh workflow run tests --ref <branch>`).
 4. **Open an issue before a large refactor** — skill specs have cross-skill dependencies.
 5. **Update QUALITY_SCORE.md** when closing skill-related issues.
 6. **Live safety is a default, not a brief item** — new walking behaviour must respect `flow-walk/references/live-safety.md` (surface modes, write guard, no secrets in output, private evidence).
