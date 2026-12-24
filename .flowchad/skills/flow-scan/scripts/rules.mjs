@@ -57,6 +57,8 @@ const WAITS = /\b(?:busy|loading|pending|saving|sending|submitting|processing|wa
 const busyNode = (n) => n.t === 'el' && (BUSY_NAME.test(n.name) || isLit(n.props?.get('aria-busy') ?? FALSE, true) || n.props?.get('aria-busy')?.v === 'true' || /animate-(?:spin|pulse)|skeleton|spinner|loading/i.test(classes(n)));
 const classes = (n) => { const c = n.props?.get('className') ?? n.props?.get('class'); return c?.k === 'lit' ? String(c.v) : ''; };
 const leaves = (v) => (v.k === 'cond' ? [...leaves(v.a), ...leaves(v.b)] : [v]);
+// A screen without the values on it: its elements and its own words.
+const bones = (tree) => tree.map((n) => (n.t === 'text' ? JSON.stringify(n.s) : n.t === 'el' ? `<${n.name}>${bones(n.kids)}</>` : n.t === 'if' ? `[${bones(n.a)}|${bones(n.b)}]` : n.t)).join('');
 // What a value is made like, whatever it holds: an error's text put where the answer goes looks the same, and
 // `{ kind: 'error', message }` beside `{ kind: 'done' }` does not.
 const shape = (m, v) => (v.k === 'obj' ? [...v.props].map(([n, x]) => { const y = m.readSlot(x); return `${n}${y?.k === 'lit' ? `=${JSON.stringify(y.v)}` : ''}`; }).sort().join() : v.parts ? 'text' : 'value');
@@ -510,7 +512,7 @@ export class Scan {
     let unsure = false; let alike = false; const out = { told: false, part: false, unsure: false, done: null, reverts: false }; const tells = [];
     const before = new Map();
     let asked = !q; let wrote = false; for (const e of bad.log) {
-      if (q && !asked && e.type === 'request' && e.write && e.key !== q.key) wrote = true; // “Saved” is true when the write went well and only what is read after it did not
+      if (q && !asked && e.type === 'request' && e.write && !e.aside && !measures(e) && e.key !== q.key) wrote = true; // “Saved” is true when the write went well and only what is read after it did not
       if (q && e.type === 'request' && e.key === q.key) asked = true; // what was said before it was about something else
       if (asked && !(wrote && !q.write) && e.type === 'tell' && ok.has(id(e))) { const s = [e.name, ...(e.args || []).map((a) => m.ser(a, 1))].join(' '); if (DONE.test(s) && !/\.error|fail/i.test(e.name)) out.done = e; }
       if (e.type === 'state' && !e.failed) before.set(e.slot, e.val);
@@ -521,7 +523,7 @@ export class Scan {
         case 'state': {
           if (this.unread(e.slot)) { out.kept = e.slot.name; break; }
           const other = states.get(e.slot) || new Map(); const sure = always.get(e.slot); const init = m.ser(e.slot.init ?? UNDEF); const was = h?.assume?.get(`=${e.slot.key}`);
-          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s) && [...other.values()].some((x) => shape(m, x) === shape(m, v))) { out.bad = true; continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
+          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s) && other.size) { const kept = [...other.values()].some((x) => shape(m, x) === shape(m, v)) ? 'answer' : this.kept(e.slot, v, [...other.values()], r, h); if (kept === 'answer') out.bad = true; if (kept !== 'own') continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
           break;
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
@@ -562,6 +564,14 @@ export class Scan {
     const known = new Set(others.flatMap((o) => o.said)); const added = mine.said.filter((w) => !known.has(w));
     const sorry = added.some((w) => SORRY.test(w)); const done = added.some((w) => DONE.test(w) && !SORRY.test(w));
     return sorry && !done ? 'sorry' : done && !sorry ? null : 'unsure';
+  }
+
+  // An error's text kept in something made unlike an answer: does the screen show it as what it is? 'own' when it draws
+  // something no answer draws, 'answer' when it is drawn as one, 'hidden' when it is as if nothing had been kept.
+  kept(slot, v, answers, r, h) {
+    if (!r || r.effect || !slot.state) return 'answer'; const was = h?.assume?.get(`=${slot.key}`);
+    const show = (x) => this.ask((m) => { m.write(slot, x); return bones(r.draw(m)); }).value ?? null; const mine = show(v);
+    return mine === null ? 'answer' : mine === show(was !== undefined ? lit(was) : slot.init ?? UNDEF) ? 'hidden' : answers.some((x) => show(x) === mine) ? 'answer' : 'own';
   }
 
   // State nothing reads, when the source shows it plainly: its name is never used again, or it only leaves a hook and
