@@ -1898,6 +1898,9 @@ test('a failure that an effect tells is told: of a mutation, and of a chat', ({ 
   none(chat("useEffect(() => { if (error) setBad('That failed.'); }, [error]);", '{bad && <p>{bad}</p>}'));
   for (const body of ["useEffect(() => { if (save.isError) toast.error('That failed.'); }, [save.isError]);", "useEffect(() => { if (save.error) toast.error(save.error.message); }, [save.error]);"]) none(save(body));
   none(save("useEffect(() => { if (save.isError) setBad('That failed.'); }, [save.isError]);", '{bad && <p>{bad}</p>}'));
+  // One that an effect sends as the screen opens is heard the same way, where the screen draws its error.
+  const claim = (view) => app(`${head}export function Cup() { const claim = useMutation({ mutationFn: async () => { const r = await fetch('/api/claim', { method: 'POST' }); if (!r.ok) throw new Error('no'); return r.json(); } }); useEffect(() => { claim.mutate(); }, []); return <div><h1>Your cup</h1>${view}{claim.data ? <p>Yours: {claim.data.name}</p> : null}</div>; }`, deps);
+  none(claim('{claim.error && <p>That failed.</p>}'));
   none(app(`${head}const useTold = () => { const chat = useChat(); useEffect(() => { if (chat.error) toast.error('That failed.'); }, [chat.error]); return chat; };\nexport function Talk() { const { sendMessage } = useTold(); return <button onClick={() => { sendMessage({ text: 'a' }); }}>Send</button>; }`, deps)); assert.equal(scan().read.asks, 2);
 });
 test('a chat whose failure may be told out of sight is a doubt', ({ app, scan }) => {
