@@ -33,6 +33,8 @@ Node 18 or later. It stops after 10 minutes unless `--minutes` says otherwise, a
 | 2 | Bad input |
 | 3 | The scan itself broke and judged nothing |
 
+The terminal and the page tell one fault in many places once, with the place of each; `--top` counts those groups, and `--json` lists every fault. "Used at" (`usedAt`) is the feature's own code, where the fix usually belongs, when the request or the button stands in a file that many screens share.
+
 The terminal, the page and the JSON (`headline`) say the same sentence. **No finding is not a pass.** The scan reads source only and misses some silent failures: walk the flow to be sure. Never report "no faults".
 
 ## How it knows

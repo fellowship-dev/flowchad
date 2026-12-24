@@ -381,7 +381,7 @@ export class Scan {
     })[v.kind];
     const says = (f) => S(list(f.things, 'or'), f.things.length > 1 ? { ...v, lost: undefined } : v)[1] + (v.early ? ' It also says so while it is still loading.' : '') + still;
     const [harm, , rule] = S(name, v); const beside = !!act && v.kind === 'blank'; // missing beside something final: never only “apart”
-    this.add({ rule, kind: beside ? 'beside' : v.kind, harm: beside ? 3 : harm, final: !!act && v.kind !== 'flash', act, library, things: [name], says, node: t.frames[0] && !r.effect ? callIn(t, r) : t.node, also: swallowed?.node && `the failure is turned into an answer at ${at(swallowed.node)}`, component: r.name, screens, sure: v.sure ? 'high' : 'medium', key: `${spot(r.node)}|${v.kind}|${v.says || ''}`, asks: t.node });
+    this.add({ rule, kind: beside ? 'beside' : v.kind, harm: beside ? 3 : harm, final: !!act && v.kind !== 'flash', act, library, things: [name], says, node: t.frames[0] && !r.effect ? callIn(t, r) : t.node, also: swallowed?.node && `the failure is turned into an answer at ${at(swallowed.node)}`, component: r.name, usedAt: at(callIn(t, r).mod === r.node.mod ? callIn(t, r) : r.node), screens, sure: v.sure ? 'high' : 'medium', key: `${spot(r.node)}|${v.kind}|${v.says || ''}`, asks: t.node });
   }
 
   // ---------- requests made when a screen opens ----------
@@ -634,7 +634,7 @@ export class Scan {
     if (got.value === 'unseen') { this.doubt("a form or button from a package, which may stop a second press itself", h.node); return; }
     if (got.value === 'condition') { this.doubt("a second send a Redux thunk's condition may stop; the scan takes only one that reads the loading state for a guard", h.node); return; }
     if (got.value !== 'again') return;
-    this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) : spot(h.node)}`, asks: where(q) });
+    this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) : spot(h.node)}`, asks: where(q), usedAt: feature(q, h) });
   }
 
   addPress(h, r, q, how, bad, fine, stuck, heard) {
@@ -642,7 +642,7 @@ export class Scan {
     const net = heard.shown; const also = net === true ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
     const server = how === 'http' ? 'the server answers with an error' : /clipboard/.test(q.what) ? 'the browser refuses' : 'the request fails'; const quiet = net ? 'the connection fails' : server; // only the quiet wording narrows
     const label = labelOf(h); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL_CALL.test(split(inner || h.fn.name || '')));
-    const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
+    const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), usedAt: feature(q, h), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
     const reads = !q.write; const clip = /clipboard/.test(q.what); const home = homeOf(base.node) || (h.fn.node?.mod ? h.fn.node : base.node);
     if (heard.bad) { this.add({ ...base, rule: 1, kind: 'body', harm: 3, says: `${what}: when ${server}, the error is kept as if it were the answer.`, node: here, sure: 'medium', key: `body ${spot(here)}` }); return; }
     if (stuck) { this.add({ ...base, rule: 3, kind: 'stuck', harm: 5, says: `${what}: if ${server}, the ${stuck.how === 'dead' ? 'button stays switched off' : 'screen stays busy'}${stuck.says ? ` at “${stuck.says}”` : ''} until the page is reloaded${heard.told ? '' : ', and nothing says why'}.`, node: here, sure: heard.unsure ? 'medium' : 'high', key: `stuck ${stuck.slot.key}`, note: `${stuck.slot.name || stuck.slot.key} is set before the request and not put back when it fails` }); return; }
@@ -723,7 +723,7 @@ export class Scan {
     if (!was) { this.findings.set(f.key, { ...g, acts: new Set([f.by]), mains: new Set(f.main ? [f.by] : []) }); return; }
     was.acts.add(f.by); if (f.main) was.mains.add(f.by); was.screens = [...new Set([...was.screens, ...f.screens])]; was.final ||= f.final; was.act ||= f.act;
     if (mod.file === was.file) was.at.add(line);
-    if (f.harm > was.harm) Object.assign(was, { harm: f.harm, says: f.says, kind: f.kind, rule: f.rule, things: g.things, node: f.node, line, file: g.file, lines: g.lines, asks: f.asks, what: f.what });
+    if (f.harm > was.harm) Object.assign(was, { harm: f.harm, says: f.says, kind: f.kind, rule: f.rule, things: g.things, node: f.node, line, file: g.file, lines: g.lines, asks: f.asks, what: f.what, usedAt: f.usedAt });
     else if (f.harm === was.harm) was.things = [...new Set([...was.things, ...g.things])];
   }
 }
@@ -841,10 +841,32 @@ function owner(node) {
 function nearest(s) { let name = null; if (!s.mod) return null; visit(s.mod.ast.program, (n, up) => { if (n.start > s.start || n.end < s.end) return n === s.mod.ast.program; const own = /Function|ClassMethod|ObjectMethod/.test(n.type) ? n.id?.name || n.key?.name || (up?.type === 'VariableDeclarator' ? up.id.name : up?.type === 'ObjectProperty' || up?.type === 'ClassProperty' ? up.key.name : null) : null; if (own) name = own; return true; }); return name && !/^use[A-Z]|^[A-Z]|^(?:mutationFn|queryFn)$/.test(name) ? split(name).toLowerCase() : null; }
 const frameOf = (h) => h.frames?.[h.frames.length - 1]?.f.name || null;
 const quoted = (e, m) => { const a = (e.args || []).map((x) => (x.k === 'lit' ? x : x.k === 'obj' ? x.props.get('title')?.v : null)).find((x) => x?.k === 'lit' && typeof x.v === 'string' && !/^(?:success|error|info|warning|default)$/.test(x.v)); void m; return a ? `: “${a.v}”` : ''; };
+// The feature's own code: the component's code nearest to the request, or else the place that hands the pressed button
+// its handler, out through the kit that draws it. A call of what a component was given (`onConfirm()`) is not its own.
+const feature = (q, h) => {
+  const frames = h.frames || []; const nodes = [...q.stack, q.node].filter((x) => x !== h.node && x.mod && !x.mod.made);
+  return at(nodes.reverse().find((x) => owner(x) && !frames.some(({ f }) => given(x, f.node))) || handed(h, frames, nodes));
+};
+function handed(h, frames, nodes) {
+  let n = h.node;
+  for (const { f, node } of [...frames].reverse()) {
+    if (h.fn.node && within(h.fn.node, f.node) && !nodes.some((x) => given(x, f.node))) break; // made right here
+    if (!node?.mod || !((node.openingElement ?? node).attributes || []).some((a) => a.type === 'JSXSpreadAttribute' || /^on[A-Z]|^action$/.test(a.name?.name))) break;
+    n = node;
+  }
+  return n;
+}
+const within = (n, f) => !!f && n.mod === f.mod && n.start >= f.start && n.end <= f.end;
+// Is this a call of something the component `f` was given: `onConfirm()`, `props.onConfirm()`, or taken out of props first?
+function given(n, f) {
+  if (!within(n, f) || !/CallExpression$/.test(n.type)) return false;
+  const names = new Set((f.params || []).flatMap(bound)); for (const d of (f.body?.body || []).flatMap((x) => (x.type === 'VariableDeclaration' ? x.declarations : []))) if (d.init?.type === 'Identifier' && names.has(d.init.name)) for (const x of bound(d.id)) names.add(x);
+  let root = n.callee; while (/MemberExpression$/.test(root?.type)) root = root.object; return root?.type === 'Identifier' && names.has(root.name);
+}
 // The call that names the address, not the helper every request goes through.
 const byHand = (list) => { const to = list.findIndex((n) => n?.mod?.made); return (to < 0 ? list : list.slice(0, to)).filter((n) => n?.mod).at(-1); }; // the last place a person wrote, on the way into a generated client
 function where(q, h = null) { const s = q.stack.filter((n) => n.mod); if (s.concat(q.node).some((n) => n.mod?.made)) return byHand(s) || q.node; for (let i = s.length - 1; i >= 0; i--) if ((s[i].arguments || []).some((a) => /^(?:StringLiteral|TemplateLiteral)$/.test(a.type) && /^\/|^https?:/.test(a.value ?? a.quasis?.[0].value.cooked ?? ''))) return s[i]; if (owner(q.node)) return q.node; const near = h && [...s].reverse().find((n) => owner(n)); if (near) return near; return q.what === 'fetch' && s.length > 1 ? s[s.length - 2] : q.node; }
-function callIn(t, r) { const inside = [...t.stack, t.node].find((n) => n.mod === r.node.mod && n.start >= r.node.start && n.end <= r.node.end && n.type === 'CallExpression'); return inside || ([...t.stack, t.node].some((n) => n?.mod?.made) && byHand(t.stack)) || t.node; }
+function callIn(t, r) { const stack = t.stack || []; const inside = [...stack, t.node].find((n) => n.mod === r.node.mod && n.start >= r.node.start && n.end <= r.node.end && n.type === 'CallExpression'); return inside || ([...stack, t.node].some((n) => n?.mod?.made) && byHand(stack)) || t.node; }
 function thing(t, m) {
   const o = t.options; const key = o?.k === 'obj' ? o.props.get('queryKey')?.v : null;
   const name = key?.k === 'arr' ? key.items.find((x) => x.k === 'lit' && typeof x.v === 'string')?.v : null;

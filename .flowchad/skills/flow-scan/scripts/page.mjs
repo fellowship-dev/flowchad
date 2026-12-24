@@ -1,6 +1,6 @@
 // page.mjs — the scan as one page: nothing loaded from elsewhere, and every
 // word that came from the repository written as text.
-import { doubtLines, readLines } from './scan.mjs';
+import { alike, doubtLines, place, readLines, short, usedAt } from './scan.mjs';
 import { plain } from './source.mjs';
 
 export const esc = (s) => plain(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -27,15 +27,15 @@ summary { min-height: 44px; padding: 10px 0; cursor: pointer; font-weight: 600; 
 li.row { padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 `;
 
-const fault = (f, i) => `<li class="fault" id="f${i + 1}"><h3><span class="n">${i + 1}.</span> ${esc(f.says)}</h3>
-<p class="where">${esc(f.file)}:${f.line}${f.component ? ` · ${esc(f.component)}` : ''}</p>
+const fault = ({ first: f, more }, i) => `<li class="fault" id="f${i + 1}"><h3><span class="n">${i + 1}.</span> ${esc(f.says)}</h3>
+<p class="where">${esc(f.file)}:${f.line}${f.component ? ` · ${esc(f.component)}` : ''}${usedAt(f) ? `<br>${esc(usedAt(f))}` : ''}</p>
 <pre tabindex="0">${f.code.map((l) => `<i>${l.n}</i>${esc(l.s)}`).join('\n')}</pre>
 <p class="soft">${esc(f.why)} Score ${f.score}. How sure: ${esc(f.sure)}. Rule ${f.rule}: ${esc(f.title.toLowerCase())}.${f.note ? ` ${esc(f.note[0].toUpperCase() + f.note.slice(1))}.` : ''}</p>
-${f.screens.length ? `<p class="soft">Screens: ${f.screens.slice(0, 12).map(esc).join(', ')}${f.screens.length > 12 ? ` and ${f.screens.length - 12} more` : ''}</p>` : ''}</li>`;
+${f.screens.length ? `<p class="soft">Screens: ${f.screens.slice(0, 12).map(esc).join(', ')}${f.screens.length > 12 ? ` and ${f.screens.length - 12} more` : ''}</p>` : ''}${more.length ? `<details><summary>The same in ${more.length} more ${more.length === 1 ? 'place' : 'places'}</summary><ul>${more.map((x) => `<li class="row">${esc(short(x))}<p class="where">${esc(place(x))}</p></li>`).join('')}</ul></details>` : ''}</li>`;
 
 export function page(r, doubts) {
   const n = r.findings.length;
-  const faults = r.trouble ? `<p class="trouble">${esc(r.headline.text)}</p>` : `<h2>${esc(r.headline.text)}</h2>${n ? `<ol>${r.findings.map(fault).join('\n')}</ol>` : ''}`;
+  const faults = r.trouble ? `<p class="trouble">${esc(r.headline.text)}</p>` : `<h2>${esc(r.headline.text)}</h2>${n ? `<ol>${alike(r.findings).map(fault).join('\n')}</ol>` : ''}`;
   const aside = !r.trouble && r.aside.length ? `<h2>Apart</h2><details><summary>${r.aside.length} ${r.aside.length === 1 ? 'part' : 'parts'} of a screen quietly missing when a request fails</summary><p class="soft">Often meant: a banner or a hint that is better left out. Worth one look.</p><ul>${r.aside.map((f) => `<li class="row">${esc(f.says)}<p class="where">${esc(f.file)}:${f.line}</p></li>`).join('')}</ul></details>` : '';
   const [told, ...places] = doubtLines(r, doubts);
   const unsure = told ? `<h2>Could not tell</h2><p class="soft">${esc(told)}</p><ul>${places.map((l) => `<li class="row">${esc(l)}</li>`).join('')}</ul>` : '';
