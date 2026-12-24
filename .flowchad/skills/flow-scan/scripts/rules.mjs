@@ -839,7 +839,7 @@ const quoted = (e, m) => { const a = (e.args || []).map((x) => (x.k === 'lit' ? 
 // The call that names the address, not the helper every request goes through.
 const byHand = (list) => { const to = list.findIndex((n) => n?.mod?.made); return (to < 0 ? list : list.slice(0, to)).filter((n) => n?.mod).at(-1); }; // the last place a person wrote, on the way into a generated client
 function where(q, h = null) { const s = q.stack.filter((n) => n.mod); if (s.concat(q.node).some((n) => n.mod?.made)) return byHand(s) || q.node; for (let i = s.length - 1; i >= 0; i--) if ((s[i].arguments || []).some((a) => /^(?:StringLiteral|TemplateLiteral)$/.test(a.type) && /^\/|^https?:/.test(a.value ?? a.quasis?.[0].value.cooked ?? ''))) return s[i]; if (owner(q.node)) return q.node; const near = h && [...s].reverse().find((n) => owner(n)); if (near) return near; return q.what === 'fetch' && s.length > 1 ? s[s.length - 2] : q.node; }
-function callIn(t, r) { const inside = [...t.stack, t.node].find((n) => n.mod === r.node.mod && n.start >= r.node.start && n.end <= r.node.end && n.type === 'CallExpression'); return inside || ([...t.stack, t.node].some((n) => n?.mod?.made) && byHand(t.stack)) || t.node; }
+function callIn(t, r) { const stack = t.stack || []; const inside = [...stack, t.node].find((n) => n.mod === r.node.mod && n.start >= r.node.start && n.end <= r.node.end && n.type === 'CallExpression'); return inside || ([...stack, t.node].some((n) => n?.mod?.made) && byHand(stack)) || t.node; }
 function thing(t, m) {
   const o = t.options; const key = o?.k === 'obj' ? o.props.get('queryKey')?.v : null;
   const name = key?.k === 'arr' ? key.items.find((x) => x.k === 'lit' && typeof x.v === 'string')?.v : null;
