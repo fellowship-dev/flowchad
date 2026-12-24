@@ -1996,13 +1996,23 @@ test('a server action that hands its failure back as a value: what the server re
   assert.doesNotMatch(says('const { error } = schema.safeParse(id); if (error) return { error: "bad" }; await db.drop(id);', shown), /server's own/); // what is wrong with the form is no word on the work
   act(caught, `try { ${shown} } catch { toast.error('No'); }`); assert.deepEqual(made(scan()).faults, []);
   act(caught, `try { await dropCup(1); } catch { toast.error('No'); }`); const f = only(scan().findings, 'quiet'); assert.match(f.says, /the server answers .*with an error, nothing/); // the catch never sees it
+  // Callers that hear it, whatever they ask, and actions whose failures are thrown all the same.
+  const told = (body, page) => { act(body, `try { ${page} } catch { toast.error('No'); }`); assert.deepEqual(made(scan()).faults, [], `${body} ${page}`); };
+  const pair = 'try { const cup = await db.drop(id); return { data: cup, error: null }; } catch (e) { return { data: null, error: "no" }; }';
+  told(pair, "const r = await dropCup(1); if (r.error !== null) toast.error('No');"); told(pair, "const { data, error } = await dropCup(1); if (error) toast.error('No');");
+  told('try { return await db.all(); } catch { return { error: "no" }; }', "const r = await dropCup(1); if (!Array.isArray(r)) toast.error('No');");
+  told('try { await db.drop(id); return "gone"; } catch { return { error: "no" }; }', "const r = await dropCup(1); if (typeof r !== 'string') toast.error('No');");
+  told('try { await db.drop(id); } catch { return { error: "no" }; }', 'const r = await dropCup(1); if (r) toast.error(r.error);');
+  told('try { await db.drop(id); return { success: true } as const; } catch { return { success: false, message: "no" } as const; }', 'const r = await dropCup(1); if (r.message) toast.error(r.message);');
+  told('const row = await db.drop(id); if (row) return { error: false, row }; throw new Error("no");', "const r = await dropCup(1); if (!r.error) toast.success('Gone');");
+  for (const thrown of ['const cup = await db.find(id); if (!cup) return { error: "none" }; await db.drop(id); return { success: true };', 'const user = await requireUser(); if (!user) return { error: "who" }; await db.drop(id); return { success: true };', 'try { JSON.parse(id); } catch { return { error: "bad" }; } await db.drop(id); return { success: true };', 'try { await db.drop(id); return { success: true }; } catch (e) { if (e instanceof Odd) return { error: "odd" }; throw e; }']) assert.doesNotMatch(says(thrown, shown), /server's own/, thrown);
 });
 
 test('words: a query that asks again, a load after a save, a list by its choices', ({ app, scan }) => {
   const q = (more) => { app(`import { useQuery } from '@tanstack/react-query';\nexport function Cups() { const { data } = useQuery({ queryKey: ['cups'], queryFn: async () => { const r = await fetch('/api/cups'); if (!r.ok) throw new Error('no'); return r.json(); }${more} }); if (!data) return <p>Loading…</p>; return <p>{data.name}</p>; }`, { react: '19', '@tanstack/react-query': '5' }); return only(scan().findings, 'stuck').says; };
   assert.match(q(''), /for good/); assert.match(q(', refetchInterval: false'), /for good/); assert.match(q(', refetchInterval: 5000'), /while it keeps asking\. Nothing says it failed/); assert.doesNotMatch(q(', refetchInterval: (x) => (x ? false : 900)'), /for good/);
   app(`import { useState } from 'react'; import { toast } from 'sonner';\nexport function Cup() { const [all, setAll] = useState([]); return <><button onClick={async () => { try { const s = await fetch('/api/cup', { method: 'PUT' }); if (!s.ok) throw new Error('no'); } catch { toast.error('Not saved'); return; } const r = await fetch('/api/cups'); if (r.ok) setAll(await r.json()); }}>Save</button>{all.map((x) => <p key={x.id}>{x.name}</p>)}</>; }`, { react: '19', sonner: '1' });
-  assert.match(only(scan().findings, 'quiet-read').says, /^Pressing “Save” can go well while loading .* after it fails.*: the page keeps what it had and nothing says so/);
+  assert.match(only(scan().findings, 'quiet-read').says, /^Pressing “Save” can go well while loading .* fails.*: the page keeps what it had and nothing says so/);
   const list = (attrs) => { app(`import { Pick, Item } from 'some-kit'; \nexport const Size = () => <Pick ${attrs} onValueChange={async (v) => { await fetch('/api/size', { method: 'PUT', body: v }); }}><Item>None</Item><Item>Large</Item></Pick>;`, { react: '19', 'some-kit': '1' }); return only(scan().findings, 'quiet').says; };
   assert.match(list(''), /^Changing this field/); assert.doesNotMatch(list(''), /None|Large/); assert.match(list('aria-label="Cup size"'), /^Changing “Cup size”/);
 });

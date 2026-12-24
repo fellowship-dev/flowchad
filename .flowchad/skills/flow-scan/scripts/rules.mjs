@@ -690,13 +690,13 @@ export class Scan {
     if (clip) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${what}: if the browser refuses to copy, nothing on the screen says so.`, sure: 'high', key: `copy ${at(here)}` }); return; }
     if (lost && explained(lost)) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so, and the code says that is meant.`, sure: 'high', key: `meant ${at(lost)}` }); return; }
     const noun = inner && reads && inner.match(/^(?:re)?(?:load|fetch|get|read|refresh)\s+(.+)$/)?.[1]; const only = heard.noticed ? ' Only a lost connection is noticed.' : '';
-    const cutAt = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); const saved = reads && h.attr !== 'effect' && bad.log.slice(0, cutAt).some((e) => e.type === 'request' && e.write && !e.aside && !measures(e)); // the save went well; what is read after it did not
+    const cutAt = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); const saved = reads && h.attr !== 'effect' && bad.log.slice(0, cutAt).some((e) => e.type === 'request' && e.write && !e.may && !e.aside && !measures(e)); // the save went well; what is read after it did not
     const says = (f) => {
       const it = f.things.length > 1 ? list(f.things, 'or') : noun ? `“${noun}”` : f.things[0];
       if (f.lie) return `If ${it || 'this'} cannot be loaded, the page says “${f.lie}”, as if that were the truth.`;
       if (!reads) return inner ? `“${inner}” can fail without a word${lose}: the person goes on as if it had worked${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
       if (inner && !noun && f.things.length) return `“${inner}” goes on without ${list(f.things, 'and')} when ${f.things.length > 1 ? 'they' : 'it'} cannot be loaded${net ? ' over a lost connection' : ''}, and nothing says that anything is missing${also}.${only}`;
-      if (saved && !inner) return `${what} can go well while loading ${it || which || 'what it shows'} after it fails${net ? ' over a lost connection' : ''}: the page keeps what it had and nothing says so${also}.${only}`;
+      if (saved && !inner) return `${what} can go well while loading ${it || which || 'what it shows'} fails${net ? ' over a lost connection' : ''}: the page keeps what it had and nothing says so${also}.${only}`;
       return inner ? `If ${it || `“${inner}”`} cannot be loaded${net ? ' over a lost connection' : ''}, the page keeps what it had, or stays empty, and nothing says so${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
     };
     const key = `quiet ${spot(home)}`; const seg = last(q.path);

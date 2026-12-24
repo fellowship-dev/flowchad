@@ -76,24 +76,43 @@ export const way = (id) => { for (let was; was !== id;) { was = id; id = id.repl
 const SHORT = Symbol('optional chain stopped');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
-// What a server action hands back when its work failed: `return { error }` or `{ ok: false }` from a `catch`, or behind a
-// question about something it waited for. Only a lost connection, or an action that broke, is thrown at the caller.
-function refusal(f) {
-  if (f.refusal !== undefined) return f.refusal; const awaited = new Set(); let found = null;
-  const names = (p) => { if (p?.type === 'Identifier') awaited.add(p.name); else for (const c of p?.properties || p?.elements || []) names(c?.value || c?.argument || c); };
-  const asks = (test) => { let yes = false; visit(test, (n) => { if (n.type === 'Identifier' && awaited.has(n.name)) yes = true; return !yes; }); return yes; };
-  const walk = (node, late) => visit(node, (n) => {
-    if (n !== node && /Function|Method/.test(n.type)) return false;
-    if (n.type === 'VariableDeclarator' && n.init?.type === 'AwaitExpression' && !/parse|validate|session|^auth|currentUser|getUser/i.test(called(n.init.argument) || '')) names(n.id);
-    if (n !== node && n.type === 'CatchClause') { walk(n.body, true); return false; }
-    if (n !== node && n.type === 'IfStatement' && !late && asks(n.test)) { walk(n.consequent, true); if (n.alternate) walk(n.alternate, true); return false; }
-    if (n.type === 'ReturnStatement' && late && !found && n.argument?.type === 'ObjectExpression') {
-      const props = {}; for (const p of n.argument.properties) { const k = p.key?.name; if (/^errors?$/.test(k || '') && !/^(?:null|undefined)$/.test(p.value?.name || (p.value?.type === 'NullLiteral' ? 'null' : ''))) props[k] = ERROR; else if (/^(?:ok|success)$/.test(k || '') && p.value?.type === 'BooleanLiteral' && !p.value.value) props[k] = FALSE; }
-      if (Object.keys(props).length) found = obj(props);
+// What a server action hands back when its work failed, and when it went well: `return { error }` from a `catch` around the
+// work, or behind `if (error)` / `if (!result.ok)` on what the work gave back. Known only when all that is waited for fails
+// that way and every good answer is written out as an object (or there is none); otherwise null: the action is taken to throw.
+const ASIDE_WORK = /^(?:auth|cookies|headers|params|searchParams|json|text|formData|spa|\w*(?:parse|validate|limit)\w*|(?:get|require|check|verify|assert|ensure|current|has|is|can)\w*(?:session|user|auth|access|permission|role|translations|locale|org)\w*)$/i; // who asks and whether the form is right: not the work
+const bare = (n) => { while (n && /^TS(?:As|Satisfies|NonNull)|^Parenthesized/.test(n.type)) n = n.expression; return n; };
+const refuses = (o) => o.properties.some((p) => { const k = p.key?.name; const v = bare(p.value); if (!v) return false; if (/^(?:ok|success)$/.test(k || '')) return v.type === 'BooleanLiteral' && !v.value; return /^errors?$/.test(k || '') && !(v.type === 'NullLiteral' || v.name === 'undefined' || (/^(?:Boolean|String)Literal$/.test(v.type) && !v.value) || (v.type === 'ArrayExpression' && !v.elements.length)); });
+function outcomes(f) {
+  const body = f.node.body; if (body.type !== 'BlockStatement') return null;
+  const inside = (node, fn) => visit(node, (n) => (n !== node && /Function|Method/.test(n.type) ? false : fn(n)));
+  const back = (st) => { const all = []; inside(st, (n) => { if (n.type === 'ReturnStatement') { const o = bare(n.argument); if (o?.type === 'ObjectExpression' && refuses(o)) all.push(o); } return true; }); return all; };
+  const caught = new Set(); const said = []; const checked = new Set(); let leaves = false; let work = false; let whole = true;
+  inside(body, (n) => {
+    if (n.type === 'TryStatement' && n.handler) {
+      const end = n.handler.body.body.find((x) => x.type === 'ReturnStatement'); let again = false; inside(n.handler.body, (x) => { if (x.type === 'ThrowStatement') again = true; return true; });
+      if (end && !again && back(end).length) { caught.add(n.block); said.push(...back(end)); }
     }
+    if (n.type === 'IfStatement') {
+      const names = []; inside(n.test, (x) => { if (x.type === 'Identifier' && /err/i.test(x.name)) names.push(x.name); if (/MemberExpression$/.test(x.type) && x.object.type === 'Identifier' && /^(?:errors?|ok|success|serverError)$/.test(x.property.name || '')) names.push(x.object.name); return true; });
+      const out = names.length ? back(n.consequent) : []; if (out.length) { said.push(...out); for (const x of names) checked.add(x); }
+    }
+    if (n.type === 'CallExpression' && /^(?:redirect|permanentRedirect|notFound)$/.test(called(n))) leaves = true;
     return true;
   });
-  walk(f.node.body, false); return (f.refusal = f.node.refusal = found);
+  if (!said.length) return null;
+  const good = [];
+  const walk = (node, safe) => visit(node, (n, up) => {
+    if (n !== node && /Function|Method/.test(n.type)) return false;
+    if (n !== node && caught.has(n)) { walk(n, true); return false; }
+    if (n.type === 'AwaitExpression' && !ASIDE_WORK.test(called(bare(n.argument)).split('.').pop())) {
+      const ids = []; if (up?.type === 'VariableDeclarator') visit(up.id, (x) => { if (x.type === 'Identifier') ids.push(x.name); return true; });
+      if (safe || ids.some((x) => checked.has(x))) work = true; else whole = false;
+    }
+    if (n.type === 'ReturnStatement') { const o = bare(n.argument); if (!o || o.name === 'undefined') return true; if (o.type !== 'ObjectExpression' || o.properties.some((p) => p.type !== 'ObjectProperty' || p.computed)) whole = false; else if (!refuses(o)) good.push(o); }
+    return true;
+  });
+  walk(body, false); if (!work || !whole || (!good.length && leaves)) return null;
+  return { bad: said[0], good };
 }
 
 export class Machine {
@@ -822,7 +841,7 @@ export class Machine {
     if (f.bound) { self = f.bound; }
     const name = f.name || '';
     if (TOAST.test(name) || TOAST.test(called(node).split('.').pop())) { this.note('tell', { name, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
-    if (f.remote) { this.stack.push(node); try { const no = refusal(f); return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true, ...(no && { http: no, value: obj(Object.fromEntries([...no.props].map(([n, s]) => [n, s.v === ERROR ? UNDEF : bool(!s.v.v)])), { open: true, id: this.answerId(node) }) }) }); } finally { this.stack.pop(); } }
+    if (f.remote) { this.stack.push(node); try { return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true, ...this.answers(f, node) }); } finally { this.stack.pop(); } }
     if (f.cls) return this.instance(f, args, node);
     const n = f.node; const busy = this.active.get(n) || 0;
     if (busy > 1 || this.depth > 40 || n.generator) return n.async ? ok(sym(`${name}()@${spot(n)}`)) : sym(`${name}()@${spot(n)}`);
@@ -909,6 +928,16 @@ export class Machine {
   anyway(p, run) { p = this.flat(p); if (p.s !== 'pending' && run) this.later(p.s === 'fail' || p.f, () => this.callValue(run, [], run.node || this.stack[this.stack.length - 1], null)); return p; }
 
   // The name of an answer; the one the scan asks about can be told from every other that comes the same way.
+  // The answers of a server action whose returns are written out: what its caller holds when the work failed, and when not.
+  answers(f, node) {
+    const all = (f.node.outcomes ??= { is: outcomes(f) }).is; if (!all) return {};
+    const id = this.answerId(node); const plain = (v) => (v.type === 'NullLiteral' ? NULL : /^(?:Boolean|Numeric|String)Literal$/.test(v.type) ? lit(v.value) : v.type === 'ArrayExpression' && !v.elements.length ? arr([]) : v.name === 'undefined' ? UNDEF : null);
+    const bad = obj(Object.fromEntries(all.bad.properties.map((p) => { const k = p.key.name ?? p.key.value; const v = plain(bare(p.value)); return [k, /^errors?$/.test(k) ? ERROR : v && v.k === 'lit' && typeof v.v !== 'string' ? v : /message|reason|detail/i.test(k) ? sym('the error.message', { t: true, err: true }) : sym(`refused.${k}`)]; })));
+    if (!all.good.length) return { http: bad, value: UNDEF, none: UNDEF };
+    const names = new Set(all.good.flatMap((o) => o.properties.map((p) => p.key.name ?? p.key.value))); const good = {};
+    for (const k of names) { const vs = all.good.map((o) => { const p = o.properties.find((x) => (x.key.name ?? x.key.value) === k); return p ? plain(bare(p.value)) : UNDEF; }); good[k] = vs.every((v) => v && this.ser(v) === this.ser(vs[0])) ? vs[0] : sym(`${id}.${k}`, all.good.length === 1 ? { t: true } : {}); }
+    return { http: bad, value: obj(good, { id }) };
+  }
   answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
   request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false }) {
