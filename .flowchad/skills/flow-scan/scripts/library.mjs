@@ -77,6 +77,7 @@ function fromLib(m, spec, name) {
     if (name === 'FlexRender') return { ...native(name, () => NULL), draws: true }; // see tableCells
     if (name === 'createColumnHelper') return native(name, () => obj({ accessor: native('accessor', ([, o = obj()]) => o), ...Object.fromEntries(['display', 'group', 'columns'].map((n) => [n, native(n, ([o = obj()]) => o)])) }, { open: true, id: `${spec}:helper` }));
   }
+  if (/^(?:@ai-sdk\/react|ai\/react)$/.test(spec) && name === 'useChat') return native(name, ([o = obj()], node) => chat(m, m.settle(o), node));
   if (/^react-hook-form$/.test(spec) && name === 'useForm') return native(name, (a, node) => hookForm(m, a[0], node));
   if (/^@tanstack\/react-form/.test(spec) && name === 'useForm') return native(name, ([o], node) => { const f = obj({}, { open: true, id: `form@${spot(node)}` }); f.props.set('handleSubmit', { v: native('handleSubmit', (a, at) => submitting(m, () => { const s = o?.k === 'obj' ? m.get(o, 'onSubmit') : UNDEF; const seed = m.fresh && o.props.has('defaultValues') ? opt(m, o, 'defaultValues') : null; if (seed) m.seeds.push(seed); return isFn(s) ? m.callValue(s, [obj({ value: seed || sym('the form', { t: true }), formApi: f })], at, null) : UNDEF; })) }); return f; });
   if (spec === 'formik' && name === 'useFormik') return native(name, ([o], node) => formik(m, o, node));
@@ -199,7 +200,7 @@ function router(m) {
 
 // ---------- React, Preact and signals ----------
 
-const effect = (m) => (a, node) => { if (isFn(a[0])) m.effects.push({ fn: a[0], node, frames: m.frames.slice(), contexts: m.contexts.slice(), assume: new Map(m.assume) }); return UNDEF; };
+const effect = (m) => (a, node) => { if (isFn(a[0])) m.effects.push({ fn: a[0], node, deps: a[1], frames: m.frames.slice(), contexts: m.contexts.slice(), assume: new Map(m.assume) }); return UNDEF; };
 function setter(m, slot) { return slot.setter ||= native(`set ${slot.name || 'state'}`, ([v = UNDEF], node) => { m.setState(slot, isFn(v) ? m.callValue(v, [m.readState(slot)], node, null) : v, node); return UNDEF; }); }
 function lazy(m, load) {
   const at = load?.node; let got = null;
@@ -226,7 +227,7 @@ function react(m, name) {
       if (c.k === 'promise') return m.wait(c);
       if (c.k !== 'context') return sym(`context ${m.ser(c)}`); m.leaned = true;
       for (let i = m.contexts.length - 1; i >= 0; i--) if (m.contexts[i][0] === c) return m.contexts[i][1];
-      return sym(`context ${c.id}`);
+      return handedDown(m, c) ?? sym(`context ${c.id}`);
     });
     case 'memo': return native(name, ([f = UNDEF]) => f);
     case 'forwardRef': return native(name, ([f = UNDEF]) => f);
@@ -335,12 +336,13 @@ function answers(f) {
   if (name) visit(f.node.body, (n) => { if (n.type === 'MemberExpression' && n.object.name === name && /^(?:ok|error|success|failed)$/.test(n.property.name)) yes = true; return !yes; });
   return yes;
 }
-export function mutation(m, o, node) {
+export function mutation(m, o, node, kept = null) {
   o = m.settle(o);
-  const key = site(m, node); let slot = m.mutations.get(key);
+  const key = kept?.key ?? site(m, node); let slot = m.mutations.get(key);
   if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); if (node.mod?.made) { const way = m.stack.filter((n) => n.mod); slot.by = way[way.findIndex((n) => n.mod.made) - 1] || way.at(-1); } }
   const status = slot.v; const is = (s) => bool(status === s);
   const r = obj({ error: status === 'error' ? ERROR : NULL, status: lit(status === 'unseen' ? 'idle' : status), isError: is('error'), isSuccess: is('success'), isIdle: bool(status === 'idle' || status === 'unseen'), isPending: is('pending'), isLoading: is('pending'), loading: is('pending'), data: status === 'success' ? sym(`result of ${key}`, { t: true }) : UNDEF, variables: status === 'idle' ? UNDEF : sym(`variables of ${key}`, { same: true }), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(0), submittedAt: lit(0), reset: native('reset', () => { m.write(slot, 'idle'); return UNDEF; }, [slot]) }, { mutation: slot });
+  r.again = () => mutation(m, o, node, slot); // the same one as it stands now
   for (const n of ['error', 'status', 'isError', 'isIdle', 'variables', 'failureReason']) m.watch(r, n, slot); // whoever draws the error asks for one of these
   const run = (args, at) => {
     const [vars = UNDEF, mine] = args; const start = m.log.length;
@@ -373,6 +375,137 @@ export function mutation(m, o, node) {
   r.props.set('mutateAsync', { v: native('mutateAsync', run, [o, slot]) });
   r.props.set('mutate', { v: native('mutate', (a, at) => { run(a, at); return UNDEF; }, [o, slot]) });
   return r;
+}
+// A component drawn alone has no provider around it. Where one single place of the source provides a context, the mutations
+// in what it gives are the ones this component calls; the rest stays unknown. So does a mutation that is used in any way
+// but to send it or to see that it is under way: that other part of the screen may tell of its failure.
+const plainName = (n) => { while (n && /^TS(?:As|Satisfies|NonNull)|^Parenthesized/.test(n.type)) n = n.expression; return n; };
+// Perhaps: `handedDown` settles it. A screen drawn before all providers were is drawn again then.
+export function mayHand(c) {
+  const has = (v, deep) => v?.k === 'cond' ? has(v.a, deep) || has(v.b, deep) : deep ? !!v?.again : v?.k === 'obj' && [...v.props.values()].some((s) => has(s.v, true));
+  return c.given?.size === 1 && has([...c.given.values()][0], false);
+}
+function handedDown(m, c) {
+  if (!m.provided) { m.wants?.add(c); return null; }
+  if (c.handed === undefined) { // settled once, whatever is judged first
+    const all = [...c.given?.values() || []]; const v = all.length === 1 && providers(m, c.id) === 1 && inParts(m, c.id) ? m.settle(all[0]) : null; c.handed = null;
+    if (v?.k === 'obj') { const got = [...v.props].map(([n, s]) => [n, s.v && m.settle(s.v)]).filter(([n, x]) => x?.again && onlySent(m, n, x.mutation.node)); if (got.length) c.handed = got; }
+  }
+  if (!c.handed) return null; const out = obj({}, { open: true, id: `context ${c.id}` });
+  for (const [n, x] of c.handed) out.props.set(n, { get: () => x.again() });
+  return out;
+}
+// How many places of the source provide the context with this name. Infinity where it goes by a name that cannot be followed.
+function providers(m, name) {
+  const mods = [...m.repo.modules.values()]; const names = new Set(); let n = 0; const is = (x) => /MemberExpression$/.test(x?.type) && x.property.name === 'Provider' && (x.object.name === name || x.object.property?.name === name);
+  for (const { ast } of mods) visit(ast.program, (x) => { if (x.type === 'VariableDeclarator' && is(plainName(x.init))) names.add(x.id.name); return true; });
+  const known = (x) => x === name || names.has(x);
+  for (const { ast } of mods) visit(ast.program, (x, up) => {
+    if (x.type === 'JSXOpeningElement') { const t = x.name; const end = t.type === 'JSXMemberExpression' ? t.property.name : t.name; if (known(end) || (end === 'Provider' && known(t.object?.name ?? t.object?.property?.name))) n++; }
+    else if (is(x) && x.type !== 'JSXMemberExpression' && !/^(?:VariableDeclarator|TS\w+)$/.test(up?.type)) n = Infinity;
+    else if ((x.type === 'ImportSpecifier' || x.type === 'ExportSpecifier') && (x.type === 'ImportSpecifier' ? known(x.imported.name ?? x.imported.value) : known(x.local?.name)) && (x.local.name !== (x.imported ?? x.exported).name)) n = Infinity;
+    else if (x.type === 'ExportDefaultDeclaration' && (known(x.declaration.name) || is(x.declaration))) n = Infinity;
+    else if (/CallExpression$/.test(x.type) && x.arguments.some((a) => names.has(a.name))) n = Infinity; // createElement(CupProvider)
+    return true;
+  });
+  return n;
+}
+// Is what the context gives only ever taken apart by name (`const { saveCup } = useCup()`, `useCup().cup`), wherever it is
+// read? Used whole (spread, listed, looked up by a key, given to a part), nobody knows who else gets the mutation.
+function inParts(m, name) {
+  const mods = [...m.repo.modules.values()].map(({ ast }) => { const above = new Map(); visit(ast.program, (n, up) => { above.set(n, up); return true; }); return above; }); const hooks = new Set(); const mine = (n) => n?.type === 'Identifier' && n.name === name;
+  const home = (n, above) => { while (n && !/Function|Method/.test(n.type)) n = above.get(n); return n; };
+  const fine = (n, above) => {
+    let up = above.get(n); while (/^TS(?:As|Satisfies|NonNull)|^Parenthesized|^Logical/.test(up.type)) { n = up; up = above.get(n); }
+    if (/Member/.test(up.type)) return up.object === n && !up.computed;
+    if (up.type === 'UnaryExpression' || up.type === 'BinaryExpression' || (up.type === 'IfStatement' && up.test === n) || (up.type === 'ConditionalExpression' && up.test === n)) return true;
+    if (up.type === 'VariableDeclarator' && up.init === n) {
+      if (up.id.type === 'ObjectPattern') return up.id.properties.every((p) => p.type === 'ObjectProperty' && !p.computed); if (up.id.type !== 'Identifier') return false;
+      let yes = true; const at = home(up, above); if (!at) return false;
+      visit(at, (x, over) => { if (x.type === 'Identifier' && x.name === up.id.name && x !== up.id && !(/Member/.test(over.type) && over.property === x && !over.computed) && !(over.type === 'ObjectProperty' && over.key === x && !over.computed) && !fine(x, above)) yes = false; return yes; }); return yes;
+    }
+    const at = up.type === 'ReturnStatement' ? home(up, above) : up.type === 'ArrowFunctionExpression' && up.body === n ? up : null; if (!at) return false;
+    const over = above.get(at); const called = at.id?.name ?? (over?.type === 'VariableDeclarator' ? over.id.name : null); if (!called) return false; hooks.add(called); return true; // a hook of its own
+  };
+  for (let size = -1; size !== hooks.size;) {
+    size = hooks.size;
+    for (const above of mods) for (const [n, up] of above) {
+      if (/CallExpression$/.test(n.type)) { const reads = /^(?:React\.)?use(?:Context)?$/.test(called(n)) && mine(n.arguments[0]); if ((reads || hooks.has(called(n))) && !fine(n, above)) return false; if (!reads && n.arguments.some(mine)) return false; }
+      else if (n.type === 'JSXMemberExpression' && n.object.name === name && n.property.name === 'Consumer') return false;
+      else if (n.type === 'ImportSpecifier' && hooks.has(n.imported.name) && n.local.name !== n.imported.name) return false;
+      else if (n.type === 'Identifier' && hooks.has(n.name) && !/^(?:Import|Export|Function|VariableDeclarator)/.test(up.type) && !(/CallExpression$/.test(up.type) && up.callee === n)) return false;
+    }
+  }
+  return true;
+}
+// Is the mutation that goes by this name used in no file but to send it? A name it has only in one file (where it is made,
+// `value={{ saveCup: save }}`) is looked for there too. Any use not known to be harmless hands it on: a hook that gives it
+// back, a list, a part it is given to.
+const SENT = /^(?:mutate|mutateAsync|reset|isPending|isLoading)$/;
+function onlySent(m, name, made) {
+  for (const mod of m.repo.modules.values()) {
+    const own = mod === made?.mod; if (!own && !mod.text.includes(name)) continue; const names = new Set([name]); const above = new Map(); let bad = false; let held = !own;
+    visit(mod.ast.program, (n, up) => { above.set(n, up);
+      if (n.type === 'ObjectExpression') for (const p of n.properties) { const v = p.type === 'ObjectProperty' && (p.key.name ?? p.key.value) === name && plainName(p.value); if (v?.type === 'Identifier') names.add(v.name); if (v === made) held = true; }
+      if (n.type === 'VariableDeclarator' && plainName(n.init) === made) { held = true; if (n.id.type === 'Identifier') names.add(n.id.name); else bad = true; }
+      if ((n.type === 'ReturnStatement' && plainName(n.argument) === made) || (n.type === 'ArrowFunctionExpression' && n.body === made)) held = true; // a hook that gives it back as it is
+      return true; });
+    if (bad || !held) return false;
+    const fine = (n) => {
+      let up = above.get(n); if (n.type === 'StringLiteral') return !(/Member/.test(up.type) && up.computed) && !(up.type === 'ObjectProperty' && up.key === n && above.get(up).type === 'ObjectPattern');
+      if (/Member/.test(up.type) && up.property === n && !up.computed) { if (n.name !== name) return true; n = up; up = above.get(n); }
+      while (/^TS(?:As|Satisfies|NonNull)|^Parenthesized/.test(up.type)) { n = up; up = above.get(n); }
+      if (/^(?:TS|Import)/.test(up.type)) return true;
+      if (/Member/.test(up.type)) return up.object !== n || (!up.computed && SENT.test(up.property.name));
+      if (up.type === 'ObjectProperty') {
+        const into = above.get(up).type === 'ObjectPattern'; const key = up.computed ? null : up.key.name ?? up.key.value;
+        if (into) return key !== name || plainName(up.value.left ?? up.value).name === name;
+        return (up.key === n && !up.computed) || (key === name && !/CallExpression$/.test(above.get(above.get(up)).type));
+      }
+      if (up.type === 'VariableDeclarator') return up.id === n || (up.id.type === 'Identifier' ? names.has(up.id.name) : up.id.type === 'ObjectPattern' && up.id.properties.every((p) => p.type === 'ObjectProperty' && !p.computed && SENT.test(p.key.name)));
+      if (/CallExpression$/.test(up.type)) return up.callee === n;
+      if (/Function|Method/.test(up.type)) return up.body !== n;
+      if (up.type === 'ArrayExpression') { const call = above.get(up); return /CallExpression$/.test(call.type) && call.arguments.indexOf(up) === 1 && /^(?:React\.)?use(?:Callback|Memo|(?:Layout)?Effect)$/.test(called(call)); } // what it waits for
+      return false;
+    };
+    for (const n of above.keys()) if ((n.type === 'Identifier' && names.has(n.name)) || (n.type === 'StringLiteral' && n.value === name)) if (!fine(n)) return false;
+  }
+  return true;
+}
+// The chat hook of the AI SDK. Sending never rejects: a failure goes to its `error` and `status`, which the screen may draw,
+// and to `onError`. The answer itself comes in pieces and is not followed. Where the failure may also be told in a place that
+// cannot be seen, it is a doubt: options nobody can read or with a function of their own (`fetch`, `onResponse`, a transport),
+// a chat made elsewhere, and one that another place may show by the same id.
+const CHAT_DATA = /^(?:id|api|messages|initialMessages|initialInput|body|headers|credentials|resume|maxSteps|streamProtocol|(?:experimental_)?throttle)$/;
+// Has this value no function in it, as far as it is written out? What is only data may be unknown.
+const noFn = (m, v, data = false, deep = 0) => { v = v && m.settle(v); const each = (x) => noFn(m, x, data, deep + 1); if (!v || deep > 4) return false;
+  return v.k === 'lit' || v.k === 'empty' ? true : v.k === 'sym' ? (v.args ? v.args.every(each) : data && !v.toast) : v.k === 'cond' ? each(v.a) && each(v.b) : v.k === 'arr' ? v.items.every(each)
+    : v.k === 'obj' ? (!v.open || data) && !v.cls && [...v.props].every(([n, s]) => noFn(m, m.readSlot(s), data || CHAT_DATA.test(n), deep + 1)) : false; };
+function chat(m, o, node) {
+  const uses = [...m.repo.modules.values()].map((x) => [x, (x.text.match(/\buseChat\b/g) || []).length]).filter(([, n]) => n); // its import and this call, and no more: a name of its own, or a hook that others use, cannot be counted
+  const alone = uses.length === 1 && uses[0][0] === node.mod && uses[0][1] === 2 && !m.hooks(node).length;
+  const read = (n) => { const f = opt(m, o, n); return isLit(f, undefined) || isFn(f); };
+  const vague = o.k !== 'obj' || o.open || !read('onError') || !read('onFinish') || (o.props.has('id') && !alone) || [...o.props].some(([n, s]) => !/^on(?:Error|Finish)$/.test(n) && !noFn(m, m.readSlot(s), CHAT_DATA.test(n)));
+  const key = site(m, node); let slot = m.mutations.get(key); if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); }
+  const bad = slot.v === 'error'; const id = `chat@${spot(node)}`; slot.chat = `${id}.messages`;
+  const send = (name) => native(name, (a, at) => {
+    m.rpc.add(spot(at)); m.note('mutate', { slot, node: at }); const p = m.request({ node: at, what: 'chat', write: true, data: arr(a), theirs: vague && 'made' });
+    if (p.s === 'pending') { m.write(slot, 'pending'); return p; }
+    const failed = p.s === 'fail'; m.write(slot, failed ? 'error' : 'success'); const f = opt(m, o, failed ? 'onError' : 'onFinish');
+    m.later(failed, () => (isFn(f) ? m.callValue(f, [failed ? ERROR : sym(`${id} answer`, { t: true })], f.node || at, null) : UNDEF));
+    // Later versions call `onFinish` after a failure too: what it says then is a doubt, and what it puts back is put back.
+    const end = failed ? opt(m, o, 'onFinish') : UNDEF; const from = m.log.length; if (isFn(end)) m.later(true, () => m.callValue(end, [obj({ isError: TRUE, isAbort: FALSE }, { open: true, id: `${id} end` })], end.node || at, null));
+    for (const e of m.log.slice(from)) if (e.type === 'tell') Object.assign(e, { type: 'unknown', handed: true });
+    return ok(UNDEF, failed);
+  });
+  const nothing = (name, run = () => {}) => native(name, () => { run(); return UNDEF; });
+  const c = obj({ id: opt(m, o, 'id'), messages: sym(`${id}.messages`, { t: true }), error: bad ? ERROR : UNDEF, status: lit(bad ? 'error' : slot.v === 'pending' ? 'submitted' : 'ready'), isLoading: bool(slot.v === 'pending') }, { open: true, id });
+  for (const n of ['sendMessage', 'regenerate', 'append', 'reload', 'handleSubmit']) c.props.set(n, { v: send(n) });
+  for (const n of ['stop', 'resumeStream', 'setInput', 'handleInputChange']) c.props.set(n, { v: nothing(n) });
+  c.props.set('clearError', { v: nothing('clearError', () => m.write(slot, 'idle')) });
+  c.props.set('setMessages', { v: native('setMessages', (a, at) => { m.note('unknown', { name: 'setMessages', args: a, node: at }); return UNDEF; }) }); // a message put in by hand may be the word of the failure
+  for (const n of ['error', 'status', 'isLoading']) m.watch(c, n, slot);
+  return c;
 }
 function apolloMutation(m, o, node) { const r = mutation(m, o, node); const run = r.props.get('mutateAsync').v; return arr([native('mutate', (a, at) => { const p = run.call(a, at); return p.s === 'fail' && isFn(opt(m, o, 'onError')) ? ok(obj({ errors: ERROR }), true) : p; }), r]); }
 
@@ -721,7 +854,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
     if (id === 'Set' || id === 'Map') return sym(`${id}@${spot(node)}`, { t: true });
     if (OUTSIDE.test(id) && mayTell(m, args)) m.telling.add(id);
     for (const a of args) if (isFn(a)) tryOnce(m, a, node);
-    return sym(`new ${id}@${spot(node)}`, { t: true });
+    return sym(`new ${id}@${spot(node)}`, { t: true, args });
   }
   if (!/^use[A-Z]/.test(name)) for (const a of args) offers(m, a, node);
   if (f.toast || /^(?:sonner|react-hot-toast|react-toastify):/.test(id) || (/(?:toast|snackbar)/i.test(id) && /^(?:add|show|open|create|push|present|error|warning|success|message|toast\w*|enqueue\w*)$/i.test(name))) { m.note('tell', { name: id, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
