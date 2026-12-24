@@ -879,6 +879,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (name === 'setQueryData') { m.note('cache', { node }); return out(); }
   // What fails inside a function the parent handed down fails in the parent's hands, and it may well say so.
   if (bad && /^props of /.test(id)) m.later(true, () => { m.note('unknown', { name: id, args, node, handed: true }); return UNDEF; });
+  if (/^props of /.test(id)) m.note('parent', { node }); // what it does with it, nobody here can say
   if (bad) return bad; if (wait) return wait;
   if (NODE.test(id)) return out();
   if (!QUIET_CALL.test(name) || (m.failed.v && HANDS_ON.test(name) && args.some((x) => x.err || /the error/.test(m.ser(x, 2))))) m.note('unknown', { name: id, args, node });

@@ -533,10 +533,11 @@ export class Scan {
     return good.handlers;
   }
 
-  // Is a write sent after this read, with nothing told, kept in a state or gone to in between?
+  // Is a write that will be judged surely sent after this read, with nothing told, kept in a state, gone to or handed to the parent in between?
   passedBy(run, q) {
-    const rest = run.log.slice(run.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1); const write = rest.findIndex((e) => e.type === 'request' && e.write);
-    return write >= 0 && !rest.slice(0, write).some((e) => /^(?:tell|state|go|dom|cache)$/.test(e.type));
+    const rest = run.log.slice(run.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1);
+    const at = rest.findIndex((e) => e.type === 'request' && e.write && !e.may && !e.aside && !measures(e) && [...e.given.keys()].every((k) => q.given.has(k)));
+    return at >= 0 && !rest.slice(0, at).some((e) => /^(?:tell|state|go|dom|cache|unknown|parent)$/.test(e.type));
   }
 
   // A lost connection goes untold or leaves the screen busy. Does a server's error do the same? A fetch wrapper may tell
@@ -634,7 +635,7 @@ export class Scan {
       const all = slots.map((s) => this.started(r, s)); bad.started = true;
       if (all.includes(null)) unsure = true;
       else if (all.some((x) => x.bad.length)) {
-        for (const [run, side] of [[bad, 'bad'], [good, 'good']]) for (const e of all.flatMap((x) => x[side])) if (e.type === 'state' && !e.may && !e.when.length) run.writes.set(e.slot, e.val); // it may free what the press left busy
+        for (const e of all.flatMap((x) => x.bad)) if (e.type === 'state' && !e.may && !e.when.length) bad.writes.set(e.slot, e.val); // it may free what the press left busy
         return this.heard({ ...bad, log: [...bad.log, ...all.flatMap((x) => x.bad)] }, { ...good, log: [...good.log, ...all.flatMap((x) => x.good)] }, r, h, q);
       }
     }
