@@ -519,6 +519,7 @@ function promise(m, run, node) {
 
 // ---------- members ----------
 
+const ITSELF = /(?:^|[.:])\w*(?:router|form|table|navigat\w*)(?:@[^.]*)?$/i; // a router, a form or a table is no list; what it holds, and a list of platforms, may be
 const LIST = /^(?:map|flatMap|filter|forEach|find|findLast|some|every|reduce|reduceRight|includes|slice|concat|join|sort|reverse|toSorted|toReversed|flat|at|indexOf|findIndex|push|unshift|pop|shift|splice|entries|keys|values|fill|with|toSpliced)$/;
 const TEXT = /^(?:trim|trimEnd|trimStart|toLowerCase|toUpperCase|split|slice|substring|substr|startsWith|endsWith|includes|replace|replaceAll|charAt|padStart|padEnd|indexOf|lastIndexOf|concat|repeat|at|toString|toFixed|charCodeAt|toLocaleString|toLocaleUpperCase|toLocaleLowerCase)$/;
 
@@ -600,7 +601,7 @@ function symMember(m, v, n, name, node) {
   if (v.id === 'JSON' && n === 'stringify') return native(n, ([x = UNDEF]) => sym(`JSON.stringify(${cut(m.ser(x))})`, { of: x }));
   if (v.full && n === 'length') return sym(`${v.id}.length`, { t: true, pos: true });
   if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && !/location|history|router|navigat/i.test(v.id)) return native(n, (a) => sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {}));
-  if (LIST.test(n) && !/^(?:push|entries|keys|values|with|fill|find|at|join|replace)$/.test(n) && !/outer|form|table|navigat/i.test(v.id)) return list(m, v, n, node);
+  if (LIST.test(n) && !/^(?:push|entries|keys|values|with|fill|find|at|join|replace)$/.test(n) && !ITSELF.test(v.id)) return list(m, v, n, node);
   return null;
 }
 function objectStatic(m, n) {
