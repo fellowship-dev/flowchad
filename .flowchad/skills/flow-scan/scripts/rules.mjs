@@ -514,12 +514,12 @@ export class Scan {
       if (q.aside) { this.unsureOf('a request sent on the way out (keepalive) or put in the query cache by hand, so its failure was not judged', q); continue; }
       if (measures(q)) { this.unsureOf('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', q); continue; }
       let noticed = false; for (const how of q.http ? ['fail', 'http'] : ['fail']) {
-        let looked = false; const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); }, look: () => { looked = true; } };
+        const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
         const bad = this.together(mode, (x) => call(x, (m) => [...m.mutations.values()].filter((s) => s.v === 'error')), q, good);
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
-        // Nobody looks at what a read answered (a token that comes as a cookie), so an error in it stops nothing: the write after it is sent all the same, and judged by itself.
-        if (how === 'http' && !q.write && !looked && asked.some((x) => x.write) && !bad.log.some((e) => [e.val, e.data, ...(e.args || [])].some((v) => v?.k && /\bresponse\b/.test(this.m.ser(v))))) { this.doubt('a read before a write, whose answer the code does not look at', q.node); continue; }
+        // What a read answered is thrown away where it is sent (a token that comes as a cookie), so an error in it stops nothing: the write after it is sent all the same, and judged by itself.
+        if (how === 'http' && !q.write && thrownAway(q.node) && bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key)).some((e) => e.type === 'request' && e.write)) { this.doubt('a read before a write, whose answer the code does not look at', q.node); continue; }
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         const heard = this.heard(bad, fine, r, h, q);
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
@@ -960,17 +960,32 @@ const drawnAt = (tree, given) => tree.flatMap((n) => (n.t === 'if' && typeof giv
 function senders(kids) {
   return nodes(kids, (n) => /button|submit/i.test(n.name) && !/^(?:button|reset)$/.test(n.props?.get('type')?.v) && !(n.props?.get('type')?.v !== 'submit' && prevents(n.props?.get('onClick'))));
 }
-// Does this function call preventDefault, itself or in a function of the same file that it calls by name?
-function prevents(fn, deep = 1) {
-  if (!fn?.node?.mod) return false; let yes = false;
-  visit(fn.node, (n) => {
-    if (n.type !== 'CallExpression') return !yes; const c = n.callee;
-    if (c.property?.name === 'preventDefault') yes = true;
-    else if (deep && c.type === 'Identifier') { let e = fn.env; while (e && !e.vars.has(c.name)) e = e.parent; const to = e?.vars.get(c.name)?.v; if (to?.k === 'fn' && prevents(to, 0)) yes = true; }
+// Does this function always call preventDefault on the event it is given (its nth argument), itself or in a function that it
+// calls by name with that event? Only what stands before anything that may end or part the way counts.
+function prevents(fn, nth = 0, deep = 1) {
+  const event = fn?.node?.mod && fn.node.params?.[nth]?.name; if (!event) return false;
+  const body = fn.node.body.type === 'BlockStatement' ? fn.node.body.body : [{ type: 'ExpressionStatement', expression: fn.node.body }];
+  for (const s of body) {
+    if (s.type === 'VariableDeclaration') continue; if (s.type !== 'ExpressionStatement') return false;
+    let c = s.expression; while (/^(?:Await|Unary)Expression$/.test(c.type)) c = c.argument; if (c.type !== 'CallExpression') continue;
+    if (c.callee.object?.name === event && c.callee.property?.name === 'preventDefault') return true;
+    const at = c.arguments.findIndex((a) => a.type === 'Identifier' && a.name === event); if (!deep || at < 0 || c.callee.type !== 'Identifier') continue;
+    let e = fn.env; while (e && !e.vars.has(c.callee.name)) e = e.parent; const to = e?.vars.get(c.callee.name)?.v; if (to?.k === 'fn' && prevents(to, at, 0)) return true;
+  }
+  return false;
+}
+// Is what this call answers thrown away on the spot: `await fetch(…);` alone, or `.then(() => …)` with a function that takes nothing?
+function thrownAway(call) {
+  let yes = false; const bare = (n) => { while (/^(?:Await|Unary)Expression$/.test(n.type)) n = n.argument; return n === call; };
+  visit(call.mod.ast.program, (n) => {
+    if (n.start > call.start || n.end < call.end) return false;
+    if (n.type === 'ExpressionStatement' && bare(n.expression)) yes = true;
+    if (n.type === 'CallExpression' && n.callee.object === call && n.callee.property?.name === 'then' && /Function/.test(n.arguments[0]?.type) && !n.arguments[0].params.length && !usesArguments(n.arguments[0])) yes = true;
     return !yes;
   });
   return yes;
 }
+const usesArguments = (fn) => { let yes = false; visit(fn, (n) => { if (n.type === 'Identifier' && n.name === 'arguments') yes = true; return !yes; }); return yes; };
 function labelOf(h, q) {
   if (!h.label && h.el?.t === 'el' && q?.given?.size) { const then = labelOf({ ...h, el: { ...h.el, kids: drawnAt(h.el.kids, q.given) } }); if (then) return then; } // a picture then: it goes by its other words
   if (h.label) return h.label;
