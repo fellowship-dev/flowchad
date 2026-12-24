@@ -494,6 +494,134 @@ test('a screen that adds a line of failure and a line of success is a doubt, whi
   assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
 });
 
+// A known miss, pinned so that whoever closes it flips this: the catch returns the outcome of the expected answer, and
+// the screen of that outcome happens to hold a word of failure ("reload") and none of success. It has the shape of the
+// kettle that tells, and the scan takes it for told. The true answer is a fault.
+test('known miss: a failure that ends in the good outcome, whose screen holds a word of failure, is passed', ({ app, scan }) => {
+  const button = BREW_BUTTON(SPILLED('We could not pour the tea. Try again.'), undefined, 'Reload to pour again');
+  assert.deepEqual(made(brew(app, scan, button, BREW_LIB('{ kind: "hot" }'))), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+// The same kettle grown into a form, one habit of real forms at a time: more outcomes, a helper that settles them, words
+// merged from layers, checks before sending, a sender with a lock kept in a ref, a widget from a package, a wrapper.
+const TEA_LIB = ({ four, lock }) => `export type Brew = { kind: "hot" } | { kind: "iced" } | { kind: "refused"; why: string } | { kind: "spilled" };
+export function readReply(ok: boolean, body: unknown): Brew {
+  const b = (typeof body === "object" && body !== null ? body : {}) as { verdict?: unknown; why?: unknown };
+  if (ok && b.verdict === "hot") return { kind: "hot" };
+${four ? '  if (ok && b.verdict === "iced") return { kind: "iced" };\n  if (!ok && b.verdict === "refused") return { kind: "refused", why: typeof b.why === "string" ? b.why : "busy" };' : ''}
+  return { kind: "spilled" };
+}
+export const postKettle = (cups: string): Promise<Response> => fetch("/api/kettle", { method: "POST", body: JSON.stringify({ cups }) });
+${lock ? `export function createPourer(post: (cups: string) => Promise<Response> = postKettle) {
+  let pouring = false;
+  return {
+    get busy() { return pouring; },
+    async pour(cups: string): Promise<Brew | null> {
+      if (pouring) return null;
+      pouring = true;
+      try {
+        let res: Response;
+        try { res = await post(cups); } catch { return { kind: "spilled" }; }
+        const body: unknown = await res.json().catch(() => null);
+        return readReply(res.ok, body);
+      } finally { pouring = false; }
+    },
+  };
+}` : `export async function pourKettle(cups: string): Promise<Brew> {
+  try {
+    const res = await postKettle(cups);
+    const body: unknown = await res.json().catch(() => null);
+    return readReply(res.ok, body);
+  } catch { return { kind: "spilled" }; }
+}`}
+`;
+const TEA_WORDS = (many) => `const WORDS = {
+${many ? Array.from({ length: 13 }, (_, i) => `  label${i}: "Label ${i}",`).join('\n') : ''}
+  pour: "Pour Tea", again: "Pour another", closed: "The kitchen is closed.",
+  hot: "Your tea is on the tray.", iced: "Iced tea set aside. Nothing was poured hot.",
+  error: "Something went wrong. Please try again.", many: "That is too many cups.",
+  spilled: "We could not tell whether your tea went out. Ask at the counter; it may have been sent.",
+};`;
+const MERGE = `function mergeWords(...layers: Array<Record<string, unknown> | undefined>) {
+  const merged: Record<string, string> = { ...WORDS };
+  for (const layer of layers) {
+    if (!layer) continue;
+    for (const key of Object.keys(WORDS)) { const v = layer[key]; if (typeof v === "string" && v.trim()) merged[key] = v; }
+  }
+  return merged;
+}`;
+const TEA_FORM = ({ helper, copy, early, lock, widget }) => {
+  const settle = (to) => `if (${to}.kind === "spilled") { setSeal(""); setStatus("spilled"); } else if (${to}.kind === "refused") { setError(${to}.why); setStatus("error"); resetLid(); } else { setStatus(${to}.kind); setCups(""); resetLid(); }`;
+  return `"use client";
+import { useRef, useState } from "react";
+${copy ? 'import { useNotes } from "note-kit";' : ''}
+${widget ? 'import { Lid } from "lid-kit";' : ''}
+import { ${lock ? 'createPourer' : 'pourKettle'}, type Brew } from "../lib/kettle";
+${TEA_WORDS(copy === 'many')}
+${copy ? MERGE : ''}
+export default function KettleForm(props: { kitchen: { state: string }; words?: Record<string, unknown> }) {
+  const words = ${copy ? 'mergeWords(useNotes().kettle, props.words)' : 'WORDS'};
+  const pourer = useRef<ReturnType<typeof ${lock ? 'createPourer' : 'Object'}> | null>(null);
+  const lid = useRef<{ reset(): void }>(null);
+  const [status, setStatus] = useState("idle");
+  const [cups, setCups] = useState("");
+  const [seal, setSeal] = useState("");
+  const [error, setError] = useState("error");
+  const closed = props.kitchen.state === "closed";
+  const resetLid = () => { setSeal(""); ${widget ? 'lid.current?.reset();' : ''} };
+  const busy = status === "pouring";
+  function finish(brew: Brew) {
+    ${settle('brew')}
+  }
+  async function onPour(e: { preventDefault(): void }) {
+    e.preventDefault();
+    ${lock ? 'if (pourer.current?.busy) return;' : ''}
+    ${early ? 'if (/\\d\\d/.test(cups)) { setError("many"); setStatus("error"); return; }' : ''}
+    ${lock ? 'pourer.current ??= createPourer();\n    const pending = pourer.current.pour(cups);' : 'const pending = pourKettle(cups);'}
+    setError("error");
+    setStatus("pouring");
+    const brew = await pending;
+    ${helper ? 'if (brew) finish(brew);' : `if (!brew) return;\n    ${settle('brew')}`}
+  }
+  if (closed) return <p role="status">{words.closed}</p>;
+  if (status === "spilled") return <div role="status">{words.spilled}</div>;
+  if (status === "hot" || status === "iced")
+    return (
+      <div>
+        <p role="status">{status === "hot" ? words.hot : words.iced}</p>
+        <button type="button" onClick={() => setStatus("idle")}>{words.again}</button>
+      </div>
+    );
+  return (
+    <form onSubmit={onPour} aria-busy={busy}>
+      <label htmlFor="cups">Cups *</label>
+      <input id="cups" name="cups" required disabled={busy} value={cups} onChange={(e) => setCups(e.target.value)} />
+      ${widget ? '<Lid ref={lid} onSuccess={(t: string) => setSeal(t)} onExpire={resetLid} />' : ''}
+      <button type="submit" disabled={busy}>{busy ? "..." : words.pour}</button>
+      {status === "error" && <p role="alert">{words[error]}</p>}
+    </form>
+  );
+}
+`;
+};
+const TEA_ALL = { four: true, helper: true, copy: 'many', early: true, lock: true, widget: true, wrapper: true };
+const tea = (o) => ({
+  'lib/kettle.ts': TEA_LIB(o), 'components/KettleForm.tsx': TEA_FORM(o),
+  ...(o.wrapper ? {
+    'lib/kitchen.ts': 'export function kitchenState(env: Record<string, string | undefined> = process.env): { state: string } {\n  if (!env.KITCHEN_URL) return { state: "closed" };\n  return env.KITCHEN_MODE === "off" ? { state: "closed" } : { state: "open" };\n}\n',
+    'components/KettleDesk.tsx': 'import { kitchenState } from "../lib/kitchen";\nimport KettleForm from "./KettleForm";\nexport default function KettleDesk(props: { words?: Record<string, unknown> }) {\n  return <KettleForm {...props} kitchen={kitchenState()} />;\n}\n',
+    'app/page.tsx': 'import KettleDesk from "../components/KettleDesk";\nexport default function Page() { return <main><h1>Tea</h1><KettleDesk /></main>; }\n',
+  } : {}),
+});
+
+test('a form whose lost connection ends in the outcome an unexpected answer gives, and says so in words merged from layers, has no fault: with every habit, and with each one left out', ({ app, scan }) => {
+  const table = {};
+  for (const [name, o] of [['all', TEA_ALL], ...Object.keys(TEA_ALL).map((k) => [`no ${k}`, { ...TEA_ALL, [k]: false }]), ['few words', { ...TEA_ALL, copy: 'few' }], ['none', { copy: false }]]) {
+    try { app(tea(o), { react: '19', next: '16' }); table[name] = made(scan()); } catch (e) { table[name] = { faults: [`the scan did not finish: ${String(e.message).slice(0, 300)}`] }; }
+  }
+  assert.deepEqual(Object.fromEntries(Object.entries(table).map(([k, v]) => [k, v.faults])), Object.fromEntries(Object.keys(table).map((k) => [k, []])), JSON.stringify(table, null, 1));
+});
+
 test('7: the same outcome, when nothing is drawn for it, fails without a word', ({ app, scan }) => {
   const j = brew(app, scan, BREW_BUTTON('')); const f = only(j.findings, 'quiet');
   assert.deepEqual([f.rule, j.read.followed], [7, 1], JSON.stringify(made(j))); assert.match(f.says, /can fail without a word/);
