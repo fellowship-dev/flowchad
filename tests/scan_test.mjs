@@ -1998,13 +1998,16 @@ test('a server action that hands its failure back as a value: what the server re
   act(caught, `try { await dropCup(1); } catch { toast.error('No'); }`); const f = only(scan().findings, 'quiet'); assert.match(f.says, /the server answers .*with an error, nothing/); // the catch never sees it
 });
 
-test('words: a query that asks again, a load after a save, a list by its choices, a button without words', ({ app, scan }) => {
+test('words: a query that asks again, a load after a save, a list by its choices', ({ app, scan }) => {
   const q = (more) => { app(`import { useQuery } from '@tanstack/react-query';\nexport function Cups() { const { data } = useQuery({ queryKey: ['cups'], queryFn: async () => { const r = await fetch('/api/cups'); if (!r.ok) throw new Error('no'); return r.json(); }${more} }); if (!data) return <p>Loading…</p>; return <p>{data.name}</p>; }`, { react: '19', '@tanstack/react-query': '5' }); return only(scan().findings, 'stuck').says; };
   assert.match(q(''), /for good/); assert.match(q(', refetchInterval: false'), /for good/); assert.match(q(', refetchInterval: 5000'), /while it keeps asking\. Nothing says it failed/); assert.doesNotMatch(q(', refetchInterval: (x) => (x ? false : 900)'), /for good/);
   app(`import { useState } from 'react'; import { toast } from 'sonner';\nexport function Cup() { const [all, setAll] = useState([]); return <><button onClick={async () => { try { const s = await fetch('/api/cup', { method: 'PUT' }); if (!s.ok) throw new Error('no'); } catch { toast.error('Not saved'); return; } const r = await fetch('/api/cups'); if (r.ok) setAll(await r.json()); }}>Save</button>{all.map((x) => <p key={x.id}>{x.name}</p>)}</>; }`, { react: '19', sonner: '1' });
-  assert.match(only(scan().findings, 'quiet-read').says, /^Pressing “Save” saves, and then loads .*: if that fails.* the page keeps what it had and nothing says so/);
+  assert.match(only(scan().findings, 'quiet-read').says, /^Pressing “Save” can go well while loading .* after it fails.*: the page keeps what it had and nothing says so/);
   const list = (attrs) => { app(`import { Pick, Item } from 'some-kit'; \nexport const Size = () => <Pick ${attrs} onValueChange={async (v) => { await fetch('/api/size', { method: 'PUT', body: v }); }}><Item>None</Item><Item>Large</Item></Pick>;`, { react: '19', 'some-kit': '1' }); return only(scan().findings, 'quiet').says; };
   assert.match(list(''), /^Changing this field/); assert.doesNotMatch(list(''), /None|Large/); assert.match(list('aria-label="Cup size"'), /^Changing “Cup size”/);
+});
+
+test('a button without words is named by what it asks for', ({ app, scan }) => {
   app({ 'src/act.ts': `'use server';\nimport { db } from './db';\nexport async function dropCup() { await db.drop(1); }`, 'src/Cup.tsx': `import { Bin } from 'some-icons'; import { dropCup } from './act';\nexport function Cup() { return <button onClick={async () => { await dropCup(); }}><Bin /></button>; }` }, { next: '15', react: '19', 'some-icons': '1' });
   assert.match(only(scan().findings, 'quiet').says, /^Pressing a button in Cup \(“drop cup”\)/);
 });
