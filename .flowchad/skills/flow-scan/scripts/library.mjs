@@ -77,6 +77,7 @@ function fromLib(m, spec, name) {
     if (name === 'FlexRender') return { ...native(name, () => NULL), draws: true }; // see tableCells
     if (name === 'createColumnHelper') return native(name, () => obj({ accessor: native('accessor', ([, o = obj()]) => o), ...Object.fromEntries(['display', 'group', 'columns'].map((n) => [n, native(n, ([o = obj()]) => o)])) }, { open: true, id: `${spec}:helper` }));
   }
+  if (/^(?:@ai-sdk\/react|ai\/react)$/.test(spec) && name === 'useChat') return native(name, ([o = obj()], node) => chat(m, m.settle(o), node));
   if (/^react-hook-form$/.test(spec) && name === 'useForm') return native(name, (a, node) => hookForm(m, a[0], node));
   if (/^@tanstack\/react-form/.test(spec) && name === 'useForm') return native(name, ([o], node) => { const f = obj({}, { open: true, id: `form@${spot(node)}` }); f.props.set('handleSubmit', { v: native('handleSubmit', (a, at) => submitting(m, () => { const s = o?.k === 'obj' ? m.get(o, 'onSubmit') : UNDEF; const seed = m.fresh && o.props.has('defaultValues') ? opt(m, o, 'defaultValues') : null; if (seed) m.seeds.push(seed); return isFn(s) ? m.callValue(s, [obj({ value: seed || sym('the form', { t: true }), formApi: f })], at, null) : UNDEF; })) }); return f; });
   if (spec === 'formik' && name === 'useFormik') return native(name, ([o], node) => formik(m, o, node));
@@ -372,6 +373,33 @@ export function mutation(m, o, node) {
   r.props.set('mutateAsync', { v: native('mutateAsync', run) });
   r.props.set('mutate', { v: native('mutate', (a, at) => { run(a, at); return UNDEF; }) });
   return r;
+}
+// The chat hook of the AI SDK. Sending never rejects: a failure goes to its `error` and `status`, which the screen may draw,
+// and to `onError`. The answer itself comes in pieces and is not followed. Options nobody can read, a chat made elsewhere,
+// and one that another place of the app may show by the same id, stay unknown: the failure may be told there.
+function chat(m, o, node) {
+  const shared = opt(m, o, 'id') !== UNDEF && [...m.repo.modules.values()].reduce((n, x) => n + (x.text.match(/\buseChat\s*(?:<[^(]*>)?\(/g) || []).length, 0) > 1;
+  if (o.k !== 'obj' || o.open || o.props.has('chat') || shared) return sym(`@ai-sdk/react:useChat@${spot(node)}`);
+  const key = site(m, node); let slot = m.mutations.get(key); if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); }
+  const bad = slot.v === 'error'; const id = `chat@${spot(node)}`;
+  const send = (name) => native(name, (a, at) => {
+    m.rpc.add(spot(at)); m.note('mutate', { slot, node: at }); const p = m.request({ node: at, what: 'chat', write: true, data: arr(a) });
+    if (p.s === 'pending') { m.write(slot, 'pending'); return p; }
+    const failed = p.s === 'fail'; m.write(slot, failed ? 'error' : 'success'); const f = opt(m, o, failed ? 'onError' : 'onFinish');
+    m.later(failed, () => (isFn(f) ? m.callValue(f, [failed ? ERROR : sym(`${id} answer`, { t: true })], f.node || at, null) : UNDEF));
+    // Later versions call `onFinish` after a failure too: what it says then is a doubt, and what it puts back is put back.
+    const end = failed ? opt(m, o, 'onFinish') : UNDEF; const from = m.log.length; if (isFn(end)) m.later(true, () => m.callValue(end, [obj({ isError: TRUE, isAbort: FALSE }, { open: true, id: `${id} end` })], end.node || at, null));
+    for (const e of m.log.slice(from)) if (e.type === 'tell') Object.assign(e, { type: 'unknown', handed: true });
+    return ok(UNDEF, failed);
+  });
+  const nothing = (name, run = () => {}) => native(name, () => { run(); return UNDEF; });
+  const c = obj({ id: opt(m, o, 'id'), messages: sym(`${id}.messages`, { t: true }), error: bad ? ERROR : UNDEF, status: lit(bad ? 'error' : slot.v === 'pending' ? 'submitted' : 'ready'), isLoading: bool(slot.v === 'pending') }, { open: true, id });
+  for (const n of ['sendMessage', 'regenerate', 'append', 'reload', 'handleSubmit']) c.props.set(n, { v: send(n) });
+  for (const n of ['stop', 'resumeStream', 'setInput', 'handleInputChange']) c.props.set(n, { v: nothing(n) });
+  c.props.set('clearError', { v: nothing('clearError', () => m.write(slot, 'idle')) });
+  c.props.set('setMessages', { v: native('setMessages', (a, at) => { m.note('unknown', { name: 'setMessages', args: a, node: at }); return UNDEF; }) }); // a message put in by hand may be the word of the failure
+  for (const n of ['error', 'status']) m.watch(c, n, slot);
+  return c;
 }
 function apolloMutation(m, o, node) { const r = mutation(m, o, node); const run = r.props.get('mutateAsync').v; return arr([native('mutate', (a, at) => { const p = run.call(a, at); return p.s === 'fail' && isFn(opt(m, o, 'onError')) ? ok(obj({ errors: ERROR }), true) : p; }), r]); }
 

@@ -1856,9 +1856,19 @@ export function Door() { return <button onClick={async () => { ${then} }}>Sign i
 const TRIED = (head, call, name = 'Send') => `import { useState } from 'react'; ${head}
 export function Cup() { HOOK const [text, setText] = useState(''); return <button onClick={async () => { try { await ${call}; } catch (e) { console.error(e); } }}>${name}</button>; }`;
 test('a function that a hook of a package gives back keeps its failure in that hook: a doubt, never a fault', ({ app, scan }) => {
-  for (const [spec, hook, take, call] of [['@ai-sdk/react', 'useChat', '{ sendMessage }', 'sendMessage({ text })'], ['wagmi', 'useSendTransaction', '{ sendTransactionAsync }', 'sendTransactionAsync({ to: text })'], ['wagmi', 'useSendTransaction', 'tx', 'tx.sendTransactionAsync({ to: text })']]) {
+  for (const [spec, hook, take, call] of [['@vendor/talk', 'useTalk', '{ sendMessage }', 'sendMessage({ text })'], ['wagmi', 'useSendTransaction', '{ sendTransactionAsync }', 'sendTransactionAsync({ to: text })'], ['wagmi', 'useSendTransaction', 'tx', 'tx.sendTransactionAsync({ to: text })']]) {
     none(app(TRIED(`import { ${hook} } from '${spec}';`, call).replace('HOOK', `const ${take} = ${hook}();`), { react: '19', [spec]: '2' })); const { unsure, read } = scan(); assert.deepEqual([unsure.length, read.asks, read.followed], [1, 1, 0], `${spec} ${take}: ${JSON.stringify(unsure)}`);
   }
+});
+test('a chat of the AI SDK that fails says so where the screen draws its error, or in onError; else nobody is told', ({ app, scan }) => {
+  const page = (take, view = '', o = '', id = '') => `import { useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { toast } from 'sonner';\n${TELLS}
+export function Talk({ id }) { const [text, setText] = useState(''); const { messages, sendMessage, ${take} } = useChat({ ${o} });
+  return <div>${view}{messages.map((m) => <p key={m.id}>{m.text}</p>)}<button onClick={() => { sendMessage({ text }); setText(''); }}>Send</button></div>; }${id}`; const deps = { react: '19', '@ai-sdk/react': '2', sonner: '2' };
+  assert.match(only(app(page('status', "{status === 'submitted' && <p>Thinking</p>}", "onFinish: () => setText(''), onError: (e) => { console.error(e); }"), deps), 'quiet').says, /Pressing “Send”.*nothing on the screen says so/); assert.deepEqual([scan().read.asks, scan().read.followed], [2, 2]);
+  none(app(page('error', '{error && <p>That did not go through.</p>}'), deps)); none(app(page('status', "{status === 'error' && <p>That did not go through.</p>}"), deps));
+  none(app(page('status', '', "onError: () => toast.error('That did not go through.')"), deps));
+  for (const o of ["onFinish: ({ isError }) => { if (isError) toast('No answer.'); }", '...rest', 'chat: rest', "id, onError: () => setMessages([{ text: 'No answer.' }])"]) none(app(page('setMessages', '', o), deps));
+  none(app(page('status', '', 'id', '\nexport const Beside = ({ id }) => { const { error } = useChat({ id }); return error && <p>That did not go through.</p>; };'), deps)); // the same chat, shown in another place
 });
 test('a package that works on this device asks no server', ({ app, scan }) => {
   for (const [spec, head, call] of [['dexie', "import Dexie from 'dexie'; const db = new Dexie('cups');", 'db.cups.delete(1)'], ['dexie', "import { Dexie } from 'dexie'; class Cups extends Dexie { cups; } const db = new Cups('cups');", 'db.cups.delete(1)'], ['@react-native-async-storage/async-storage', "import AsyncStorage from '@react-native-async-storage/async-storage';", "AsyncStorage.removeItem('cup')"], ['i18next', "import i18next from 'i18next';", "i18next.loadNamespaces('cups')"], ['idb-keyval', "import { update } from 'idb-keyval';", "update('cup', () => 1)"]]) {

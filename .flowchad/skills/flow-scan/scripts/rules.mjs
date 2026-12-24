@@ -510,7 +510,7 @@ export class Scan {
         this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, several: asked.length > 1, ...(how === 'fail' && q.http && this.served(call, h, r, q, fine)) });
         break;
       }
-      if (r && q.theirs !== true && q === asked.find((x) => x.write)) this.twice(h, r, q);
+      if (r && q.theirs !== true && q.what !== 'chat' && q === asked.find((x) => x.write)) this.twice(h, r, q);
     }
     return good.handlers;
   }
