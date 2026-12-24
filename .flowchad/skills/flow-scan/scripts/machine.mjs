@@ -46,7 +46,7 @@ function holds(v, seen = new Set(), deep = 0) { // each value is looked at once,
   const of = v.k === 'cond' ? [v.a, v.b] : v.k === 'arr' ? v.items : v.k === 'spread' || v.k === 'promise' ? [v.v] : v.k === 'obj' ? [...v.props.values()].map((s) => s.v) : [];
   return of.some((x) => holds(x, seen, deep + 1));
 }
-const mixed = (v) => v.k === 'cond' && [v.a, v.b].some((x) => x.k === 'promise' || mixed(x)); // a promise on one side at least
+const rejects = (v) => (v.k === 'promise' ? v.s === 'fail' : v.k === 'cond' && (rejects(v.a) || rejects(v.b))); // on one side at least
 const nullish = (v) => v.k === 'lit' && v.v == null;
 export const called = (node) => {
   const c = node?.callee ?? node;
@@ -884,10 +884,10 @@ export class Machine {
     } finally { this.active.set(n, busy); this.stack.pop(); this.depth--; this.maker = maker; }
   }
   flat(p) { while (p.k === 'promise' && p.v.k === 'promise') p = { ...p.v, f: p.f || p.v.f }; return p; }
-  // What a function gives back, as one promise: where each side of a condition gives its own, they go together as in `choose`.
+  // What a function gives back, as one promise. Where a side of a condition gives a rejected one, it is as if it had thrown (see `choose`).
   promised(v) {
     if (v.k === 'promise') return this.flat(v);
-    if (!mixed(v)) return ok(v);
+    if (!rejects(v)) return ok(v);
     v = this.settle(v); if (v.k !== 'cond') return this.promised(v);
     const [a, b] = [this.promised(v.a), this.promised(v.b)]; const waits = [a, b].find((p) => p.s === 'pending'); if (waits) return waits;
     if (a.s !== b.s) return (a.s === 'fail') === !!this.failed.v ? a : b;
