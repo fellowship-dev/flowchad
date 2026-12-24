@@ -1518,6 +1518,8 @@ test('a fault behind the buttons of a shared kit names the code that uses them, 
   put('src/Cup.tsx', "import { drop } from './api'; import { Button } from './ui/button';\nexport const Cup = () =>\n  <Button onPress={async () => {\n    try { await drop(1); } catch {} }}>Delete cup</Button>;");
   put('api/cups.controller.ts', "@Controller('cups') export class Cups { constructor(@Inject(Db) private db: Db) {} @Get() list(@Query() q: string) { return this.db.all(q); } }");
   const r = scan(); assert.deepEqual(r.read.unread, []); const f = r.findings.find((x) => /Delete cup/.test(x.says)); assert.equal(f.usedAt, 'src/Cup.tsx:4', JSON.stringify(r.findings)); assert.match(f.by, /^src\/ui\/button\.tsx/);
+  put('src/list.ts', "export const cups = () => fetch('/api/cups').then((r) => r.json());"); put('src/Shelf.tsx', "import { useEffect, useState } from 'react'; import { cups } from './list';\nexport const Shelf = () => { const [all, setAll] = useState(null);\n  useEffect(() => { cups().then(setAll).catch(() => {}); }, []);\n  return all ? <ul>{all.map((c) => <li key={c.id}>{c.name}</li>)}</ul> : <p>Loading cups</p>; };");
+  const g = scan().findings.find((x) => /Loading cups/.test(x.says)); assert.match(g.usedAt, /^src\/Shelf\.tsx:/, JSON.stringify(g));
 });
 
 test('an app it does not understand is said to be so, and the exit is not zero', ({ dir, put, run }) => {
