@@ -235,6 +235,40 @@ test('a press that sends several requests: the report names the one that fails w
   const f = only(app({ 'src/api.ts': api, 'src/App.tsx': two }, deps), 'quiet'); assert.equal(f.says, 'Pressing “Delete cup”: if “restock” fails, nothing on the screen says so.');
   assert.equal(only(app({ 'src/api.ts': api, 'src/App.tsx': two.replace("await restock('/api/stock');", '').replace(" } catch { toast.error('Could not delete it.'); return; }", ' } catch {}') }, deps), 'quiet').says, 'Pressing “Delete cup”: if the request fails, nothing on the screen says so.');
 });
+test('several requests below one call are each named by where they part, not by what holds them all', ({ app }) => {
+  const deps = { react: '19', '@tanstack/react-query': '5', sonner: '2' };
+  const api = "const ROOT = process.env.API; const call = async (url, method) => { const r = await fetch(url, { method }); if (!r.ok) throw new Error('no'); };\nexport const dropAccount = () => call(ROOT + '/account', 'DELETE');\nexport const signOut = () => call(ROOT + '/session', 'DELETE');\nexport const send = (url) => call(url, 'POST');";
+  const page = (hook, says = 'Delete account') => app({ 'src/api.ts': api, 'src/hook.ts': `import { useMutation } from '@tanstack/react-query'; import { toast } from 'sonner'; import { dropAccount, signOut, send } from './api';\n${hook}`, 'src/App.tsx': `import { useAccount } from './hook';\nconst Danger = ({ onDrop }) => <button onClick={() => onDrop()}>${says}</button>;\nexport function Account() { const { onDeleteAccount } = useAccount(); return <Danger onDrop={() => onDeleteAccount()} />; }` }, deps);
+  const after = (then) => `export function useAccount() { const drop = useMutation({ mutationFn: () => dropAccount(), onSuccess: () => { ${then} }, onError: () => toast.error('Could not delete it.') }); return { onDeleteAccount: () => drop.mutate() }; }`;
+  const out = only(page(after('signOut().catch(() => undefined);')), 'quiet').says; assert.match(out, /“sign out” fails/); assert.doesNotMatch(out, /on delete account/); // deleting is told
+  // The same where the one that is told has its address written out, and so a place of its own.
+  assert.match(only(page(after('signOut().catch(() => undefined);').replace('dropAccount()', "send('/api/account')")), 'quiet').says, /“sign out” fails/);
+  // Side by side, whichever of the two is silent.
+  const both = (a, b) => `export function useAccount() { return { onDeleteAccount: async () => { ${a} ${b} } }; }`; const tell = (x) => `try { await ${x}; } catch { toast.error('Could not do it.'); }`; const hush = (x) => `await ${x}.catch(() => undefined);`;
+  assert.match(only(page(both(tell('dropAccount()'), hush('signOut()'))), 'quiet').says, /“sign out” fails/);
+  assert.match(only(page(both(hush('dropAccount()'), tell('signOut()'))), 'quiet').says, /“drop account” fails/);
+  // The same call twice: its name tells nothing apart, the address does; where that is not known, no name is given.
+  const twice = (a, b) => `const [one, two] = [${a}, ${b}];\n${both(tell('send(one)'), hush('send(two)'))}`;
+  assert.match(only(page(twice("'/api/cups'", "'/api/lids'")), 'quiet').says, /“lids” fails/);
+  assert.match(only(page(twice("'/api/cups/1'", "'/api/cups/2'")), 'quiet').says, /: if the request fails/);
+  // In a loop, or beside each other in one Promise.all, what goes over them is no name.
+  assert.match(only(page(both(tell('dropAccount()'), "await Promise.all([1, 2].map((id) => signOut(id))).catch(() => undefined);")), 'quiet').says, /“sign out” fails/);
+  // Two letters say nothing.
+  assert.match(only(page(`const e = () => signOut(); const t = () => send('/api/' + Math.random());\n${both(tell('dropAccount()'), hush('t()'))}`), 'quiet').says, /: if the request fails/);
+});
+
+test('“it worked” is false of one request: it goes by the request it is about, once', ({ app }) => {
+  const api = "export const saveSettings = (url) => fetch(url, { method: 'PUT' }).catch(() => null);";
+  const page = (label) => app({ 'src/api.ts': api, 'src/App.tsx': `import { saveSettings } from './api'; import { toast } from 'sonner';\nexport const Bell = () => <button onClick={async () => { await saveSettings('/api/settings'); toast.success('Notifications are on'); }}>${label}</button>;` }, { react: '19', sonner: '2' });
+  assert.equal(only(page('Turn on'), 'done').says, 'Pressing “Turn on”: if “save settings” fails, the screen still says it worked: “Notifications are on”.');
+  assert.equal(only(page('Save settings'), 'done').says, 'Pressing “Save settings”: if the request fails, the screen still says it worked: “Notifications are on”.');
+});
+
+test('a list read page by page with useSWRInfinite does not go by the name of the hook', ({ app }) => {
+  const page = "import useSWRInfinite from 'swr/infinite'; const get = (url) => fetch(url).then((r) => r.json()); const useAPIInfinite = (key, get) => useSWRInfinite(key, get);\nexport function Notes() { const { data } = useAPIInfinite((i) => `/api/notes?page=${i}`, get); return data?.length ? <ul>{data.map((n) => <li key={n.id}>{n.title}</li>)}</ul> : <p>No notes yet</p>; }";
+  assert.doesNotMatch(only(app(page, { react: '19', swr: '2' }), 'none').says, /swr|infinite/i);
+});
+
 test('a server\'s error kept where the answer goes is a fault; one kept as an error and shown is told', ({ app }) => {
   const page = (first, bad, good, shows) => `import { useState } from 'react'; export function Cup() { const [state, setState] = useState(${first}); const [error, setError] = useState(null); return <><button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'POST' }); ${bad} ${good} } catch { alert('No connection.'); } }}>Pour</button>{error && <p>{error}</p>}${shows}</>; }`; const deps = { react: '19' };
   const text = "const body = await r.text();";
@@ -2104,7 +2138,7 @@ test('a server action that hands its failure back as a value: what the server re
   // Asked and looked up on the way, then written; two refusals in one return.
   const lead = 'let who; try { who = await requireUser(); } catch (e) { if (e instanceof Odd) return { error: "who" }; throw e; } const cup = await db.cups.findUnique(id); if (!cup) return { error: "none" };';
   assert.match(says(`${lead} ${caught}`, shown), /server's own errors are shown/); assert.doesNotMatch(says(`${lead} await db.drop(id); return { success: true };`, shown), /server's own/);
-  act(`${lead} ${caught}`, "try { await dropCup(1); toast.success('Gone'); } catch { toast.error('No'); }"); assert.match(only(scan().findings, 'done').says, /the server answers with an error, the screen still says it worked/);
+  act(`${lead} ${caught}`, "try { await dropCup(1); toast.success('Gone'); } catch { toast.error('No'); }"); assert.match(only(scan().findings, 'done').says, /the server answers “drop cup” with an error, the screen still says it worked/);
   assert.match(says('const r = await db.drop(id); if (!r.ok) return { success: false, error: r.error.message }; const errors = r.data.errors; if (errors?.length) return errors[0].message ? { success: false, error: errors[0].message } : { success: false, errorKey: "x" }; return { success: true };', shown), /server's own errors are shown/);
   assert.doesNotMatch(says('const { error } = schema.safeParse(id); if (error) return { error: "bad" }; const { error: dbError } = await db.drop(id); return { success: true };', shown), /server's own/); // two errors, and only the form's is asked about
   assert.match(says('const p = schema.safeParse(id); if (!p.success) return { error: p.error.message }; const db2 = await createClient(); const { error } = await db2.from("cups").delete(); if (error) return { error: error.message }; return { success: true };', shown), /server's own errors are shown/);
