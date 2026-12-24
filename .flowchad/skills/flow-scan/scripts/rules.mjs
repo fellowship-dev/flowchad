@@ -421,14 +421,15 @@ export class Scan {
       const first = start(null); const asked = unique(first.log.filter((x) => x.type === 'request'));
       for (const q of asked) {
         if (this.late()) return; this.seen.requests.add(spot(where(q))); this.mark(q);
-        const runs = {}; let big = false; let from = []; // where a store still as it starts keeps the request back (nobody signed in yet), it is taken as the request found it
+        const runs = {}; let from = []; // where a store still as it starts keeps the request back (nobody signed in yet), it is taken as the request found it
         const met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch && start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given];
-        for (const [n, mode] of [['error', 'fail'], ['pending', 'pause'], ['none', 'none'], ['full', 'full']]) { const g = n === 'error' && !from.length ? met : start({ key: q.key, how: mode }, true, ...from); if (g.tooMuch || !g.value) { big = true; break; } runs[n] = g; }
-        if (big) { this.unsureOf('a component too large to work through', q); continue; }
+        const big = (states) => states.some(([n, mode]) => { const g = n === 'error' && !from.length ? met : start({ key: q.key, how: mode }, true, ...from); runs[n] = g; return g.tooMuch || !g.value; });
+        if (big([['error', 'fail'], ['full', 'full']])) { this.unsureOf('a component too large to work through', q); continue; }
         if (this.lost(runs.error, q)) continue;
         const heard = this.heard(runs.error, runs.full, r);
         if (heard.told) { this.seen.told++; continue; }
         if (heard.part || heard.unsure) { this.unsureOf(heard.part ? HINGES : heard.alike ? ALIKE : heard.stored ? STORED : HANDED, q); continue; }
+        if (big([['pending', 'pause'], ['none', 'none']])) { this.unsureOf('a component too large to work through', q); continue; } // drawn only where the failure is not told
         const s = Object.fromEntries(Object.entries(runs).map(([n, g]) => [n, { tree: g.value.after, text: treeText(g.value.after) }]));
         if (/^(?:PUT|PATCH|DELETE)$/.test(q.verb)) { // it changes a thing (a POST may only ask): silent when the screen is as it is after it went well, and draws nothing that only success sets
           const draws = (slot) => { const g = this.ask((m) => { m.write(slot, sym('set by success')); return treeText(r.draw(m)); }); return g.tooMuch || g.value !== s.full.text; };
