@@ -483,7 +483,7 @@ export class Scan {
   handlersOf(r) {
     const done = new Set(); const todo = [...r.handlers || []].sort((a, b) => first(a) - first(b)).map((h) => [h, r, 0]);
     while (todo.length) {
-      const [h, on, deep] = todo.shift(); const id = `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) : h.fn.name}`; if (done.has(id)) continue; done.add(id);
+      const [h, on, deep] = todo.shift(); const id = `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) + (h.fn.with || '') : h.fn.name}`; if (done.has(id)) continue; done.add(id);
       const more = this.press(h, on) || []; if (deep > 1 || !more.length) continue;
       // The press opened something with buttons of its own: a dialog the app draws there and then, or one of a library.
       const open = { ...on, effect: true, draw: (m) => { const under = on.draw(m); m.drawn = []; const a = m.assume; m.assume = new Map(h.assume); try { m.callValue(h.fn, [sym('event', { t: true })], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; } m.assume = a; return [...under, ...m.drawn]; } };
@@ -494,7 +494,7 @@ export class Scan {
   loose() {
     const done = new Set(); const todo = this.byHand.map((h) => [h, 0]);
     while (todo.length && !this.late()) {
-      const [h, deep] = todo.shift(); const id = h.fn.node ? spot(h.fn.node) : spot(h.node); if (done.has(id)) continue; done.add(id);
+      const [h, deep] = todo.shift(); const id = h.fn.node ? spot(h.fn.node) + (h.fn.with || '') : spot(h.node); if (done.has(id)) continue; done.add(id);
       const more = this.press(h, null) || []; if (deep < 4) for (const x of more) if (!x.el?.t) todo.push([x, deep + 1]);
     }
   }
@@ -766,7 +766,7 @@ export class Scan {
     if (got.value === 'unseen') { this.doubt("a form or button that may stop a second press itself: one from a package, or one that says it is busy", h.node); return; }
     if (got.value === 'condition') { this.doubt("a second send a Redux thunk's condition may stop; the scan takes only one that reads the loading state for a guard", h.node); return; }
     if (got.value !== 'again') return;
-    this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h, q)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) : spot(h.node)}`, asks: where(q), usedAt: feature(q, h) });
+    this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h, q)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) + (h.fn.with || '') : spot(h.node)}`, asks: where(q), usedAt: feature(q, h) });
   }
 
   addPress(h, r, q, how, bad, fine, stuck, heard) {
