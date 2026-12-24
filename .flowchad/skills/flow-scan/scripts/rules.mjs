@@ -144,7 +144,7 @@ export class Scan {
     for (const r of roots) {
       if (this.late()) break;
       this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`);
-      if (r.idle && !this.toldSince(r.idle)) { this.passed(r.idle.ids); this.went.pressed++; continue; }
+      if (r.idle && r.idle.sure === m.lessons && !this.toldSince(r.idle)) { this.passed(r.idle.ids); this.went.pressed++; continue; }
       this.crowded();
       this.laid.delete(r);
       if (r.tree) this.now = r.node; else this.look(r);
@@ -605,7 +605,7 @@ export class Scan {
     for (const undo of left.reverse()) undo();
     dropped.length = tooLarge;
     for (const [all, size] of idle ? sizes : [...sizes, ...calls]) if (all.size > size) for (const x of [...all.keys()].slice(size)) all.delete(x);
-    if (idle) r.idle = { ...kept, ids: [...ids] };
+    if (idle) r.idle = { ...kept, sure: this.m.lessons, ids: [...ids] };
   }
   // The handler is called once. `more`: what to take from the machine before all is put back.
   tap(h, mode = null, more = null, watch = null, listen = false) {

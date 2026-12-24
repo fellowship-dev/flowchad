@@ -279,10 +279,12 @@ export class Machine {
     return sym(short);
   }
   // The component being drawn, or else the call being worked through, or else the statement of the file being read, is where a part was given up as too large.
-  // Something a run finds out for good: about a client, a store, or a function that had no name yet. A press that was kept
+  // Something a run leaves for good: in a client, a store, a list, or a function that had no name yet. A press that was kept
   // ran without it, and so did the screens before. `undo` takes it out again after an early press.
   learn(undo) { this.lessons++; this.left?.push(() => { this.lessons--; undo(); }); }
-  callIt(v, name) { if (v.k !== 'fn' || v.name) return; const was = v.name; v.name = name; if (v.born !== turn) this.learn(() => { v.name = was; }); }
+  // The same for a change in `v` that no journal puts back. What this run made itself, nobody meets later.
+  changes(v, undo) { if (v.born !== turn) this.learn(undo); }
+  callIt(v, name) { if (v.k !== 'fn' || v.name) return; const was = v.name; v.name = name; this.changes(v, () => { v.name = was; }); }
   giveUp() { const n = this.frames[this.frames.length - 1]?.f.node ?? this.stack[this.stack.length - 1] ?? this.top; if (n?.mod && !this.dropped.includes(n)) this.dropped.push(n); }
 
   // ---------- what is known about a value ----------
@@ -867,7 +869,7 @@ export class Machine {
   fill(o, node) {
     if (!o.filled) {
       const was = ['open', 'id'].filter((n) => n in o).map((n) => [n, o[n]]);
-      this.left?.push(() => { for (const n of ['filled', 'open', 'id']) delete o[n]; Object.assign(o, Object.fromEntries(was)); });
+      this.changes(o, () => { for (const n of ['filled', 'open', 'id']) delete o[n]; Object.assign(o, Object.fromEntries(was)); });
       o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), enumerable: true, configurable: true });
     }
     this.write(o.filled, TRUE);
@@ -877,7 +879,7 @@ export class Machine {
     if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') { if (!o.dom && !o.open) this.fill(o, node); this.note('var', { name: '[]', val: v, node }); } return; } // something is in it from here on, and nobody can say what
     if (o.k === 'signal') { if (name === 'value' && o.slot) this.setState(o.slot, v, node); return; }
     if (o.k === 'cond') { this.put(o.a, name, v, node); this.put(o.b, name, v, node); return; }
-    if (o.k === 'fn') { if (!o.props) return; let p = o.props.get(String(name)); if (!p) { p = { v: member(this, o, name, node) ?? UNDEF }; o.props.set(String(name), p); this.left?.push(() => o.props.delete(String(name))); } this.write(p, v); return; } // put back with the rest: an instance made on first use is made again by the next run
+    if (o.k === 'fn') { if (!o.props) return; let p = o.props.get(String(name)); if (!p) { p = { v: member(this, o, name, node) ?? UNDEF }; o.props.set(String(name), p); this.changes(o, () => o.props.delete(String(name))); } this.write(p, v); return; } // put back with the rest: an instance made on first use is made again by the next run
     if (o.k === 'obj' && !o.dom) { let s = o.props.get(String(name)); if (s?.state) return this.setState(s, v, node); if (!s) s = this.added(o.props, String(name)); if (s.get || s.from) return; this.write(s, v); if (!o.ref) this.note('var', { name: String(name), slot: s, val: v, node }); return; }
     if (o.k !== 'sym' && o.k !== 'obj') return;
     const key = `${o.id}.${String(name)}`;

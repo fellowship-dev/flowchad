@@ -676,7 +676,7 @@ function list(m, v, n, node) {
       case 'join': return !open && items.every((x) => x.k === 'lit') ? lit(items.map((x) => x.v).join(a[0]?.v ?? ',')) : sym(`${cut(m.ser(v))}.join()`);
       case 'at': return v.k === 'sym' || open ? sym(`${cut(m.ser(v))}.at(${m.ser(f)})`) : items.at(f?.v ?? 0) ?? UNDEF;
       case 'pop': case 'shift': return v.k === 'sym' ? sym(`${v.id}.${n}()`) : items[0] ?? UNDEF;
-      case 'push': case 'unshift': if (v.k === 'arr') { const { items, open } = v; const was = items.slice(); m.left?.push(() => { items.splice(0, items.length, ...was); v.open = open; }); } if (v.k === 'arr') v.items.push(...a.slice(0, 5)); if (v.k === 'arr' && v.items.length > 60) { v.items.length = 60; v.open = true; } return lit(1);
+      case 'push': case 'unshift': if (v.k === 'arr') { const { items, open } = v; const was = items.slice(); m.changes(v, () => { items.splice(0, items.length, ...was); v.open = open; }); } if (v.k === 'arr') v.items.push(...a.slice(0, 5)); if (v.k === 'arr' && v.items.length > 60) { v.items.length = 60; v.open = true; } return lit(1);
       case 'slice': if (v.k === 'arr' && !v.open && a.every((x) => x.k === 'lit')) return arr(v.items.slice(...a.map((x) => x.v))); return v.k === 'sym' ? same() : items.length ? arr(items, true) : v;
       case 'concat': return v.k === 'sym' ? same() : arr([...items, ...a.flatMap((x) => (x.k === 'arr' ? x.items : [{ k: 'spread', v: x }]))], open || a.some((x) => x.k !== 'arr' || x.open));
       case 'sort': case 'toSorted': case 'reverse': case 'toReversed': return v.k === 'sym' ? same(v.full ? { full: true } : {}) : v;

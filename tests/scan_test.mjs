@@ -2127,6 +2127,18 @@ test('what a press gives a client is not there for the screens pressed before it
   assert.equal(said(http, post('http'), signIn('')).length, 1); assert.deepEqual(said(http, post('http'), signIn(hook)), said(http, post('http'), signIn('')));
 });
 
+// What one screen puts in a list of the whole app is there for the screens pressed after it, and for the same press again.
+test('a press that fills a shared list is heard by the presses after it', ({ app }) => {
+  const said = (code) => app(`import { useEffect, useState } from 'react';\nimport { toast } from 'sonner';\n${code}`, { react: '19', sonner: '1' }).filter((f) => f.kind === 'quiet').map((f) => f.says).join();
+  // An event bus: the editor saves when the toolbar says so.
+  assert.match(said("const bus = [];\nexport function Editor() { useEffect(() => { bus.push(async () => { await fetch('/doc', { method: 'PUT' }); }); }, []); return <main>Text</main>; }\nexport function Toolbar() { return <header><button onClick={() => bus.forEach((f) => f())}>Save</button></header>; }"), /“Save”/);
+  // An undo stack: what a delete puts there is sent by another button.
+  assert.match(said("const undo = [];\nexport function List() { return <main><button onClick={async () => { undo.push(() => fetch('/restore', { method: 'POST' })); try { const r = await fetch('/x', { method: 'DELETE' }); if (!r.ok) throw 1; } catch { toast.error('No'); } }}>Delete</button></main>; }\nexport function Bar() { return <footer><button onClick={() => { const f = undo[0]; if (f) f(); }}>Undo</button></footer>; }"), /“Undo”/);
+  // A message that is switched off by a press between two screens with the same button.
+  const pay = (top, tells, mute) => said(`${top}\nfunction Pay() { return <button onClick={async () => { try { const r = await fetch('/pay', { method: 'POST' }); if (!r.ok) throw 1; } catch (e) { ${tells} } }}>Pay</button>; }\nexport function One() { return <main><Pay /></main>; }\nexport function Two() { return <main><button onClick={() => { ${mute} }}>Mute</button></main>; }\nexport function Three() { return <main><Pay /></main>; }`);
+  const muted = ['const muted = [];', "if (!muted.length) toast.error('Could not pay');"]; assert.equal(pay(...muted, ''), ''); assert.match(pay(...muted, "muted.push('pay');"), /“Pay”/);
+});
+
 test('an address that is a number does not stop the scan', ({ app }) => {
   const said = kinds(app("export const Pay = () => <button onClick={async () => { await fetch(1, { method: 'POST' }); }}>Pay</button>;", { react: '19' })); assert.ok(said.includes('quiet'), said.join());
 });
