@@ -1645,12 +1645,16 @@ const PASSED_ON = {
   'on each of its ways, as a new error': `(error) => { ${WHY} if (axios.isCancel(error)) return Promise.reject(new Error('off')); if (error.code === 'ECONNABORTED') return Promise.reject(new Error('too slow')); return Promise.reject(new Error(error.message || 'failed')); }`,
   'on each of its ways, async': `async (error) => { ${WHY} if (error.config.slow) return Promise.reject(new Error('too slow')); return Promise.reject(error); }`,
   'once it has signed in again after a 401': `async (error) => { ${WHY} const was = error.config; if (error.response?.status === 401 && !was.again) { was.again = true; try { await api.post('/refresh'); return api(was); } catch (e) { return Promise.reject(e); } } return Promise.reject(error); }`,
-  'unless it can be asked again': `async (error) => { ${WHY} if (error.config.again) return api(error.config); return Promise.reject(error); }`,
   'by a throw on one way': `(error) => { ${WHY} if (error.config.slow) throw new Error('too slow'); return Promise.reject(error); }`,
 };
 for (const [how, fail] of Object.entries(PASSED_ON)) test(`an axios interceptor that hands the failure on, ${how}: each page that says nothing is named, one that tells is not`, ({ app, scan }) => {
   const found = app(THROUGH(fail), AXIOS); const r = scan(); assert.deepEqual(found.map((f) => [f.file, f.kind]).sort(), [['src/Cup.tsx', 'quiet'], ['src/Mug.tsx', 'quiet']], JSON.stringify([found, r.aside].map((l) => l.map((f) => f.says)))); assert.deepEqual(r.aside, []);
   none(app(THROUGH(fail, "toast.error('That did not work');"), AXIOS)); assert.deepEqual(scan().aside, []);
+});
+test('an axios interceptor that asks again on a condition nobody can settle, and else hands the failure on: a doubt at each page that says nothing', ({ app, scan }) => {
+  const fail = `(error) => { ${WHY} if (error.config.again) return api(error.config); return Promise.reject(error); }`; none(app(THROUGH(fail), AXIOS));
+  const r = scan(); for (const f of ['src/Cup.tsx', 'src/Mug.tsx']) assert.ok(r.unsure.some((u) => u.where.some((w) => w.startsWith(f))), JSON.stringify(r.unsure));
+  none(app(THROUGH(fail, "toast.error('That did not work');"), AXIOS));
 });
 test('an axios interceptor that tells and hands the failure on: nothing to say', ({ app, scan }) => {
   for (const tell of ["toast.error('That did not work');", "if (error.response?.status === 500) toast.error('The server broke'); else toast.error('No connection');"]) {
