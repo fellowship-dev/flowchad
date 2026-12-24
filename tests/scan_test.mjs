@@ -212,6 +212,17 @@ test('a press that sends several requests: the report names the one that fails w
   const f = only(app({ 'src/api.ts': api, 'src/App.tsx': two }, deps), 'quiet'); assert.equal(f.says, 'Pressing “Delete cup”: if “restock” fails, nothing on the screen says so.');
   assert.equal(only(app({ 'src/api.ts': api, 'src/App.tsx': two.replace("await restock('/api/stock');", '').replace(" } catch { toast.error('Could not delete it.'); return; }", ' } catch {}') }, deps), 'quiet').says, 'Pressing “Delete cup”: if the request fails, nothing on the screen says so.');
 });
+test('a server\'s error kept where the answer goes is a fault; one kept as an error and shown is told', ({ app }) => {
+  const page = (first, bad, good, shows) => `import { useState } from 'react'; export function Cup() { const [state, setState] = useState(${first}); const [error, setError] = useState(null); return <><button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'POST' }); ${bad} ${good} } catch { alert('No connection.'); } }}>Pour</button>{error && <p>{error}</p>}${shows}</>; }`; const deps = { react: '19' };
+  const text = "const body = await r.text();";
+  assert.deepEqual(app(page("{ kind: 'idle' }", `if (!r.ok) { ${text} setState({ kind: 'error', message: \`\${r.status}: \${body}\` }); return; }`, "setState({ kind: 'done' });", "{state.kind === 'error' && <p>{state.message}</p>}{state.kind === 'done' && <p>Enjoy.</p>}"), deps).map((f) => f.says), []);
+  assert.deepEqual(app(page('null', `if (!r.ok) { ${text} setError(body); return; }`, 'setState(await r.json());', '{state && <p>{state.name}</p>}'), deps).map((f) => f.says), []);
+  only(app(page('null', '', 'setState(await r.json());', '{state && <p>{state.name}</p>}'), deps), 'body');
+  only(app(page('{}', '', 'const cup = await r.json(); setState({ cup });', '{state.cup && <p>{state.cup.name}</p>}'), deps), 'body');
+});
+test('a button is named by what it says before the press', ({ app }) => {
+  assert.match(only(app("import { useState } from 'react'; export function Copy({ text }) { const [copied, setCopied] = useState(false); return <button onClick={() => { navigator.clipboard.writeText(text); setCopied(true); }}><span>{copied ? 'Copied' : 'Copy'}</span></button>; }", { react: '19' }), 'done').says, /^Pressing “Copy”: if the browser refuses, the screen still says it worked: “Copied”\.$/);
+});
 test('1: the !ok path tells and throws, the rejected fetch reaches no catch: the fault names the lost connection and not the server', ({ app }) => {
   const f = only(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(BARE), 'src/App.tsx': REMOVE }, ZUSTAND), 'quiet');
   assert.equal(f.rule, 1); assert.equal(f.harm, 4);
