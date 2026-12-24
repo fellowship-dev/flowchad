@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  findBrowser, findPlaywright, walkChecks, launchOptions, openChromium, startBrowser, playwrightCacheDir, WalkSetupError, olderThan, fixFor,
+  findBrowser, findPlaywright, walkChecks, launchOptions, openChromium, startBrowser, browserForScript, playwrightCacheDir, WalkSetupError, olderThan, fixFor,
 } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
 import { extensionRows, readAnswers, readProvider, saveAnswer, doctor, render, AXE_FILE, EXTENSIONS } from '../.flowchad/skills/flow-walk/scripts/doctor.mjs';
 
@@ -165,8 +165,6 @@ test("startBrowser: launches the found browser, attaches only to the agent's or 
   const dir = fakeDriver(tmp(), 'playwright-core', '1.52.0', body);
   const sys = await startBrowser(bare({ env: { PLAYWRIGHT_DIR: dir, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium') }));
   assert.deepEqual(sys, { browser: { how: 'launch', o: { headless: true, executablePath: '/usr/bin/chromium' } }, attachedOverCDP: false });
-  const more = await startBrowser({ ...bare({ env: { PLAYWRIGHT_DIR: dir, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium') }), args: ['--x'] });
-  assert.deepEqual(more.browser.o, { headless: true, args: ['--x'], executablePath: '/usr/bin/chromium' });
   const agent = await startBrowser(bare({ env: { PLAYWRIGHT_DIR: dir, FLOWCHAD_CDP_URL: 'http://127.0.0.1:9222' } }));
   assert.deepEqual(agent, { browser: { how: 'cdp', url: 'http://127.0.0.1:9222' }, attachedOverCDP: true });
   const asked = await startBrowser({ ...bare({ env: { PLAYWRIGHT_DIR: dir, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium') }), attachTo: 'http://h:1' });
@@ -175,6 +173,18 @@ test("startBrowser: launches the found browser, attaches only to the agent's or 
 });
 
 // --- every other script gets its browser there ----------------------------------
+
+test("browserForScript: launches with frames in one process, and never attaches to the agent's browser", async () => {
+  const dir = fakeDriver(tmp(), 'playwright-core', '1.52.0', 'module.exports = { chromium: { launch: async (o) => o, connectOverCDP: async () => "attached" } };');
+  const got = await browserForScript({ ...bare({ env: { PLAYWRIGHT_DIR: dir, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium') }), args: ['--x'] });
+  assert.deepEqual(got, { headless: true, args: ['--disable-site-isolation-trials', '--x'], executablePath: '/usr/bin/chromium' });
+  const own = fakeDriver(tmp(), 'playwright-core', '1.52.0', 'module.exports = { chromium: { launch: async (o) => o } };', '1179');
+  const both = bare({ env: { PLAYWRIGHT_DIR: own, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium'), listDir: () => ['chromium_headless_shell-1179'] });
+  assert.equal((await browserForScript(both)).executablePath, undefined, "the driver's own build goes first");
+  assert.equal((await startBrowser(both)).browser.executablePath, '/usr/bin/chromium', 'a walk still takes the installed one');
+  const { exit } = process; process.exit = (code) => { throw new Error(`exit ${code}`); };
+  try { await assert.rejects(browserForScript(bare({ env: { PLAYWRIGHT_DIR: dir, FLOWCHAD_CDP_URL: 'http://x' } })), /^Error: exit 2$/); } finally { process.exit = exit; }
+});
 
 const SKILLS = path.join(ROOT, '.flowchad/skills');
 

@@ -12,6 +12,7 @@
 //   3. a browser Playwright already downloaded (PLAYWRIGHT_BROWSERS_PATH or its cache),
 //      only the build the driver found expects (its browsers.json revision)
 //   4. a browser your agent runs, at FLOWCHAD_CDP_URL (attached, not launched)
+// The mockup scripts (browserForScript) take 3 before 2, and never 4.
 // Driver: playwright-core or playwright, from PLAYWRIGHT_DIR, the current
 // folder, ~/.flowchad/playwright, or the global npm folder.
 //
@@ -103,6 +104,7 @@ export function playwrightCacheDir(opts = {}) {
 // The browser a walk would use, or null. `source` is env | system | playwright | agent.
 // opts.revisions: the Playwright builds the driver expects ({ chromium: '1179', ... });
 // without them a downloaded build cannot be trusted and is not used.
+// opts.downloadedFirst: that build before an installed browser (browserForScript).
 export function findBrowser(opts = {}) {
   const m = machine(opts);
   const named = m.env.FLOWCHAD_BROWSER;
@@ -113,12 +115,13 @@ export function findBrowser(opts = {}) {
       : { source: 'env', name: 'FLOWCHAD_BROWSER', path: p, broken: `FLOWCHAD_BROWSER is set to ${p}, which does not exist` };
   }
   const system = systemBrowserPaths(opts).find((b) => m.exists(b.path));
-  if (system) return { source: 'system', ...system };
+  if (system && !opts.downloadedFirst) return { source: 'system', ...system };
   const cache = playwrightCacheDir(opts);
   const builds = m.listDir(cache).filter((d) => /^chromium(_headless_shell)?-\d+$/.test(d)).sort();
   const want = Object.entries(opts.revisions || {}).map(([n, rev]) => `${n.replace(/-/g, '_')}-${rev}`);
   const match = builds.filter((b) => want.includes(b));
   if (match.length) return { source: 'playwright', name: `Playwright ${match.join(', ')}`, path: cache };
+  if (system) return { source: 'system', ...system };
   if (m.env.FLOWCHAD_CDP_URL) return { source: 'agent', name: 'agent browser over CDP', path: m.env.FLOWCHAD_CDP_URL };
   if (builds.length) {
     return { source: 'playwright', name: `Playwright ${builds.join(', ')}`, path: cache,
@@ -244,8 +247,7 @@ export function openChromium(opts = {}) {
 // The one way a walk gets its browser. Launches the browser found, or attaches
 // over CDP when the brief asks (attachTo) or the agent's browser is the only one.
 // Pass attachedOverCDP to installGuard: the guard applies either way, and an
-// attached browser is reported as residual risk. args are extra command-line
-// switches for a launch; an attached browser keeps its own.
+// attached browser is reported as residual risk. args: switches for a launch.
 export async function startBrowser({ headless = true, attachTo = null, args = null, ...opts } = {}) {
   const { chromium, launchOptions: options, cdpUrl } = openChromium(opts);
   const url = attachTo || cdpUrl;
@@ -255,8 +257,16 @@ export async function startBrowser({ headless = true, attachTo = null, args = nu
 
 // The same browser for a script run as a command (flow-mock, flow-atlas): when
 // something is missing it prints the fix lines, with no stack, and exits 2.
-export async function browserForScript(opts) {
-  try { return (await startBrowser(opts)).browser; } catch (e) {
+// These scripts open hundreds of pages, and Playwright's own build does it in half the
+// time, so it goes first. They show an app in a sandboxed frame. An installed Chrome
+// gives such a frame a process of its own, and there a phone's page is laid out at half
+// its width: the switch keeps it in one. An agent's browser cannot be given the switch,
+// so none is attached.
+export async function browserForScript({ args = [], env = process.env, ...opts } = {}) {
+  try {
+    const { FLOWCHAD_CDP_URL: _, ...own } = env;
+    return (await startBrowser({ ...opts, downloadedFirst: true, env: own, args: ['--disable-site-isolation-trials', ...args] })).browser;
+  } catch (e) {
     if (!(e instanceof WalkSetupError)) throw e;
     process.stderr.write(`${e.message}\n`);
     process.exit(2);

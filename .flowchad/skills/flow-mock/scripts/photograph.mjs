@@ -80,7 +80,9 @@ const WRAP = '<!doctype html><meta name="viewport" content="width=device-width">
 // `policy`, when given, is the content security policy of every answer, or says it by name.
 export async function serve(dir, policy) {
   const server = http.createServer((q, r) => {
-    const name = decodeURIComponent(new URL(q.url, 'http://x').pathname); const rule = typeof policy === 'function' ? policy(name) : policy; if (rule) r.setHeader('content-security-policy', rule);
+    const name = decodeURIComponent(new URL(q.url, 'http://x').pathname);
+    if (name === '/favicon.ico') { r.statusCode = 204; r.end(); return; } // an installed Chrome asks by itself, not the page
+    const rule = typeof policy === 'function' ? policy(name) : policy; if (rule) r.setHeader('content-security-policy', rule);
     const file = path.join(dir, path.normalize(name));
     if (name === '/') { r.setHeader('content-type', 'text/html'); r.end(WRAP); return; }
     if (!fs.existsSync(file)) { r.statusCode = 404; r.end(); return; }
