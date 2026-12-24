@@ -318,7 +318,7 @@ export class Machine {
       if (!d || s.type === 'ImportDeclaration') continue;
       this.top = s;
       try {
-        if (s.type === 'ExportDefaultDeclaration') env.vars.set('*default*', { v: /Declaration$/.test(d.declaration.type) ? this.define(d.declaration, env) : this.eval(d.declaration, env) });
+        if (s.type === 'ExportDefaultDeclaration') { const named = d.declaration.id?.name; const slot = env.vars.get(named) || { v: /Declaration$/.test(d.declaration.type) ? this.define(d.declaration, env) : this.eval(d.declaration, env) }; env.vars.set('*default*', slot); if (named && /Declaration$/.test(d.declaration.type)) env.vars.set(named, slot); } // the file calls it by its own name too
         else this.stmt(d, env);
       } catch (e) { if (e instanceof Thrown || e instanceof Paused) continue; if (!(e instanceof TooMuch || e instanceof RangeError)) throw e; this.dropped.push(s); if (e instanceof TooMuch) this.fuel = 20_000; }
     }

@@ -1551,10 +1551,10 @@ export function Cup() { return <button onClick={async () => { try { await pot.cu
 const api = setupCache(axios.create({ baseURL: '/' }), { ttl: 5 });
 export function Cup() { return <button onClick={async () => { try { await api.delete('/cup/1'); } catch (e) { ${lost} } }}>Delete cup</button>; }` }) },
   'a class that makes its one instance on first use': { files: (lost) => ({ 'src/api.ts': `class Cups { constructor(private url: string) {} remove(id: number) { return fetch(this.url + '/cup/' + id, { method: 'DELETE' }); } }
-export class Api {
+export default class Api {
   private static instance: Api | null; private _cups: Cups; get cups(): Cups { return this._cups; }
   static getInstance(): Api { if (!Api.instance) { Api.instance = new Api(); Api.instance._cups = new Cups('/api'); } return Api.instance; }
-}`, 'src/Cup.tsx': `import { toast } from 'sonner'; import { Api } from './api';
+}`, 'src/Cup.tsx': `import { toast } from 'sonner'; import Api from './api';
 export function Cup() { return <button onClick={async () => { try { const r = await Api.getInstance().cups.remove(1); if (!r.ok) throw new Error('no'); } catch (e) { ${lost} } }}>Delete cup</button>; }` }) },
 };
 for (const [name, { deps, files }] of Object.entries(ASKS)) {
