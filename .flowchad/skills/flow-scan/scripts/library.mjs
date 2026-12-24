@@ -426,16 +426,30 @@ function formik(m, o, node) {
 }
 const client = (kind, path, made = false) => ({ k: 'client', kind, path, t: true, hooks: [], made: { v: made } });
 // Is there a function among what a client was made with, or was given with a call, that may show a failure itself (an
-// interceptor, a middleware, an `onError`)? It is not run, so what fails there is a doubt. One that only adds a header is not one.
-const SAYS = /(?<!console\.|new )\b(?:toast|alert|notif\w*|snack\w*|banner\w*|message|show\w*|report\w*|dispatch|emit|setState|\w*[eE]rrors?)\s*(?:\.\s*\w+\s*)?\(/;
+// interceptor, a middleware, an `onError`)? It is not run, so what fails there is a doubt. Its calls say so by their names,
+// or those of the app's own functions it calls do. One that adds a header, or writes to the console, is not one.
+const SHOWN = /[tT]oast|[sS]nack|[nN]otif|[aA]lert|[bB]anner|(?:^|\.)(?:message|show|show[A-Z]\w*|dispatch|emit|fail|setState|(?!(?:is|as|to|get|parse|create|throw|map|wrap|normalize|from|report|log|capture)[A-Z])\w*[eE]rrors?)$|(?:[sS]tore|[sS]tate|[uU]i|UI)\.set$/;
+const LOGS = /(?:^|\.)(?:console|logger|log|Sentry)\./;
+const NAMED = (n) => n.type === 'Identifier' || (n.type === 'MemberExpression' && !n.computed && NAMED(n.object)); // `tell`, `ui.tell`
+function fnTells(m, f, seen = new Set()) {
+  const { node } = f; if (!node?.mod || seen.has(node) || seen.size > 40) return false; if (m.tellers.has(node)) return m.tellers.get(node);
+  const top = !seen.size; seen.add(node); let yes = false;
+  const follow = (n) => { let to = null; try { to = m.eval(n, f.env); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; } return to?.k === 'fn' && fnTells(m, to, seen); };
+  visit(node, (n) => {
+    if (yes) return false; if (!/^(?:Optional)?CallExpression$/.test(n.type)) return true;
+    const path = called(n); if (QUIET.test(path) || LOGS.test(path)) return true;
+    yes = SHOWN.test(path) || (NAMED(n.callee) && follow(n.callee)) || n.arguments.some((a) => NAMED(a) && (/toast|snack|notif|^alert$|^message\./i.test(called(a)) || follow(a))); return !yes; // `.catch(tell)` hands it on
+  });
+  if (yes || top) m.tellers.set(node, yes); return yes; // what is not found from halfway round a circle is not settled
+}
 export function mayTell(m, v, deep = 0) {
   if (Array.isArray(v)) return v.some((x) => mayTell(m, x, deep)); if (!v || deep > 4) return false;
-  if (v.k === 'fn') return !!v.node?.mod && SAYS.test(v.node.mod.text.slice(v.node.start, v.node.end));
+  if (v.k === 'fn') return fnTells(m, v);
   if (v.k === 'native') return TELLS.test(v.name || '');
   if (v.k === 'arr') return mayTell(m, v.items, deep + 1);
   if (v.k === 'cond') return mayTell(m, [v.a, v.b], deep + 1);
   if (v.k === 'obj') return !v.dom && [...v.props.values()].some((s) => mayTell(m, s.v, deep + 1));
-  return v.k === 'sym' && (!!v.toast || TELLS.test(last(v.id)) || madeSo(m, v.id));
+  return v.k === 'sym' && (!!v.toast || (TELLS.test(last(v.id)) && !QUIET.test(v.id)) || madeSo(m, v.id));
 }
 // The same of a package nobody here knows, by the name of what it was made with: `createSdk({ onError })`, `sdk.on('error', tell)`.
 export const madeSo = (m, id) => { const from = way(id.replace(/^new /, '')); return [...m.telling].some((x) => from === x || (from.startsWith(x) && /^[.@]/.test(from.slice(x.length)))); };
