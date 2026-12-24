@@ -571,11 +571,11 @@ export class Machine {
         if (v.k !== 'sym' || v.full || !this.guard || node.argument.type !== 'CallExpression') return this.wait(v);
         if (this.writing) return this.wait(this.request({ node: node.argument, what: 'call', write: true }));
         // A package this scan does not know, or a client that was handed over (`client.cancelTasks()`), waited for in a
-        // `try` with a `catch`: the code itself says that this can fail.
+        // `try` with a `catch`: the code itself says that this can fail. Whoever handed it over may tell of its failures: a doubt.
         const path = called(node.argument); const name = path.split('.').pop(); const from = v.id.replace(/^new /, '');
-        const handed = CLIENTS.test(path.slice(0, -name.length)) && !/^props of [^.]*\.[^.]*$/.test(v.id);
+        const handed = !OUTSIDE.test(from) && !/Quer(?:y|ies)|QueryData/.test(name) && CLIENTS.test(path.slice(0, -name.length)) && !/^props of [^.]*\.[^.]*$/.test(v.id);
         if (this.initial || this.inner || !(handed || OUTSIDE.test(from)) || LOCAL.test(from) || !REMOTE.test(name)) return this.wait(v);
-        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /[:.]use[A-Z]/.test(way(from)) || (madeSo(this, from) && 'made') }));
+        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /[:.]use[A-Z]/.test(way(from)) || ((handed || madeSo(this, from)) && 'made') }));
       }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;
       case 'NewExpression': return this.make(node, env);

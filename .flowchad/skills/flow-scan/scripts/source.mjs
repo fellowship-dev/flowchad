@@ -39,10 +39,10 @@ function leftFolder(name, dir, top) {
   return Object.hasOwn(TOP_DIR, name) && (top || SERVED.test(path.basename(dir))) ? TOP_DIR[name] : null;
 }
 // The texts of an app in one language: `locales/en.json`, or `locales/en/common.json` with a name of its own.
-const TEXTS = /(?:^|\/)(?:locales?|messages|translations?|i18n|lang(?:uage)?s?)\/(?:.*\/)?([a-z]{2}(?:[-_][A-Za-z]{2,4})?)(?:\/(?:.*\/)?([\w-]+))?\.json$/;
+const TEXTS = /(?:^|\/)(?:locales?|messages|translations?|i18n|lang(?:uage)?s?)\/(?:.*?\/)?((?!(?:ui|db|qa)[/.])[a-z]{2}(?:[-_][A-Za-z]{2,4})?)(?:\/(?:.*\/)?([\w-]+))?\.json$/;
 // One text among those of a file, whose names may hold dots themselves.
 function dig(o, key) {
-  if (!o || typeof o !== 'object') return null; if (Object.hasOwn(o, key)) return typeof o[key] === 'string' ? o[key] : null;
+  if (!o || typeof o !== 'object') return null; if (Object.hasOwn(o, key)) return typeof o[key] === 'string' && o[key].trim() && !/\{\s*\w+\s*,/.test(o[key]) ? o[key] : null; // an empty one falls back to its name, and one with rules inside (`{n, plural, …}`) says what nobody here works out
   for (let i = key.indexOf('.'); i > 0; i = key.indexOf('.', i + 1)) if (Object.hasOwn(o, key.slice(0, i))) { const s = dig(o[key.slice(0, i)], key.slice(i + 1)); if (s !== null) return s; }
   return null;
 }
@@ -142,7 +142,8 @@ export class Repo {
   }
 
   // What the app says under this name: in English when it can, else in the first language it has. The files nearest to
-  // the code that asks come first, and among them those of the parts (`pages:`) it names. Null when nothing is found.
+  // the code that asks come first, and only those of the parts (`pages:`) it names. When it names none, it is the default
+  // part, or what all the others agree on. Null when nothing is found, or when it could be one text or another.
   words(key, parts, mod) {
     if (!this.dictionary) {
       const all = this.textFiles.map((p) => { const [, language, name] = TEXTS.exec(this.rel(p)); return { p, language, name }; }); const own = all.some((x) => /^en/.test(x.language)) ? /^en/ : new RegExp(`^${all[0]?.language}$`);
@@ -150,7 +151,12 @@ export class Repo {
     }
     const cut = key.indexOf(':'); if (cut > 0 && !/\s/.test(key.slice(0, cut))) { parts = [key.slice(0, cut)]; key = key.slice(cut + 1); }
     const near = (x) => { let i = 0; while (i < x.p.length && x.p[i] === mod?.path[i]) i++; return i; }; const files = [...this.dictionary].sort((a, b) => near(b) - near(a));
-    const look = (name) => { for (const part of parts) for (const x of files) { const s = x.name === part ? dig(x.texts, name) : dig(x.texts, `${part}.${name}`); if (s !== null) return s; } for (const x of files) { const s = dig(x.texts, name); if (s !== null) return s; } return null; };
+    const first = (list, name) => { for (const x of list) { const s = dig(x.texts, name); if (s !== null) return s; } return null; };
+    const look = (name) => {
+      for (const part of parts) { const s = first(files.filter((x) => x.name === part), name) ?? first(files.filter((x) => !x.name), `${part}.${name}`); if (s !== null) return s; }
+      if (parts.length) return null; const main = files.filter((x) => !x.name || x.name === 'translation'); if (main.length) return first(main, name);
+      const said = new Set(files.map((x) => dig(x.texts, name)).filter((s) => s !== null)); return said.size === 1 ? [...said][0] : null;
+    };
     return look(key) ?? look(`${key}_other`);
   }
 
