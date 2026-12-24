@@ -1729,6 +1729,29 @@ test('a hook reached through something else a package makes is still a hook of t
     assert.deepEqual(app(`${head}\nexport function Cup() { const { deleteCup, error } = ${take}; return <>{error && <p>Could not delete it.</p>}<button onClick={async () => { try { await deleteCup(1); } catch (e) { console.error(e); } }}>Delete cup</button></>; }\nexport const Pot = () => <button onClick={async () => { try { const r = await fetch('/api/pot', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not delete the pot.'); } }}>Delete pot</button>;`, { react: '19', teapot: '1' }).map((f) => f.says), [], take);
   }
 });
+test('a client made with a function that may tell of a failure: a doubt, and with one that only adds a header a fault', ({ app, scan }) => {
+  const T = "import { toast } from 'sonner';\n"; const deps = { react: '19', sonner: '2', 'better-auth': '1', '@connectrpc/connect': '2', 'nice-grpc-web': '3', teapot: '1' };
+  const cup = (call) => `export function Cup() { return <button onClick={async () => { try { await ${call}; } catch (e) { console.error(e); } }}>Delete cup</button>; }`;
+  const connect = (f) => `${T}import { createClient } from '@connectrpc/connect'; import { createConnectTransport } from '@connectrpc/connect-web'; import { S } from './gen/s_pb'; const with1 = ${f}; const cups = createClient(S, createConnectTransport({ baseUrl: '/', interceptors: [with1] }));\n${cup('cups.deleteCup({ id: 1 })')}`;
+  const grpc = (f) => `${T}import { createChannel, createClientFactory } from 'nice-grpc-web'; import { S } from './gen/s'; ${f}\nconst cups = createClientFactory().use(with1).create(S, createChannel('/'));\n${cup('cups.deleteCup({ id: 1 })')}`;
+  const sdk = (o) => `${T}import { createSdk } from 'teapot'; const sdk = createSdk(${o});\n${cup('sdk.deleteCup(1)')}`;
+  for (const [told, silent] of [
+    [connect("(next) => async (r) => { try { return await next(r); } catch (e) { toast.error('Refused'); throw e; } }"), connect("(next) => async (r) => { r.header.set('token', 'x'); return next(r); }")],
+    [grpc("async function* with1(call, o) { try { return yield* call.next(call.request, o); } catch (e) { toast.error('Refused'); throw e; } }"), grpc("async function* with1(call, o) { return yield* call.next(call.request, { ...o, token: 'x' }); }")],
+    [sdk("{ onError: () => toast.error('Refused') }"), sdk("{ token: () => localStorage.getItem('token') }")],
+    [`${T}import { createSdk } from 'teapot'; const sdk = createSdk(); sdk.on('error', () => toast.error('Refused'));\n${cup('sdk.deleteCup(1)')}`, sdk('')],
+  ]) { none(app(told, deps)); assert.equal(scan().read.followed, 1); assert.ok(scan().unsure.length, told.slice(30, 90)); only(app(silent, deps), 'quiet'); }
+  const auth = (inside) => `${T}import { createAuthClient } from 'better-auth/react'; const auth = createAuthClient({ fetchOptions: { onError: () => toast.error('Refused') } });\nexport const Cup = () => <button onClick={async () => { try { await auth.deleteUser({}); } catch (e) { ${inside} } }}>Delete me</button>;`;
+  none(app(auth("toast.error('No connection.');"), deps)); assert.match(only(app(auth('console.error(e);'), deps), 'quiet').says, /connection/);
+});
+test('two requests sent by one press are under way together: the one behind keeps the button off', ({ app }) => {
+  const page = (off) => `${HOOKS}export function Cup() { const [busy, setBusy] = useState(false); const start = () => { fetch('/api/cancel', { method: 'POST' }).catch(() => alert('no')); setBusy(true); fetch('/api/start', { method: 'POST' }).then((r) => { if (!r.ok) throw new Error('no'); }).catch(() => alert('Could not start.')).finally(() => setBusy(false)); }; return <button onClick={start} disabled={${off}}>Start brewing</button>; }`;
+  assert.deepEqual(app(page('busy'), { react: '19' }).filter((f) => f.kind === 'twice').map((f) => f.says), []);
+  assert.equal(app(page('false'), { react: '19' }).filter((f) => f.kind === 'twice').length, 1);
+});
+test('a function wrapped by a part of Node may still tell', ({ app }) => {
+  none(app("import { promisify } from 'util'; import { toast } from 'sonner'; const tell = promisify((e, done) => { toast.error('Could not delete it.'); done(); }); export const Cup = () => <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { await tell(e); } }}>Delete cup</button>;", { react: '19', sonner: '2' }));
+});
 test('a folder of the app named like a part of Node does not make code a server\'s', ({ app, scan }) => {
   app({ 'tsconfig.json': '{ "compilerOptions": { "baseUrl": "src" } }', 'src/net/index.ts': "export const base = '/api';", 'src/later.ts': "import { base } from 'net'; export const pour = () => fetch(base + '/pour', { method: 'POST' });", 'src/App.tsx': "export const Cup = () => <button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Delete cup</button>;" }, { react: '19' });
   assert.deepEqual([scan().read.asks, scan().read.offScreen], [2, 0]);
