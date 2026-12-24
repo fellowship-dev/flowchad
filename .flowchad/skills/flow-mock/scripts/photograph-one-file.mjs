@@ -11,12 +11,12 @@
 //       --page <folder> --out <folder> [--size phone|desktop] [--only <state,state>]
 //
 // It compares each state as it opens. What a press leads to from there is not tried.
-// Exit: 0 all of it agrees, 1 something does not, 2 bad input.
+// Exit: 0 all of it agrees, 1 something does not, 2 bad input or no browser.
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { dataIn, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { asTheFix } from './one-file.mjs';
@@ -124,11 +124,10 @@ async function main(argv) {
   const [file, dir, out] = ['file', 'page', 'out'].map(given); const sizes = given('size') ? [given('size')] : Object.keys(SIZES); const only = given('only')?.split(',');
   const data = dir && fs.existsSync(path.join(dir, 'index.html')) ? dataIn(fs.readFileSync(path.join(dir, 'index.html'), 'utf8')) : null; const states = data?.groups.flatMap((g) => g.states).filter((s) => !only || only.includes(s.id)) ?? [];
   if (!file || !fs.existsSync(file) || !out || !states.length || sizes.some((s) => !SIZES[s]) || (only && states.length !== only.length)) { process.stderr.write('usage: photograph-one-file.mjs --file <file.html> --page <folder> --out <folder> [--size phone|desktop] [--only <state,state>]\n'); process.exitCode = 2; return; }
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
   // What changed is drawn with all that is around it, as in sides.mjs, or round edges come out
   // otherwise. And letters have grey edges: where the screen has one point to a pixel, a browser
   // colours them or not by what it is that scrolls, which is <body> in the one file.
-  const browser = await chromium.launch({ args: ['--disable-partial-raster', '--disable-lcd-text'] }); fs.mkdirSync(out, { recursive: true }); let wrong = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); };
+  const browser = await browserForScript({ args: ['--disable-partial-raster', '--disable-lcd-text'] }); fs.mkdirSync(out, { recursive: true }); let wrong = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); };
   const told = statesIn(file); for (const s of states) { const t = told.get(s.id); if (t?.verdict !== s.verdict || t.says !== asTheFix(s.says)) no(`${s.id}: the file says “${t?.verdict}: ${t?.says}”, the page “${s.verdict}: ${s.says}”`); }
   const done = await Promise.all(sizes.map((size) => one(browser, size, { file, dir, out, states, no }))); await browser.close();
   const sum = (name) => done.reduce((n, d) => n + d[name], 0);

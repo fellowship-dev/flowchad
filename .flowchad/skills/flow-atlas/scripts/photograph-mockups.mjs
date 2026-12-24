@@ -19,11 +19,11 @@
 // missed. The last ref, and any --build, is this flowchad's: one that does not mount has
 // every screen missed (the proposal does not mount: …).
 // Writes <out>/shots.json and one JPEG per screen and phone.
-// Exit: 0 every screen asked of a build by name taken, 1 some missed (listed in shots.json), 2 bad input.
+// Exit: 0 every screen asked of a build by name taken, 1 some missed (listed in shots.json), 2 bad input or no browser.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { buildId } from '../../flow-mock/scripts/page.mjs';
 import { serve } from '../../flow-mock/scripts/photograph.mjs';
@@ -90,9 +90,8 @@ async function main(argv) {
   if (!Object.keys(builds).length || !screensFile || !out) throw new ShotError('usage: photograph-mockups.mjs [--build <name>=<folder>]... [--refs <refs.json>] --screens <screens.json> --out <folder>');
   for (const [name, dir] of Object.entries(builds)) if (!fs.existsSync(path.join(dir, 'app.html'))) throw new ShotError(`build ${name}: ${dir} has no app.html`);
   const list = wanted(JSON.parse(fs.readFileSync(screensFile, 'utf8')), builds);
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
   fs.mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch(); const shots = {}; const missed = []; const absent = [];
+  const browser = await browserForScript(); const shots = {}; const missed = []; const absent = [];
   const served = Object.fromEntries(await Promise.all(Object.entries(builds).map(async ([name, dir]) => [name, await serve(dir)])));
   const apart = []; const broken = new Set();
   const base = new Set((refs || []).slice(0, -1).map((r) => r.name)); // only these may be apart
