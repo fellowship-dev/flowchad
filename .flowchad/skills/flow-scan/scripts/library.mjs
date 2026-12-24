@@ -733,6 +733,7 @@ function statics(m, f, n) {
 // The app as people use it: built for them, and their own connection up. A failure told only in development, or only to
 // those who are offline, is not told.
 const LIVE = { 'navigator.onLine': true, 'process.env.NODE_ENV': 'production', 'import.meta.env.DEV': false, 'import.meta.env.PROD': true, 'import.meta.env.MODE': 'production' };
+const ADDRESS = /(?:^|\.)location\.(?:pathname|search|hash|href|host|hostname|origin)$/; // text to look at: nobody goes anywhere by it
 function symMember(m, v, n, name, node) {
   if (v.re && n === 'test') return native(n, ([x = UNDEF]) => (x.k === 'lit' && typeof x.v === 'string' ? bool(new RegExp(v.re.pattern, v.re.flags.replace(/[gy]/g, '')).test(x.v)) : sym(`${v.id}.test(${cut(m.ser(x))})`, { bool: true })));
   if (Object.hasOwn(LIVE, `${v.id}.${n}`)) return lit(LIVE[`${v.id}.${n}`]);
@@ -749,7 +750,7 @@ function symMember(m, v, n, name, node) {
   if (v.id === 'Promise') return null;
   if (v.id === 'JSON' && n === 'stringify') return native(n, ([x = UNDEF]) => sym(`JSON.stringify(${cut(m.ser(x))})`, { of: x }));
   if (v.full && n === 'length') return sym(`${v.id}.length`, { t: true, pos: true });
-  if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && !/location|history|router|navigat/i.test(v.id)) return native(n, (a) => sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {}));
+  if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && (ADDRESS.test(v.id) || !/location|history|router|navigat/i.test(v.id))) return native(n, (a) => sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {}));
   if (LIST.test(n) && !/^(?:push|entries|keys|values|with|fill|find|at|join|replace)$/.test(n) && !ITSELF.test(v.id)) return list(m, v, n, node);
   return null;
 }

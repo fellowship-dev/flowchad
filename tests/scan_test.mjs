@@ -2030,6 +2030,14 @@ test('a toast of the app made around one of a package has what that one has, and
   const silent = { 'its own error only logs': `Object.assign(${say}, theirs, ${mute})`, 'the same in two steps': `Object.assign(Object.assign(${say}, theirs), ${mute})`, 'the last of three': `Object.assign({}, theirs, ${own}, ${mute})`, 'spread first': `{ ...theirs, ...${mute} }`, 'an object of the app': `Object.assign(${say}, ${own}, { ...${mute} })`, 'a client': `Object.assign(${say}, axios, ${own})`, 'a log': `Object.assign(${say}, log, ${own})` };
   for (const [name, is] of Object.entries(silent)) assert.deepEqual(kinds(made(`${T}import axios from 'axios'; import log from 'loglevel';\nexport const toast = ${is};`)), ['quiet'], name);
 });
+test('looking at the address of the page is not leaving it', ({ app }) => {
+  const page = (then) => `import { useEffect, useRef, useState } from 'react'; import { toast } from 'sonner';
+export function Cup() { const [busy, setBusy] = useState(null); const here = useRef(false); useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const send = async () => { setBusy('cup'); try { const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no'); ${then} } catch { toast.error('Could not save it.'); } finally { if (here.current) setBusy(null); } };
+  return <button disabled={busy !== null} onClick={send}>Save cup</button>; }`; const deps = { react: '19', sonner: '2' };
+  for (const look of ["window.location.pathname.startsWith('/admin')", "location.search.includes('quiet')", "location.pathname.replace('/a', '') === '/b'"]) assert.deepEqual(kinds(app(page(`if (!${look}) toast.success('Saved.');`), deps)), [], look);
+  assert.deepEqual(kinds(app(page("window.location.replace('/cups');"), deps)), ['stuck']);
+});
 test('an error class that takes on fields under names nobody knows is still an error', ({ app, scan }) => {
   only(app("class Broken extends Error { constructor(name, value) { super('no'); this[name] = value; } }\nexport function Cup({ name }) { return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Broken(name, 1); } catch (e) { console.error(e); } }}>Delete cup</button>; }", { react: '19' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
 });
