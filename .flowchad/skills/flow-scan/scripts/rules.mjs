@@ -463,7 +463,7 @@ export class Scan {
     const id = (e) => `${e.type} ${e.node ? spot(e.node) : ''}`;
     for (const e of good.log) { if (e.may) sometimes.add(id(e)); else ok.add(id(e)); if (e.slot && e.val) { if (!states.has(e.slot)) { states.set(e.slot, new Map()); always.set(e.slot, new Set()); } const all = leaves(e.val); for (const v of all) if (!e.may || v.k === 'lit') states.get(e.slot).set(m.ser(v), v); if (!e.may && all.length === 1) always.get(e.slot).add(m.ser(all[0])); } if (e.type === 'dom' && !e.may) ok.add(`${e.key} ${m.ser(e.val)}`); }
     const fresh = (e) => !ok.has(id(e)) && !(e.may && !e.when.length && sometimes.has(id(e)));
-    let unsure = false; const out = { told: false, part: false, unsure: false, done: null, reverts: false }; const tells = [];
+    let unsure = false; let alike = false; const out = { told: false, part: false, unsure: false, done: null, reverts: false }; const tells = [];
     const before = new Map();
     let asked = !q; for (const e of bad.log) {
       if (q && e.type === 'request' && e.key === q.key) asked = true; // what was said before it was about something else
@@ -476,7 +476,7 @@ export class Scan {
         case 'state': {
           if (this.unread(e.slot)) { out.kept = e.slot.name; break; }
           const other = states.get(e.slot) || new Map(); const sure = always.get(e.slot); const init = m.ser(e.slot.init ?? UNDEF); const was = h?.assume?.get(`=${e.slot.key}`);
-          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s)) { out.bad = true; continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { unsure = out.alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
+          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s)) { out.bad = true; continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
           break;
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
@@ -498,15 +498,17 @@ export class Scan {
     if (h && rejects && !(h.native || h.host)) unsure = true; // given to a package's component, which may show it
     if (h && rejects && this.global.rejection) unsure = true;
     if (h && h.attr === 'action') unsure = true;
-    out.unsure = unsure; out.rejects = !!rejects;
+    out.alike = alike && !out.done && !out.bad; // a fault the same press shows plainly is reported, not left as this doubt
+    out.unsure = unsure || out.alike; out.rejects = !!rejects;
     return out;
   }
 
   // A value the failure leaves, that a run that worked leaves on some of its paths only (an answer that is not the
   // expected one ends where a lost connection does). Its screen is drawn, beside the one before the press and the one
-  // each other path of that run gives. 'sorry': it adds a line that says something went wrong, so the person is told.
-  // 'unsure': it adds lines, none of failure and none of success, so the scan cannot tell. null: it is no screen of
-  // its own, or it says it worked, or there is no screen to draw; the value tells nobody, as when every path leaves it.
+  // each other path of that run gives. 'sorry': it adds a line that says something went wrong and none that says it
+  // worked, so the person is told. 'unsure': it adds lines of neither kind, or of both, so the scan cannot tell.
+  // null: it is no screen of its own, or it only says it worked, or there is no screen to draw; the value tells
+  // nobody, as when every path leaves it.
   apart(slot, v, rest, r, h) {
     if (!r || r.effect || !slot.state || v.k !== 'lit') return null;
     const was = h?.assume?.get(`=${slot.key}`);
@@ -514,7 +516,8 @@ export class Scan {
     const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
     if (!mine || others.some((o) => !o || o.text === mine.text)) return null;
     const known = new Set(others.flatMap((o) => o.said)); const added = mine.said.filter((w) => !known.has(w));
-    return added.some((w) => SORRY.test(w)) ? 'sorry' : added.some((w) => DONE.test(w)) ? null : 'unsure';
+    const sorry = added.some((w) => SORRY.test(w)); const done = added.some((w) => DONE.test(w) && !SORRY.test(w));
+    return sorry && !done ? 'sorry' : done && !sorry ? null : 'unsure';
   }
 
   // State nothing reads, when the source shows it plainly: its name is never used again, or it only leaves a hook and
