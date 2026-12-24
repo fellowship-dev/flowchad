@@ -1670,15 +1670,16 @@ export function Cup() { return <button onClick={() => { cups.deleteCup({ id: 1 }
 export const leave = () => auth.signIn.email({ email: 'a' }); export const go = () => signOut(); export const who = () => auth.useSession();
 export function Cup() { return <button onClick={async () => { await fetch('/api/cup', { method: 'DELETE' }); }}>Delete cup</button>; }`, { react: '19', 'better-auth': '1' }); assert.deepEqual(count(), [3, 1]);
 });
-test('what one press puts in an object under a name nobody knows is gone when the next one is tried', ({ app }) => {
-  const mark = '<button onClick={() => { pending[id] = true; }}>Mark</button>'; const save = "<button onClick={async () => { if (Object.keys(pending).length > 0) return; await fetch('/api/cups', { method: 'POST' }); }}>Save cup</button>";
-  const says = (a, b) => app(`const pending = {};\nexport function Cup({ id }) { return <>${a}${b}</>; }`, { react: '19' }).map((f) => f.says).sort();
-  assert.deepEqual(says(mark, save), says(save, mark)); assert.match(says(mark, save).join(), /Save cup/);
+test('what one press puts in an object under a name nobody knows is gone when the next one is tried', ({ app, scan }) => {
+  const mark = '<button onClick={() => { pending[id] = true; }}>Mark</button>'; const save = "<button onClick={async () => { if (Object.keys(pending).length === 0) return; await fetch('/api/cups', { method: 'POST' }); }}>Save cup</button>"; const drop = "<button onClick={async () => { await fetch('/api/pot', { method: 'DELETE' }); }}>Delete pot</button>";
+  const says = (...all) => { const found = app(`const pending = {};\nexport function Cup({ id }) { return <>${all.join('')}</>; }`, { react: '19' }).map((f) => f.says).sort(); return [found, scan().read.followed]; };
+  assert.deepEqual(says(mark, save, drop), says(save, mark, drop));
 });
-test('a function kept in a ref is the one of this render', ({ app, scan }) => {
-  only(app(`import { useRef, useState } from 'react';
-export function Cup() { const [name, setName] = useState(''); const save = useRef(async () => { if (!name) return; await fetch('/api/cups', { method: 'POST', body: name }); });
-  return <><input value={name} onChange={(e) => setName(e.target.value)} /><button onClick={() => { save.current(); }}>Save cup</button></>; }`, { react: '19' }), 'quiet'); void scan;
+test('a function kept in a ref is the one the parent gives in this render', ({ app, scan }) => {
+  const f = only(app(`import { useRef } from 'react'; import { toast } from 'sonner';
+function Ask({ onYes, what }) { const yes = useRef(onYes); return <button onClick={() => { yes.current(); }}>{what}</button>; }
+export const Cup = () => <Ask what="Delete cup" onYes={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { toast.error('Could not delete the cup.'); } }} />;
+export const Pot = () => <Ask what="Delete pot" onYes={async () => { try { const r = await fetch('/api/pot', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { console.error(e); } }} />;`, { react: '19', sonner: '2' }), 'quiet'); assert.match(f.says, /Delete pot/); const { read } = scan(); assert.deepEqual([read.asks, read.followed], [2, 2]);
 });
 // One hook of the app in two components: each has its own state and its own function.
 const SEND = `import { useCallback, useEffect, useRef, useState } from 'react';
