@@ -2046,7 +2046,7 @@ test('Supabase: a sign-in call that fails gives data with nothing in it, a table
 });
 
 test('a read that failed and is then asked another way is a doubt; one that is let go is not', ({ app, scan }) => {
-  const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u, o) => { const r = await fetch(u, o); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); const [me, setMe] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{me && <i>{me.name}</i>}{found && <p>{found.name}</p>}</>; }`);
+  const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u, o) => { const r = await fetch(u, o); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); const [me, setMe] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{found && <p>{found.name}</p>}</>; }`);
   press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { try { x = await probe('/b'); } catch {} } setFound(x);"); assert.equal(scan().findings.filter((f) => /cannot be loaded|nothing on the screen/.test(f.says) && f.line === 3 && /\/a/.test(f.says)).length, 0);
   press("try { setFound(await probe('/a')); } catch {}"); assert.equal(only(scan().findings, 'quiet-read').kind, 'quiet-read');
   press("try { setFound(await probe('/a')); } catch { await probe('/errors', { method: 'POST' }); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // a report of the failure is no second way
