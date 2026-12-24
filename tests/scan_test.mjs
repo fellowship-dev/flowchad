@@ -2130,7 +2130,7 @@ test('a server action with two errors: shown for one of them is not shown', ({ a
 test('a server action behind useActionState or a wrapper of a package', ({ app, scan }) => {
   const form = (act, page) => { app({ ...RESULT, 'src/act.ts': `'use server';\nimport { db, auth, update, revalidatePage } from './db'; import { err } from './result'; import { client } from 'some-safe-actions';\n${act}`, 'src/Cup.tsx': `'use client'; import { useActionState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\n${page}` }, { next: '15', react: '19', sonner: '1', 'some-safe-actions': '1' }); return scan().findings.map((f) => f.says).join('\n'); };
   const state = (shown) => `export function Cup() { const [st, act] = useActionState(dropCup, null); return <form action={act}>${shown}<button>Delete cup</button></form>; }`; const act = `export async function dropCup(was, id) { ${TESTED} }`;
-  assert.match(form(act, state('{st && !st.ok && <p>Could not delete it.</p>}')), /connection fails.*server's own errors are shown/); assert.doesNotMatch(form(act, state('')), /server's own errors/);
+  assert.equal(form(act, state('{st && !st.ok && <p>Could not delete it.</p>}')), ''); assert.match(form(act, state('')), /the server answers with an error, nothing on the screen says so/); // a lost connection goes to the error page
   assert.doesNotMatch(form(`export const dropCup = client.action(async (id) => { ${TESTED} });`, `export function Cup() { return <button onClick={async () => { ${SHOWS} }}>Delete cup</button>; }`), /server's own errors/);
 });
 
