@@ -2071,6 +2071,12 @@ test('a press whose good run ends in the same catch is a doubt', ({ app, scan })
   assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
 });
 
+// A press on the next screen is taken from the one before only when the handler holds the same values.
+test('one button on two screens is judged on each: here its failure is told, there it is not', ({ app, scan }) => {
+  const on = (one, two) => app(`import { toast } from 'sonner';\nfunction Save({ onFail }) { return <button onClick={async () => { try { const r = await fetch('/save', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch (e) { onFail?.(e); } }}>Save</button>; }\nexport function One() { return <main><Save ${one} /></main>; }\nexport function Two() { return <main><Save ${two} /></main>; }`);
+  const tells = "onFail={() => toast.error('Could not save')}"; const quiet = () => scan().findings.filter((f) => f.kind === 'quiet').length;
+  on(tells, ''); assert.equal(quiet(), 1); on('', tells); assert.equal(quiet(), 1); on(tells, tells); assert.equal(quiet(), 0);
+});
 test('what is drawn only where two things hold is pressed with each of them known', ({ app, scan }) => {
   const page = (shown) => app({ 'src/P.tsx': `import { useParams } from 'react-router-dom'; export function P() { const { id } = useParams(); const send = async () => { if (id === 'new') { await fetch('/api/create', { method: 'POST' }); return; } try { const r = await fetch('/api/send', { method: 'POST' }); if (!r.ok) throw 1; } catch { alert('No'); } }; return ${shown}; }` });
   page("id && id !== 'new' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
