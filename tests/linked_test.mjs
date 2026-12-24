@@ -20,7 +20,7 @@ let failures = 0;
 // Every script needs input and asks for it (exit 2). The named report scripts
 // are useful run bare: they answer by printing a report, exit 0 or 1, and
 // write nothing to stderr, so a script that prints and then throws still fails.
-const REPORTS = new Set([path.join('flow-walk', 'scripts', 'doctor.mjs')]);
+const REPORTS = new Set([path.join('flow-walk', 'scripts', 'doctor.mjs'), path.join('flow-scan', 'scripts', 'scan.mjs')]);
 const answers = (command, r) => (REPORTS.has(command)
   ? (r.status === 0 || r.status === 1) && r.stdout.trim() !== '' && !r.stderr
   : r.status === 2 && !!r.stderr);

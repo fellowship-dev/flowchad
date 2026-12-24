@@ -1,0 +1,10 @@
+{
+  "name": "flowchad",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Finds the places where a React app leaves people stuck, misled or untold. Reads the source only.",
+  "license": "MIT",
+  "bin": { "flowchad": ".flowchad/skills/flow-scan/scripts/scan.mjs" },
+  "files": [".flowchad/skills/flow-scan"],
+  "engines": { "node": ">=18" }
+}
