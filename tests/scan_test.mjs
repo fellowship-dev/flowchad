@@ -70,6 +70,28 @@ test('1: a list that is gone when its request fails fires, and one that says so 
   none(app(LIST(`if (error) return <p>Could not load your orders.</p>; if (!data?.length) return null; ${rows}`)));
 });
 
+test('a line whose fixed words stay is not called missing: only its value is', ({ app, scan }) => {
+  const rows = '{data?.users?.map((u) => <p key={u.id}>{u.name}<button>Migrate</button></p>)}'; const says = (inside, kind) => { const found = app(LIST(inside)); return only(kind === 'blank' ? scan().aside : found, kind).says; };
+  const bare = says(`return <div><h2>Passwordless users: {data?.total}</h2>${rows}</div>;`, 'gone');
+  assert.match(bare, /“Passwordless users: …” is shown without its value, the list is not on the screen, and nothing says why\.$/);
+  assert.match(says('return <div><p>Members so far: {data?.total}</p></div>;', 'blank'), /“Members so far: …” is shown without its value and nothing says why\.$/);
+  assert.match(says('return <div><p>{data?.total} members</p></div>;', 'blank'), /“… members” is shown without its value/); // the fixed words come after it
+  // Drawn only with the data, the heading does go.
+  assert.match(says(`if (!data?.users?.length) return null; return <div><h2>Passwordless users: {data.total}</h2>${rows}</div>;`, 'gone'), /“Passwordless users: …” is simply not on the screen, the same as when/);
+  // Of two lines that begin alike, one goes.
+  assert.match(says('return <div><h2>Total orders: {data?.total}</h2>{data && <p>Total orders: {data.open}</p>}</div>;', 'blank'), /the part with “Total orders: …” is missing/);
+  // The same word elsewhere is another line.
+  assert.match(says('return <div><p>By the way</p>{data && <p>By {data.name}</p>}</div>;', 'blank'), /the part with “By …” is missing/);
+  // Where one line keeps its words and another goes, the one that goes is named.
+  assert.match(says('return <div><p>Members so far: {data?.total}</p>{data && <p>Last invoice {data.when}</p>}</div>;', 'blank'), /the part with “Last invoice …” is missing/);
+});
+
+test('3: a busy flag that a store holds stays on when this part of the screen is closed', ({ app }) => {
+  const page = (held) => `import { useState } from 'react'; import { create } from 'zustand'; const useCup = create((set) => ({ busy: false, setBusy: (busy) => set({ busy }) }));\nexport function Cup() { ${held} return <button disabled={busy} onClick={async () => { setBusy(true); const r = await fetch('/api/cup', { method: 'POST' }); if (r.ok) setBusy(false); }}>Save cup</button>; }`;
+  assert.match(only(app(page('const { busy, setBusy } = useCup();'), { react: '19', zustand: '4' }), 'stuck').says, /switched off until the page is reloaded, and/);
+  assert.match(only(app(page('const [busy, setBusy] = useState(false);'), { react: '19', zustand: '4' }), 'stuck').says, /switched off until this part of the screen is closed or the page is reloaded, and/);
+});
+
 test('2: an empty state shown after a failure fires, and one behind an error check does not', ({ app }) => {
   const body = '{data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>}';
   const f = only(app(LIST(`return <div>${body}</div>;`)), 'none');
@@ -200,7 +222,7 @@ const ZUSTAND = { react: '19', zustand: '4' };
 test('a button left busy by a lost connection alone says so, and one left busy by any failure names the request', ({ app }) => {
   const page = (body) => `import { useState } from 'react'; import { toast } from 'sonner'; export function Cup() { const [busy, setBusy] = useState(false); return <button disabled={busy} onClick={async () => { setBusy(true); ${body} }}>{busy ? 'Saving…' : 'Save cup'}</button>; }`;
   const send = "const r = await fetch('/api/cup', { method: 'POST' });"; const deps = { react: '19', sonner: '2' };
-  assert.match(only(app(page(`${send} setBusy(false); if (!r.ok) toast.error('Could not save it.');`), deps), 'stuck').says, /: if the connection fails, the button stays switched off.* until the page is reloaded, and nothing says why; the server's own errors are shown\.$/);
+  assert.match(only(app(page(`${send} setBusy(false); if (!r.ok) toast.error('Could not save it.');`), deps), 'stuck').says, /: if the connection fails, the button stays switched off.* until this part of the screen is closed or the page is reloaded, and nothing says why; the server's own errors are shown\.$/);
   assert.match(only(app(page(`${send} setBusy(false);`), deps), 'stuck').says, /: if the connection fails, .* and nothing says why\.$/);
   assert.match(only(app(page(`${send} if (r.ok) setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and nothing says why\.$/);
   assert.match(only(app(page(`${send} if (!r.ok) { toast.error('Could not save it.'); return; } setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and over a lost connection nothing says why\.$/);
@@ -864,7 +886,7 @@ test('3: a busy flag turned on by setIsLoading(!isLoading) and left on after the
   assert.equal(f.rule, 3); assert.equal(f.harm, 5); assert.match(f.says, /if the request fails, the (?:screen stays busy|button stays switched off).* nothing says why\.$/); // a lost connection: no toast
   assert.ok(!app(BILLING('false', PLAIN)).some((x) => /if the server answers with an error, .*nothing (?:on the screen says so|says why)/.test(x.says))); // the toast is shown there
   const told = only(app(BILLING('false', CAUGHT)), 'stuck'); // the toast is shown, and the button still spins
-  assert.match(told.says, /until the page is reloaded\.$/); assert.doesNotMatch(told.says, /nothing says why/);
+  assert.match(told.says, /until this part of the screen is closed or the page is reloaded\.$/); assert.doesNotMatch(told.says, /nothing says why/);
 });
 
 test('3: the same flag put back before the toast, or a toggle that starts on, is not left busy', ({ app }) => {

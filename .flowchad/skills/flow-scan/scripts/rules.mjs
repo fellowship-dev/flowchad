@@ -407,8 +407,8 @@ export class Scan {
       stuck: [4, `If ${what} cannot be loaded, the screen keeps ${v.says ? `saying ${q(v.says)}` : 'showing that it is loading'}${again ? ' while it keeps asking' : turn ? '' : ', for good'}. Nothing says it failed.`, 1],
       none: [4, `If ${what} cannot be loaded, the screen says ${q(v.says)}, as if that were the truth.`, 2],
       other: [3, `If ${what} cannot be loaded, the screen shows ${q(v.says)} as if it were the answer.`, 2],
-      gone: [3, `If ${what} cannot be loaded, ${v.lost ? q(v.lost) : 'the list'} is simply not on the screen, the same as when there is nothing in it.`, 1],
-      blank: [1, `If ${what} cannot be loaded, ${v.lost ? `the part with ${q(v.lost)} is` : 'a part of the page is'} missing and nothing says why.`, 1],
+      gone: [3, `If ${what} cannot be loaded, ${v.lost && v.kept ? `${q(v.lost)} is shown without its value, the list is not on the screen, and nothing says why` : `${v.lost ? q(v.lost) : 'the list'} is simply not on the screen, the same as when there is nothing in it`}.`, 1],
+      blank: [1, `If ${what} cannot be loaded, ${v.lost && v.kept ? `${q(v.lost)} is shown without its value` : `${v.lost ? `the part with ${q(v.lost)}` : 'a part of the page'} is missing`} and nothing says why.`, 1],
       flash: [1, `While ${what} is still loading, the screen already says ${q(v.says)}.`, 2],
     })[v.kind];
     const says = (f) => S(list(f.things, 'or'), f.things.length > 1 ? { ...v, lost: undefined } : v)[1] + (v.early ? ' It also says so while it is still loading.' : '') + still;
@@ -778,7 +778,7 @@ export class Scan {
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), usedAt: feature(q, h), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
     const reads = !q.write; const clip = /clipboard/.test(q.what); const home = homeOf(base.node) || (h.fn.node?.mod ? h.fn.node : base.node);
     if (heard.bad) { this.add({ ...base, rule: 1, kind: 'body', harm: 3, says: `${what}: when ${server}, the error is kept as if it were the answer.`, node: here, sure: 'medium', key: `body ${spot(here)}` }); return; }
-    if (stuck) { this.add({ ...base, rule: 3, kind: 'stuck', harm: 5, says: `${what}: if ${heard.frees ? cut : server}, the ${stuck.how === 'dead' ? 'button stays switched off' : 'screen stays busy'}${stuck.says ? ` at “${stuck.says}”` : ''} until the page is reloaded${heard.told ? '' : net === true && !heard.frees ? ', and over a lost connection nothing says why' : ', and nothing says why'}${heard.frees ? also : ''}.`, node: here, sure: heard.unsure ? 'medium' : 'high', key: `stuck ${stuck.slot.key}`, note: `${stuck.slot.name || stuck.slot.key} is set before the request and not put back when it fails` }); return; }
+    if (stuck) { this.add({ ...base, rule: 3, kind: 'stuck', harm: 5, says: `${what}: if ${heard.frees ? cut : server}, the ${stuck.how === 'dead' ? 'button stays switched off' : 'screen stays busy'}${stuck.says ? ` at “${stuck.says}”` : ''} until ${stuck.slot.shared ? '' : 'this part of the screen is closed or '}the page is reloaded${heard.told ? '' : net === true && !heard.frees ? ', and over a lost connection nothing says why' : ', and nothing says why'}${heard.frees ? also : ''}.`, node: here, sure: heard.unsure ? 'medium' : 'high', key: `stuck ${stuck.slot.key}`, note: `${stuck.slot.name || stuck.slot.key} is set before the request and not put back when it fails` }); return; }
     if (heard.done) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked${quoted(heard.done, this.m)}.`, node: [...heard.done.stack, heard.done.node].find((n) => n.mod === here.mod && n !== h.node) || heard.done.node, sure: 'high', key: `done ${at(here)}` }); return; }
     const claim = q.write && this.claims(clip ? bad.log : bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key)), r); // “Copied!” drawn without waiting for the answer
     if (claim) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked: “${claim}”.`, node: here, sure: 'high', key: `done ${at(here)}` }); return; }
@@ -878,6 +878,7 @@ function asking(n) {
 // How an address begins, as far as it is written out; null when this is no text at all.
 const opening = (n) => (n?.type === 'StringLiteral' ? (/[/:]/.test(n.value) ? n.value : null) : n?.type === 'TemplateLiteral' ? (n.quasis.some((q) => /\//.test(q.value.raw)) ? n.quasis[0].value.raw : null) : n?.type === 'BinaryExpression' && n.operator === '+' ? opening(n.left) : null);
 
+const letters = (s) => s.replace(/[^\p{L}]+/gu, ' ').trim();
 // What the failed state looks like next to the others.
 function judge(s, key) {
   const { error: E, pending: P, none: Z, full: F } = s;
@@ -898,14 +899,17 @@ function judge(s, key) {
   if (none) return { kind: 'none', says: none.s, early: early(none), sure: true };
   const other = claim.find((w) => !has(f, w) && /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s));
   if (other) return { kind: 'other', says: other.s, early: early(other) };
-  const lost = f.find((w) => !has(e, w) && w.s.length > 3 && !EMPTY.test(w.s) && !SORRY.test(w.s));
+  const alike = (all, w) => all.filter((x) => letters(x.s) === letters(w.s)).length; // a line that keeps its fixed words lost only its value
+  const stays = (w) => w.s.includes(GAP) && !!letters(w.s) && alike(e.filter((x) => !x.may || w.may), w) >= alike(f, w);
+  const less = f.filter((w) => !has(e, w) && w.s.length > 3 && !EMPTY.test(w.s) && !SORRY.test(w.s)); const [lost] = less;
   const gone = treeText(E.tree).length < treeText(F.tree).length;
   if (!gone) return { kind: 'same' };
   const rows = (x) => nodes(x.tree, (n) => n.kids.some((k) => k.t === 'more') && treeText(n.kids).includes(`one of answer of ${key}`)).length;
   const head = f.length && nodes(F.tree, (n) => n.host && /^(?:h[1-6]|legend|caption)$/.test(n.name)).map((n) => words(n.kids)[0]).find((w) => w && !has(e, w) && !/⋯/.test(w.s));
   const start = lost && lost.s.split(GAP)[0].trim(); // the words before the first thing nobody can know
-  if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), sure: E.text === P.text };
-  return { kind: 'blank', lost: lost?.s, sure: E.text === Z.text };
+  if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), kept: !head && !!lost && stays(lost), sure: E.text === P.text };
+  const part = less.find((w) => !stays(w)); // what does go is named first
+  return { kind: 'blank', lost: (part || lost)?.s, kept: !part, sure: E.text === Z.text };
 }
 const PRESSED = /^on(?!Error|Load)\w*(?:click|press|submit|select|change|input|toggle|action|key|pointer(?:down|up)|mouse(?:down|up)|touch)/i; // what a person does to a control
 const EMPTY = /\b(?:no|none|nothing|not|never|empty|yet|0|zero|nobody|ningún|sin|aún)\b|n.t\b|\b(?:add|create|connect|start)\b.*\b(?:your|first)\b/i;
