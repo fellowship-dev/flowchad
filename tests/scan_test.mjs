@@ -204,6 +204,14 @@ test('a button left busy by a lost connection alone says so, and one left busy b
   assert.match(only(app(page(`${send} if (r.ok) setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and nothing says why\.$/);
   assert.match(only(app(page(`${send} if (!r.ok) { toast.error('Could not save it.'); return; } setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and over a lost connection nothing says why\.$/);
 });
+test('a press that sends several requests: the report names the one that fails without a word', ({ app }) => {
+  const page = (after) => `import { toast } from 'sonner'; const api = { removeCup: async () => { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); }, restock: async () => { const r = await fetch('/api/stock', { method: 'POST' }); if (!r.ok) throw new Error('no'); } };\nexport const Cup = () => <button onClick={async () => { ${after} }}>Delete cup</button>;`; const deps = { react: '19', sonner: '2' };
+  assert.match(only(app(page("try { await api.removeCup(); } catch { toast.error('Could not delete it.'); return; } await api.restock();"), deps), 'quiet').says, /restock/);
+  const two = `import { removeCup, restock } from './api'; import { toast } from 'sonner';\nexport const Cup = () => <button onClick={async () => { try { await removeCup('/api/cup'); } catch { toast.error('Could not delete it.'); return; } await restock('/api/stock'); }}>Delete cup</button>;`;
+  const api = "const send = async (url, method) => { const r = await fetch(url, { method }); if (!r.ok) throw new Error('no'); };\nexport const removeCup = (url) => send(url, 'DELETE');\nexport const restock = (url) => send(url, 'POST');";
+  const f = only(app({ 'src/api.ts': api, 'src/App.tsx': two }, deps), 'quiet'); assert.equal(f.says, 'Pressing “Delete cup”: if “restock” fails, nothing on the screen says so.');
+  assert.equal(only(app({ 'src/api.ts': api, 'src/App.tsx': two.replace("await restock('/api/stock');", '').replace(" } catch { toast.error('Could not delete it.'); return; }", ' } catch {}') }, deps), 'quiet').says, 'Pressing “Delete cup”: if the request fails, nothing on the screen says so.');
+});
 test('1: the !ok path tells and throws, the rejected fetch reaches no catch: the fault names the lost connection and not the server', ({ app }) => {
   const f = only(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(BARE), 'src/App.tsx': REMOVE }, ZUSTAND), 'quiet');
   assert.equal(f.rule, 1); assert.equal(f.harm, 4);
