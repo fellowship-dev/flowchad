@@ -232,14 +232,14 @@ function settingsOf(repo, dir) {
   const main = (mod) => { let out = null; for (const x of mod?.ast.program.body || []) if (x.type === 'ExportDefaultDeclaration') out = x.declaration; else if (x.expression?.type === 'AssignmentExpression' && x.expression.left.object?.name === 'module') out = x.expression.right; return out; };
   const required = (n) => (n?.type === 'CallExpression' && n.callee.name === 'require' && text(n.arguments[0]) ? open(n.mod, text(n.arguments[0])) : null);
   // The one value a name is given, here or in another file of the repository.
-  const named = (name, mod) => {
-    const all = [];
+  const named = (name, mod, deep = 0) => {
+    const all = []; if (deep > 9) return null;
     visit(mod.ast.program, (n) => {
       if (isFn(n)) for (const p of n.params) visit(p, (x) => { if (x.type === 'Identifier' && x.name === name) all.push(null); return true; });
       if (n.type === 'FunctionDeclaration' && n.id?.name === name) all.push(n);
       if (n.type === 'VariableDeclarator' && n.id.name === name) all.push(n.init);
-      if (n.type === 'VariableDeclarator' && n.id.type === 'ObjectPattern' && n.id.properties.some((x) => x.value?.name === name)) { const to = required(n.init); const key = keyName(n.id.properties.find((x) => x.value?.name === name)); all.push(to ? prop(bare(main(to)), key)?.value ?? named(key, to) : null); }
-      if (n.type === 'ImportDeclaration') for (const x of n.specifiers) if (x.local.name === name) { const to = open(mod, n.source.value); all.push(!to ? null : x.type === 'ImportDefaultSpecifier' ? main(to) : x.imported ? named(x.imported.name, to) : null); }
+      if (n.type === 'VariableDeclarator' && n.id.type === 'ObjectPattern' && n.id.properties.some((x) => x.value?.name === name)) { const to = required(n.init); const key = keyName(n.id.properties.find((x) => x.value?.name === name)); all.push(to ? prop(bare(main(to)), key)?.value ?? named(key, to, deep + 1) : null); }
+      if (n.type === 'ImportDeclaration') for (const x of n.specifiers) if (x.local.name === name) { const to = open(mod, n.source.value); all.push(!to ? null : x.type === 'ImportDefaultSpecifier' ? main(to) : x.imported ? named(x.imported.name, to, deep + 1) : null); }
       return true;
     });
     return all.length === 1 ? bare(all[0]) : null;
@@ -269,8 +269,8 @@ function settingsOf(repo, dir) {
       const v = named(n.name, n.mod); if (v) more(v); else lost();
       visit(n.mod.ast.program, (x) => { if (x.type === 'CallExpression' && x.callee.object?.name === n.name && /^(?:push|unshift)$/.test(x.callee.property.name)) for (const a of x.arguments) more(a.type === 'SpreadElement' ? a.argument : a, true); else if (x.type === 'AssignmentExpression' && x.left.name === n.name) more(x.right, true); return true; });
     } else if (n.type === 'CallExpression') {
-      const how = n.callee.property?.name; const f = n.callee.type === 'Identifier' && n.callee.name !== 'require' ? value(n.callee) : null; const to = required(n);
-      if (/^(?:concat|filter|flat)$/.test(how)) { more(n.callee.object, maybe || how === 'filter' && n.arguments[0]?.name !== 'Boolean'); if (how === 'concat') n.arguments.forEach((a) => more(a.type === 'SpreadElement' ? a.argument : a)); } else if (/^(?:map|flatMap)$/.test(how) && isFn(n.arguments[0])) more(n.arguments[0]); else if (isFn(f)) more(f); else if (to && main(to)) more(main(to)); else lost();
+      const how = n.callee.property?.name; const f = n.callee.type === 'Identifier' && n.callee.name !== 'require' ? value(n.callee) : null; const to = required(n); const again = isFn(f) ? f : to && main(to); if (again) { if (seen.has(again)) return; seen.add(again); }
+      if (/^(?:concat|filter|flat)$/.test(how)) { more(n.callee.object, maybe || how === 'filter' && n.arguments[0]?.name !== 'Boolean'); if (how === 'concat') n.arguments.forEach((a) => more(a.type === 'SpreadElement' ? a.argument : a)); } else if (/^(?:map|flatMap)$/.test(how) && isFn(n.arguments[0])) more(n.arguments[0]); else if (again) more(again); else lost();
     } else lost();
   };
   const look = (mod, vercel, deep = 0) => {
@@ -346,7 +346,7 @@ export function deadLinks(repo, found, late = () => false) {
     for (const s of apps()) for (const r of s.rules) {
       const by = takes(s, r, p, how); if (!by) continue;
       let to = r.to.split(/[?#]/)[0]; if (s.locales.includes(split(to)[0])) to = `/${split(to).slice(1).join('/')}`; to = to.replace(/:\w+(?![\w(*+?])/g, '\0');
-      const there = deep > 4 || r.whole || r.to.includes('\0') || !/^\/(?![/\0]|$)[^:*+(){}$]*$/.test(to) ? 'yes' : answers(to, 'link', () => [s], deep + 1); // only an address of the app's own can be looked up
+      const there = deep > 2 || r.whole || r.to.includes('\0') || !/^\/(?![/\0]|$)[^:*+(){}$]*$/.test(to) ? 'yes' : answers(to, 'link', () => [s], deep + 1); // only an address of the app's own can be looked up
       if (there === 'yes' && by === 'yes') return 'yes'; if (there) best = 'perhaps'; else if (by === 'yes' && r.kind === 'redirects') break;
     }
     return best;

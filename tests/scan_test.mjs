@@ -988,6 +988,7 @@ test('6: settings kept in a list, in another file, or in vercel.json are read, a
   is(go(next("export default { async redirects() { return ['a', 'b'].map((x) => ({ source: `/old/${x}`, destination: '/cups' })); } };"), ['/old/a', '/nope']), ['/nope'], 1); // what the list holds is not worked out
   is(go(next("import { load } from 'some-kit'; export default { async redirects() { return load(); } };"), links), [], 2);
   is(go(next("import { load } from 'some-kit'; export default { async rewrites() { return [...(await load())]; } };"), links), [], 2);
+  is(go({ ...next("import { list } from './a'; const all = () => [...all(), ...all(), ...list]; export default { redirects: async () => all() };"), 'a.ts': "import { list } from './b'; export { list };", 'b.ts': "import { list } from './a'; export { list };" }, links), [], 2); // files that name each other in a ring
   is(go({ 'vercel.json': '{ "redirects": [{ "source": "/chat", "destination": "https://chat.example/x" }], "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }' }, links), ['/nope']);
 });
 test('6: a redirect helps the links of its own app only', (t) => {
