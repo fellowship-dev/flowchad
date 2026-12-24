@@ -15,13 +15,7 @@ FlowChad is updated by whatever installed it. Do not block on this; proceed with
 - Claude Code plugin (skills show as `/flowchad:…`): `claude plugin update flowchad`
 - `skills` CLI (skills in `.claude/skills/`, `.agents/skills/` or similar): `npx skills update`; if it reports "up to date" for a project install, `npx skills add Fellowship-dev/flowchad --skill '*'` again
 
-An older vendored copy has `.flowchad/.version` and `scripts/check-updates.sh`; only then run the check:
-
-```bash
-if [ -f ".flowchad/.version" ] && [ -f "scripts/check-updates.sh" ]; then
-  bash scripts/check-updates.sh
-fi
-```
+An older copy with a `.flowchad/.version` file has no way to update itself: install one of the two ways above, then remove the old copy's `.flowchad/skills/`, and keep `.flowchad/flows/` and `config.yml`, which are the project's own.
 
 ## Phase 1: Auto-Discovery (no user input)
 
@@ -97,10 +91,11 @@ grep -r "app\.\(get\|post\|put\|delete\|route\)" --include="*.ts" --include="*.j
 
 ### 1e. Detect i18n Configuration
 
-Run `scripts/detect-i18n.sh` (relative to the project root) to auto-detect supported locales:
+From the project root, let this skill's own script find the supported locales:
 
 ```bash
-bash scripts/detect-i18n.sh .
+flowchad_skill() { for d in "${CLAUDE_SKILL_DIR}/.." .flowchad/skills .claude/skills .agents/skills "$HOME/.claude/skills" "$HOME/.agents/skills" $(ls -dt "$HOME"/.claude/plugins/cache/*/flowchad/*/.flowchad/skills 2>/dev/null); do for f in "$@"; do [ -f "$d/$f" ] && { echo "$(cd "$(dirname "$d/$f")" && pwd)/${f##*/}"; return 0; }; done; done; return 1; }
+bash "$(flowchad_skill flowchad-setup/scripts/detect-i18n.sh)" .
 # Output: space-separated locale codes, e.g. "en" or "en es fr"
 ```
 
@@ -221,7 +216,7 @@ credentials:
 analytics:
   provider: {mixpanel|posthog|none}
 
-# Detected by /flowchad-setup via scripts/detect-i18n.sh
+# Detected by /flowchad-setup via detect-i18n.sh
 # [en] = English-only site. [en, es] = locale-prefixed routes exist for /es/*.
 locales: [{detected_locales_csv}]
 
@@ -254,7 +249,7 @@ name: New user signs up with email and password and lands on the dashboard
 url: {start_url}
 tags: [{category}]
 priority: P0
-locales: [{detected_locales_csv}]  # from scripts/detect-i18n.sh
+locales: [{detected_locales_csv}]  # from detect-i18n.sh
 context:
   user: new_account
   auth: logged_out
@@ -276,7 +271,7 @@ name: Visitor loads the homepage and sees the hero section with CTA
 url: {route_path}
 tags: [auto-generated]
 priority: P2
-locales: [{detected_locales_csv}]  # from scripts/detect-i18n.sh
+locales: [{detected_locales_csv}]  # from detect-i18n.sh
 context:
   user: anonymous
   auth: logged_out
