@@ -28,11 +28,17 @@ export class Thrown { constructor(value, crash = null) { this.value = value; thi
 export class Paused {}
 export class TooMuch {}
 
-function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0; return h.toString(36); }
+function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 // A long name cut short: it still says whether it is made of the failure.
-export function brief(s, max) { return s.length > max ? `${s.slice(0, max / 2)}~${hash(s)}${HINGE.test(s) ? ' of the error' : ''}` : s; }
+const tails = new Map(); // the ends of the last few thousand: the same long names come again in every run
+export function brief(s, max) {
+  if (s.length <= max) return s; let end = tails.get(s);
+  if (end === undefined) { if (tails.size > 4000) tails.clear(); end = `~${hash(s)}${HINGE.test(s) ? ' of the error' : ''}`; tails.set(s, end); }
+  return s.slice(0, max / 2) + end;
+}
 export const isFn = (v) => v?.k === 'fn' || v?.k === 'native';
 const LISTS = /^(?:columns|columnDefs|items|menu|actions|buttons|tabs)$/; // what a package is given to draw entry by entry
+const may = (e) => (e.may ? e : { ...e, may: true }); // the same event, on one side only
 export const isLit = (v, x) => v.k === 'lit' && v.v === x;
 // The two sides of a conditional are compared, and named, by their text. A value changed under one condition after
 // another doubles each time, so the text is kept in full only up to LONG characters. Longer than that, a conditional
@@ -73,7 +79,7 @@ export function kindOf(m, v, name, cls) {
   return v.from ? name === ({ fetch: 'TypeError', axios: 'AxiosError' }[v.from] ?? v.from) : undefined;
 }
 export const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id; }; // what a value was reached through, without what was given on the way; a lone bracket in a text leaves some of that in
-const SHORT = Symbol('optional chain stopped');
+const SHORT = Symbol('optional chain stopped'); const NONE = Symbol('nothing stood there');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
 // What a server action hands back when its work failed, and when it went well: `return { error }` from a `catch` around the
@@ -164,18 +170,19 @@ export class Machine {
   apply(writes) { for (const [slot, v] of writes) this.write(slot, v); }
 
   side(c, yes, run) {
-    const before = this.assume; const start = this.log.length; const r = { val: null };
-    this.assume = this.given(c, yes);
-    if (c.eq && yes !== !!c.neg) this.assume.set(`=${c.eq.id}`, c.eq.v);
+    const before = this.assume; const mark = before.trail?.length || 0; const when = this.hinges(); const { snap } = before; const start = this.log.length; const r = { val: null };
+    const back = () => { this.assume = before; for (const t = before.trail; t.length > mark;) { const [k, was] = t.pop(); if (was === NONE) before.delete(k); else before.set(k, was); } before.when = when; before.snap = snap; };
+    this.given(c, yes);
+    if (c.eq && yes !== !!c.neg) this.taken(`=${c.eq.id}`, c.eq.v);
     this.open();
-    try { r.val = run(); } catch (e) { if (e instanceof Thrown) r.thrown = e; else if (e instanceof Paused) r.paused = e; else { this.close(); this.assume = before; throw e; } }
+    try { r.val = run(); } catch (e) { if (e instanceof Thrown) r.thrown = e; else if (e instanceof Paused) r.paused = e; else { this.close(); back(); throw e; } }
     r.hit = this.hit.v; r.failed = this.failed.v;
-    r.writes = this.close(); r.events = this.log.splice(start); this.assume = before;
+    r.writes = this.close(); r.events = this.log.splice(start); back();
     return r;
   }
   take(r, c = null, yes = true) {
     this.apply(r.writes); this.log.push(...r.events);
-    if (c) this.assume = this.given(c, yes);
+    if (c) this.given(c, yes);
     if (r.paused) throw r.paused;
     if (r.thrown) throw r.thrown;
     return r.val;
@@ -189,7 +196,6 @@ export class Machine {
       x ??= this.unwritten(slot); y ??= this.unwritten(slot);
       this.write(slot, this.either(c, x, y));
     }
-    const may = (e) => ({ ...e, may: true });
     this.log.push(...a.events.map(may), ...b.events.map(may));
   }
   // `initial` is 'own' where only what the component keeps itself is as it starts: a store has lived longer than the screen.
@@ -203,7 +209,7 @@ export class Machine {
     if (a.paused || b.paused) return this.take(a.paused ? a : b);
     if (a.thrown || b.thrown) {
       if (a.thrown && b.thrown) return this.both(c, a, b);
-      const bad = a.thrown ? a : b; const good = a.thrown ? b : a; if (this.failed.v) this.log.push(...good.events.map((e) => ({ ...e, may: true })));
+      const bad = a.thrown ? a : b; const good = a.thrown ? b : a; if (this.failed.v) this.log.push(...good.events.map(may));
       return this.failed.v ? this.take(bad, c, bad === a) : this.take(good, c, good === a);
     }
     this.merge(c, a, b);
@@ -325,10 +331,14 @@ export class Machine {
   note(type, more) { this.log.push({ type, failed: this.failed.v, hit: this.hit.v, stack: this.stack.slice(), when: this.hinges(), ...more }); }
   // What is taken for granted here about the failure itself, as [condition, side].
   hinges() { return (this.assume.when ||= [...this.assume].filter(([k, v]) => typeof v === 'boolean' && HINGE.test(k) && !k.startsWith('='))); }
-  given(c, yes) { // what is taken for granted, and this side of one more condition
-    const side = yes !== !!c.neg; const when = this.hinges(); const out = new Map(this.assume).set(c.key, side);
-    if (c.halves?.side === side) for (const [half, holds] of c.halves.of) if (!out.has(half.key)) out.set(half.key, holds !== !!half.neg);
-    out.when = HINGE.test(c.key) ? [...when.filter((w) => w[0] !== c.key), [c.key, side]] : when; return out;
+  // What is taken for granted is one map: a side writes its own into it, keeps a trail of what stood there, and puts
+  // that back at its end (a copy at every fork was a sixth of the whole time). Who keeps it takes `taking()`.
+  taken(key, v) { const m = this.assume; (m.trail ||= []).push([key, m.has(key) ? m.get(key) : NONE]); m.set(key, v); m.snap = null; }
+  taking() { return (this.assume.snap ||= new Map(this.assume)); }
+  given(c, yes) { // this side of one more condition is taken for granted too
+    const side = yes !== !!c.neg; const when = this.hinges(); const out = this.assume; this.taken(c.key, side);
+    if (c.halves?.side === side) for (const [half, holds] of c.halves.of) if (!out.has(half.key)) this.taken(half.key, holds !== !!half.neg);
+    out.when = (c.hinge ??= HINGE.test(c.key)) ? [...when.filter((w) => w[0] !== c.key), [c.key, side]] : when;
   }
 
   // ---------- names ----------
@@ -447,7 +457,7 @@ export class Machine {
     if (r.hit && !this.hit.v) return this.take(r, m.c, false);
     if (r.paused) return this.take(r);
     if (r.thrown) { if (this.failed.v) return this.take(r, m.c, false); this.apply(m.writes); return { t: m.as, v: m.v }; }
-    const c = r.val; r.events = r.events.map((e) => ({ ...e, may: true }));
+    const c = r.val; r.events = r.events.map(may);
     if (!c) { this.take(r); return m; }
     if (m.as !== 'return' || (c.t !== 'return' && c.t !== 'maybe')) { this.take(r); return c.t === 'return' ? { t: 'maybe', as: 'return', c: { ...m.c, neg: !m.c.neg }, v: c.v, writes: new Map() } : c; }
     if (c.t === 'maybe') { this.take(r); return { ...m, c: { key: `${m.c.key}|${c.c.key}` }, v: this.either(m.c, m.v, c.v) }; }
@@ -461,7 +471,7 @@ export class Machine {
     if (a.thrown || b.thrown) {
       if (a.thrown && b.thrown) return this.both(c, a, b);
       const pick = a.thrown ? (this.failed.v ? a : b) : (this.failed.v ? b : a);
-      if (this.failed.v) this.log.push(...(pick === a ? b : a).events.map((e) => ({ ...e, may: true })));
+      if (this.failed.v) this.log.push(...(pick === a ? b : a).events.map(may));
       return this.take(pick, c, pick === a);
     }
     const [x, y] = [a.val, b.val];
@@ -473,7 +483,7 @@ export class Machine {
       return x;
     }
     const [gone, stay] = x ? [a, b] : [b, a];
-    this.take(stay); this.log.push(...gone.events.map((e) => ({ ...e, may: true })));
+    this.take(stay); this.log.push(...gone.events.map(may));
     const left = gone.val;
     const here = x ? c : { ...c, neg: !c.neg };
     return left.t === 'maybe' ? { ...left, c: { key: `${c.key}&${left.c.key}` } } : { t: 'maybe', as: left.t, c: here, v: left.v ?? UNDEF, writes: gone.writes };
@@ -813,7 +823,7 @@ export class Machine {
     if (/^on(?!message|open$|error|close$|load|progress|timeout|abort|readystate)[a-z]+$/.test(String(name)) && (v.k === 'fn' || v.k === 'native')) { this.listen({ fn: v, attr: String(name), el: o, node, host: true }); return; }
     if (/^location\b|^window\.location/.test(key)) this.note('go', { key, val: v, node }); else this.note('dom', { key, slot: s, val: v, node });
   }
-  listen(h) { if (h.fn.k === 'fn' || h.fn.k === 'native') this.handlers.push({ assume: new Map(this.assume), contexts: this.contexts.slice(), frames: this.frames.slice(), ...h }); }
+  listen(h) { if (h.fn.k === 'fn' || h.fn.k === 'native') this.handlers.push({ assume: this.taking(), contexts: this.contexts.slice(), frames: this.frames.slice(), ...h }); }
 
   // ---------- calls ----------
 
@@ -955,7 +965,7 @@ export class Machine {
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
   request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false, of = null }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
-    this.note('request', { key, node, what, of, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, by: this.by, frames: this.frames.slice(), given: this.assume });
+    this.note('request', { key, node, what, of, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, by: this.by, frames: this.frames.slice(), given: this.taking() });
     const full = sym(this.answerId(node), { t: true, full: true });
     if (this.mode?.key !== key) return this.mode?.rest && this.hit.v ? PENDING : ok(value ?? full); // sent beside the one that waits, it waits too
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);
@@ -1002,7 +1012,7 @@ export class Machine {
       case 'lit': return v.v === null || v.v === undefined || typeof v.v === 'boolean' || v.v === '' ? [] : [{ t: 'text', s: String(v.v) }];
       case 'cond': {
         const a = this.side(v.c, true, () => this.draw(v.a)); const b = this.side(v.c, false, () => this.draw(v.b));
-        for (const r of [a, b]) { if (r.paused) throw r.paused; this.log.push(...r.events.map((e) => ({ ...e, may: true }))); }
+        for (const r of [a, b]) { if (r.paused) throw r.paused; this.log.push(...r.events.map(may)); }
         const [x, y] = [a, b].map((r) => (r.thrown ? (r.thrown.crash ? [{ t: 'crash', ...r.thrown.crash, may: true }] : []) : r.val));
         return sameTree(x, y) ? x : [{ t: 'if', c: v.c, a: x, b: y }];
       }
