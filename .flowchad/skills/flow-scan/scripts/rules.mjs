@@ -248,10 +248,10 @@ export class Scan {
         this.m.queries.delete(key); this.m.asked = null; keep?.(got.handlers);
         const s = { tree: got.value?.tree || [], said: got.value?.said || [] }; return got.tooMuch ? null : { ...s, text: treeText(s.tree) + s.said.map((e) => e.text).join('\n') };
       };
-      let held = []; const seen = show; const s = { error: seen(swallowed ? 'swallowed' : 'error', (h) => { held = h; }), unseen: null, pending: show('pending'), none: show('none'), full: show('full') };
-      if (!swallowed) s.unseen = s.error && !asked.has(key) ? s.error : show('unseen');
-      if (!s.error || !s.pending || !s.none || !s.full || (!swallowed && !s.unseen)) { this.doubt('a component too large to work through', t.node); continue; }
-      const heard = swallowed ? 'none' : looked(s.error, s.unseen);
+      let held = []; const s = { error: show(swallowed ? 'swallowed' : 'error', (h) => { held = h; }), unseen: null }; // each state is drawn only while the ones before it leave the question open
+      if (!swallowed && s.error) s.unseen = asked.has(key) ? show('unseen') : s.error;
+      const heard = swallowed ? 'none' : s.unseen && looked(s.error, s.unseen); const open = s.error && heard && heard !== 'all'; if (open) for (const how of ['pending', 'none', 'full']) if (!(s[how] = show(how))) break;
+      if (!s.error || !heard || (open && !s.full)) { this.doubt('a component too large to work through', t.node); continue; }
       if (heard === 'all') { r.told.add(key); this.seen.told++; continue; }
       if (heard === 'some' || this.global.query === 'some') { this.doubt(HINGES, t.node); continue; }
       const verdict = judge(s, key);
