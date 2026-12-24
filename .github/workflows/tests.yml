@@ -81,6 +81,7 @@ jobs:
       - run: node tests/mockup_atlas_test.mjs
       - run: node tests/refs_test.mjs
       - run: node tests/scan_test.mjs
+      - run: node tests/apps_test.mjs
       - run: node tests/pr_check_test.mjs
       - run: node tests/chart_diff_test.mjs
       - run: node tests/manifest_test.mjs
