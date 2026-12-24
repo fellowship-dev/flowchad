@@ -1571,6 +1571,11 @@ export function Cup() { return <button onClick={async () => { await signIn.email
   assert.match(says("onError: (c) => { toast.error(c.error.message); }"), /connection/); assert.doesNotMatch(says(''), /connection/);
   app(page("onError: (c) => { toast.error(c.error.message); }").replace('onClick={async () => { await', "onClick={async () => { try { await").replace("}); }}>", "}); } catch { toast.error('Could not reach the server.'); } }}>"), { react: '19', sonner: '2', 'better-auth': '1' }); assert.deepEqual(made(scan()).faults, []);
 });
+test('an object filled under names nobody knows is not empty: what is sent only when it has something is followed', ({ app }) => {
+  assert.match(only(app(`import { useState } from 'react';
+export function Settings({ was }) { const [now, setNow] = useState({});
+  return <><input onChange={(e) => setNow({ ...now, [e.target.name]: e.target.value })} /><button onClick={async () => { try { const changed = {}; for (const key of Object.keys(now)) if (now[key] !== was[key]) changed[key] = now[key]; if (Object.keys(changed).length > 0) { const r = await fetch('/api/settings', { method: 'PUT', body: JSON.stringify(changed) }); if (!r.ok) throw new Error('no'); } } catch (e) { console.error(e); } }}>Save</button></>; }`, { react: '19' }), 'quiet').says, /Save/);
+});
 // A press that opens a dialog: what the dialog's own button sends is followed too.
 const ERASE = (lost) => `async () => { try { const r = await fetch('/api/cup/1', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${lost} } }`;
 const DIALOGS = {
