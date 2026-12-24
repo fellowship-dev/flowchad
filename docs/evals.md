@@ -98,15 +98,20 @@ The first 13 held apps were read on December 24, 2026, with the scan of `36b8f73
 
 | | 13 open apps, which the rules were written from | 13 held apps |
 |---|---|---|
-| Places that ask a server, followed | 80% | 45% (480 of 1068) |
-| Planted failures noticed | 57% | 51% (35 of 68) |
-| Silent about | 17% | 35% (24 of 68) |
+| Places that ask a server, followed | 80% (1136 of 1420) | 45% (480 of 1068) |
+| Planted failures noticed | 57% (36 of 63) | 51% (35 of 68) |
+| Silent about | 14% (9 of 63) | 35% (24 of 68) |
+
+One held app, `opencode-manager`, is too large for the five minutes a scan gets here: what
+the scan had reached is in the 1068, and its 8 planted failures were not tried.
 
 Of 27 findings, at most three an app and picked by a hash, 19 were true, 5 overstated and
 3 false. So trust the held column when you ask what the scan does on your app.
 
-The second 13 come from GitHub's search: `topic:react` with a subject topic, TypeScript, 100
-to 8000 stars, pushed since September 2026, no fork; in the order of the SHA-1 of their name,
+The second 13 come from GitHub's search: `topic:react` with one of self-hosted,
+dashboard, crm, ecommerce, saas, admin, cms, chat, productivity, inventory, finance or
+project-management; TypeScript, 100 to 8000 stars, pushed since September 2026, no fork,
+and none that was read before. In the order of the SHA-1 of their name,
 the first with 20 `.tsx` files, 10 places that ask a server and a scan that ends in 3 minutes.
 
 ```bash
