@@ -7,7 +7,7 @@
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
 import { spot } from './source.mjs';
-import { callUnknown, external, globalValue, last, member, settleClient } from './library.mjs';
+import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, madeSo, member, settleClient } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
 export const UNDEF = lit(undefined); export const NULL = lit(null); export const TRUE = lit(true); export const FALSE = lit(false);
@@ -69,18 +69,21 @@ export function kindOf(m, v, name, cls) {
   if (CALLED_OFF.test(name)) return false;
   return v.from ? name === ({ fetch: 'TypeError', axios: 'AxiosError' }[v.from] ?? v.from) : undefined;
 }
+export const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id; }; // what a value was reached through, without what was given on the way; a lone bracket in a text leaves some of that in
 const SHORT = Symbol('optional chain stopped');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
 export class Machine {
   constructor(repo) {
     this.repo = repo;
+    this.by = null; // where the app calls the generated hook whose mutation is running
+    this.rpc = new Set(); // calls of a service client: nothing in their own text says that they ask a server
     this.journals = []; this.assume = new Map(); this.log = []; this.stack = []; this.contexts = []; this.active = new Map();
     this.failed = { v: false }; this.hit = { v: false };
     this.states = new Map(); this.heap = new Map(); this.boxes = new Map();
     this.effects = []; this.handlers = []; this.roots = [];
     this.queries = new Map(); this.mutations = new Map(); // what each is told to be, by place
-    this.clients = []; this.touched = null; this.frames = [];
+    this.clients = []; this.telling = new Set(); /* what a package made with a function that may show a failure */ this.tellers = new Map(); /* function -> may it */ this.touched = null; this.frames = [];
     this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
     this.dropped = []; // statements of a file given up as too large, and where a conditional that held code was
@@ -137,7 +140,9 @@ export class Machine {
     const may = (e) => ({ ...e, may: true });
     this.log.push(...a.events.map(may), ...b.events.map(may));
   }
-  unwritten(slot) { return slot.state && this.initial ? slot.init : slot.key ? sym(slot.key) : UNDEF; }
+  // `initial` is 'own' where only what the component keeps itself is as it starts: a store has lived longer than the screen.
+  starts(slot) { return this.initial && !(slot.shared && this.initial === 'own'); }
+  unwritten(slot) { return slot.state && this.starts(slot) ? slot.init : slot.key ? sym(slot.key) : UNDEF; }
 
   // Both sides of a condition nobody can know, as one value.
   choose(c, yes, no) {
@@ -282,7 +287,7 @@ export class Machine {
     if (slot.top) this.reads?.add(slot);
     return slot.v === undefined ? sym(name) : slot.v;
   }
-  readState(slot) { this.reads?.add(slot); return slot.v !== null ? slot.v : this.initial ? slot.init : slot.sym ?? (slot.sym = sym(slot.key)); }
+  readState(slot) { this.reads?.add(slot); return slot.v !== null ? slot.v : this.starts(slot) ? slot.init : slot.sym ?? (slot.sym = sym(slot.key)); }
   setState(slot, v, node) { this.write(slot, v); this.note('state', { slot, val: v, node }); }
 
   load(mod) {
@@ -317,7 +322,7 @@ export class Machine {
       if (!d || s.type === 'ImportDeclaration') continue;
       this.top = s;
       try {
-        if (s.type === 'ExportDefaultDeclaration') env.vars.set('*default*', { v: /Declaration$/.test(d.declaration.type) ? this.define(d.declaration, env) : this.eval(d.declaration, env) });
+        if (s.type === 'ExportDefaultDeclaration') { const named = d.declaration.id?.name; const slot = env.vars.get(named) || { v: /Declaration$/.test(d.declaration.type) ? this.define(d.declaration, env) : this.eval(d.declaration, env) }; env.vars.set('*default*', slot); if (named && /Declaration$/.test(d.declaration.type)) env.vars.set(named, slot); } // the file calls it by its own name too
         else this.stmt(d, env);
       } catch (e) { if (e instanceof Thrown || e instanceof Paused) continue; if (!(e instanceof TooMuch || e instanceof RangeError)) throw e; this.dropped.push(s); if (e instanceof TooMuch) this.fuel = 20_000; }
     }
@@ -562,7 +567,11 @@ export class Machine {
       case 'AwaitExpression': {
         const v = this.eval(node.argument, env);
         // Inside a write, a call to code not in the repository whose failure is caught right here is the request.
-        return this.wait(v.k === 'sym' && !v.full && this.writing && this.guard && node.argument.type === 'CallExpression' ? this.request({ node: node.argument, what: 'call', write: true }) : v);
+        if (v.k !== 'sym' || v.full || !this.guard || node.argument.type !== 'CallExpression') return this.wait(v);
+        if (this.writing) return this.wait(this.request({ node: node.argument, what: 'call', write: true }));
+        // A package this scan does not know, waited for in a `try` with a `catch`: the code itself says that this can fail.
+        const name = called(node.argument).split('.').pop(); const from = v.id.replace(/^new /, ''); if (this.initial || this.inner || !OUTSIDE.test(from) || LOCAL.test(from) || !REMOTE.test(name)) return this.wait(v);
+        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /[:.]use[A-Z]/.test(way(from)) || (madeSo(this, from) && 'made') }));
       }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;
       case 'NewExpression': return this.make(node, env);
@@ -676,6 +685,13 @@ export class Machine {
       if (a.open || b.open) { out.open = true; out.id = a.id || b.id; }
     } else if (v.k === 'sym') { out.open = true; out.id = v.id; }
   }
+  // Is this a call of a service client the file holds, whether or not anything led there?
+  service(n) {
+    if (n.type !== 'CallExpression') return false; let root = n.callee; while (root.type === 'MemberExpression') root = root.object;
+    const at = root.type === 'Identifier' && n.mod.env && this.slot(root.name, n.mod.env); const from = at && (at.from ? this.read(at, root.name) : this.readSlot(at));
+    if (from?.k === 'client' && from.kind === 'auth') return !/(?:^|\.)(?:use[A-Z]|\$)/.test(called(n)); // better-auth: `auth.signIn.email()`, or `signOut()` taken out of it
+    const own = n.type === 'CallExpression' && n.callee.type === 'Identifier'; const o = own ? n.callee : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && (own ? v.kind === 'axios' : v.kind === 'rpc');
+  }
   readSlot(s) { return s.get ? s.get() : s.state ? this.readState(s) : s.v; }
 
   // ---------- reaching into a value ----------
@@ -704,7 +720,7 @@ export class Machine {
   prop(id, name, of = {}) { const s = this.heap.get(`${id}.${String(name)}`); if (s) this.reads?.add(s); if (s && s.v !== null) return s.v;
     if (of.whole && of.from && of.from !== 'axios' && !/^(?:message|name|stack|cause)$/.test(String(name))) return MISSING; // a plain error, given nothing more
     if (of.err && /^the error\b/.test(id) && /^(?:status|statusCode|httpStatus)$/.test(String(name))) return BROKEN;
-    return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && /^(?:message|name|stack)$/.test(String(name)) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
+    return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && (/^(?:message|name|stack)$/.test(String(name)) || (of.from === 'axios' && name === 'config')) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
   crash(v, name, node) { throw new Thrown(ERROR, { node, name }); }
 
   assign(target, v, env) {
@@ -718,12 +734,17 @@ export class Machine {
       default:
     }
   }
+  // An object filled under names nobody knows is open from then on, until what the run did is put back.
+  fill(o, node) {
+    if (!o.filled) { o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), enumerable: true }); }
+    this.write(o.filled, TRUE);
+  }
   put(o, name, v, node) {
     o = this.settle(o);
-    if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') this.note('var', { name: '[]', val: v, node }); return; }
+    if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') { if (!o.dom && !o.open) this.fill(o, node); this.note('var', { name: '[]', val: v, node }); } return; } // something is in it from here on, and nobody can say what
     if (o.k === 'signal') { if (name === 'value' && o.slot) this.setState(o.slot, v, node); return; }
     if (o.k === 'cond') { this.put(o.a, name, v, node); this.put(o.b, name, v, node); return; }
-    if (o.k === 'fn') { o.props?.set(String(name), { v }); return; }
+    if (o.k === 'fn') { if (!o.props) return; let p = o.props.get(String(name)); if (!p) { p = { v: member(this, o, name, node) ?? UNDEF }; o.props.set(String(name), p); } this.write(p, v); return; } // put back with the rest: an instance made on first use is made again by the next run
     if (o.k === 'obj' && !o.dom) { let s = o.props.get(String(name)); if (s?.state) return this.setState(s, v, node); if (!s) { s = { v: UNDEF }; o.props.set(String(name), s); } if (s.get || s.from) return; this.write(s, v); if (!o.ref) this.note('var', { name: String(name), slot: s, val: v, node }); return; }
     if (o.k !== 'sym' && o.k !== 'obj') return;
     const key = `${o.id}.${String(name)}`;
@@ -862,11 +883,11 @@ export class Machine {
   // The name of an answer; the one the scan asks about can be told from every other that comes the same way.
   answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
-  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false }) {
+  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
-    this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, frames: this.frames.slice() });
+    this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, by: this.by, frames: this.frames.slice(), given: this.assume });
     const full = sym(this.answerId(node), { t: true, full: true });
-    if (this.mode?.key !== key) return ok(value ?? full);
+    if (this.mode?.key !== key) return this.mode?.rest && this.hit.v ? PENDING : ok(value ?? full); // sent beside the one that waits, it waits too
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);
     if (!this.hit.v) { this.write(this.hit, true); this.mode.seen?.(this); }
     switch (this.mode.how) {
@@ -951,7 +972,7 @@ export class Machine {
   drawComponent(f, props, node) {
     if (f.lazy) { const t = this.settle(f.type); return t.k === 'fn' && !t.lazy ? this.drawComponent(t, props, node) : [{ t: 'val', id: `lazy@${spot(f.node)}` }]; }
     if (this.depth > 34 || (this.active.get(f.node) || 0) > 1) return [{ t: 'val', id: `${f.name} again` }];
-    this.frames.push({ f, node });
+    this.frames.push({ f, node, from: this.stack.length });
     try {
       let v;
       if (f.cls) {
@@ -971,6 +992,10 @@ export class Machine {
     } finally { this.frames.pop(); }
   }
   mount(v, node) { if (!this.initial) (this.drawn ||= []).push(...this.draw(v)); else this.mounted = true; return node; }
+  // Which state this is: the call that makes it, and the hooks of the app it was reached through, from the component
+  // down. Two components with one hook have a state each.
+  hooks(node) { return this.stack.slice(this.frames[this.frames.length - 1]?.from ?? 0).filter((n) => n !== node && /^use[A-Z]/.test(called(n).split('.').pop())); }
+  place(node) { return [...this.hooks(node), node].map((n) => spot(n)).join('>'); }
   stateSlot(key, name, init) {
     let s = this.states.get(key);
     if (!s) { s = { state: true, key: `state ${key}`, name, init, v: null }; this.states.set(key, s); }

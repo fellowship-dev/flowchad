@@ -7,15 +7,15 @@
 //
 // The plan (references/setup.md) names the starting points, the texts to type and
 // what is left out. Writes report.json and report.md. Exit: 0 the drawing and
-// the page agree and everything was tried, 1 they do not or it was not, 2 bad input.
+// the page agree and everything was tried, 1 they do not or it was not, 2 bad input or no browser.
 // What is wrong with the app itself, such as a failure nobody is told about, is
 // reported and does not change the exit code.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { readFlowFiles, scoreFlows } from '../../flow-walk/scripts/flowfile.mjs';
 import { mountStory } from './gallery.mjs';
@@ -187,8 +187,7 @@ async function main(argv) {
   const flows = readFlowFiles([flowDir]);
   const wrong = scoreFlows(flows).flatMap((f) => f.problems.map((p) => `${f.id}: ${p.text}`));
   if (wrong.length) throw new CheckError(`the flow files disagree with themselves:\n  ${wrong.join('\n  ')}`);
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
-  const browser = await chromium.launch();
+  const browser = await browserForScript();
   const pages = await Promise.all(Array.from({ length: Number(given('workers', 8)) }, async () => {
     const page = await (await browser.newContext({ viewport: plan.viewport || { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
     page.broken = []; page.on('pageerror', (e) => page.broken.push(e.message.split('\n')[0]));
