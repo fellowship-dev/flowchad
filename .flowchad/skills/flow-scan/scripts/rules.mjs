@@ -842,16 +842,26 @@ function nearest(s) { let name = null; if (!s.mod) return null; visit(s.mod.ast.
 const frameOf = (h) => h.frames?.[h.frames.length - 1]?.f.name || null;
 const quoted = (e, m) => { const a = (e.args || []).map((x) => (x.k === 'lit' ? x : x.k === 'obj' ? x.props.get('title')?.v : null)).find((x) => x?.k === 'lit' && typeof x.v === 'string' && !/^(?:success|error|info|warning|default)$/.test(x.v)); void m; return a ? `: “${a.v}”` : ''; };
 // The feature's own code: the component's code nearest to the request, or else the place that hands the pressed button
-// its handler, out through the kit that draws it.
-const feature = (q, h) => { const n = [...q.stack, q.node].reverse().find((x) => x !== h.node && x.mod && !x.mod.made && owner(x)); return at(n || handed(h)); };
-function handed(h) {
-  let n = h.node; const fn = h.fn.node;
-  for (const { f, node } of [...(h.frames || [])].reverse()) {
-    if (fn && fn.mod === f.node?.mod && fn.start >= f.node.start && fn.end <= f.node.end) break; // made right here
-    if (!node?.mod || !((node.openingElement ?? node).attributes || []).some((a) => a.type === 'JSXSpreadAttribute' || /^on[A-Z]/.test(a.name?.name))) break;
+// its handler, out through the kit that draws it. A call of what a component was given (`onConfirm()`) is not its own.
+const feature = (q, h) => {
+  const frames = h.frames || []; const nodes = [...q.stack, q.node].filter((x) => x !== h.node && x.mod && !x.mod.made);
+  return at(nodes.reverse().find((x) => owner(x) && !frames.some(({ f }) => given(x, f.node))) || handed(h, frames, nodes));
+};
+function handed(h, frames, nodes) {
+  let n = h.node;
+  for (const { f, node } of [...frames].reverse()) {
+    if (h.fn.node && within(h.fn.node, f.node) && !nodes.some((x) => given(x, f.node))) break; // made right here
+    if (!node?.mod || !((node.openingElement ?? node).attributes || []).some((a) => a.type === 'JSXSpreadAttribute' || /^on[A-Z]|^action$/.test(a.name?.name))) break;
     n = node;
   }
   return n;
+}
+const within = (n, f) => !!f && n.mod === f.mod && n.start >= f.start && n.end <= f.end;
+// Is this a call of something the component `f` was given: `onConfirm()`, `props.onConfirm()`, or taken out of props first?
+function given(n, f) {
+  if (!within(n, f) || !/CallExpression$/.test(n.type)) return false;
+  const names = new Set((f.params || []).flatMap(bound)); for (const d of (f.body?.body || []).flatMap((x) => (x.type === 'VariableDeclaration' ? x.declarations : []))) if (d.init?.type === 'Identifier' && names.has(d.init.name)) for (const x of bound(d.id)) names.add(x);
+  let root = n.callee; while (/MemberExpression$/.test(root?.type)) root = root.object; return root?.type === 'Identifier' && names.has(root.name);
 }
 // The call that names the address, not the helper every request goes through.
 const byHand = (list) => { const to = list.findIndex((n) => n?.mod?.made); return (to < 0 ? list : list.slice(0, to)).filter((n) => n?.mod).at(-1); }; // the last place a person wrote, on the way into a generated client
