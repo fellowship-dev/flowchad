@@ -111,7 +111,7 @@ Of 27 findings, at most three an app and picked by a hash, 19 were true, 5 overs
 The second 13 come from GitHub's search: `topic:react` with one of self-hosted,
 dashboard, crm, ecommerce, saas, admin, cms, chat, productivity, inventory, finance or
 project-management; TypeScript, 100 to 8000 stars, pushed since September 2026, no fork,
-and none that was read before. In the order of the SHA-1 of their name,
+not archived, under 200 MB, the 60 of each topic updated last, and none that was read before. In the order of the SHA-1 of their name,
 the first with 20 `.tsx` files, 10 places that ask a server and a scan that ends in 3 minutes.
 
 ```bash
