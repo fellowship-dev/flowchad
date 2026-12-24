@@ -89,7 +89,13 @@ function fromLib(m, spec, name) {
     if (name === 'useDispatch') return native(name, () => dispatcher(m));
     if (name === 'useSelector') return native(name, ([f]) => sym(`store ${f?.node ? spot(f.node) : m.ser(f)}`));
   }
-  if (spec === 'next-auth/react' && /^sign(?:In|Out)$/.test(name)) return native(name, (a, node) => m.request({ node, what: name, write: true }));
+  // next-auth: signIn leaves the page, for its own error page when it fails, unless it is told not to; then what went wrong comes back.
+  if (spec === 'next-auth/react' && name === 'signIn') return native(name, (a, node) => {
+    if (a[1]?.k !== 'obj' || !isLit(opt(m, a[1], 'redirect'), false)) return m.then(m.request({ node, what: name, write: true, value: TRUE, none: TRUE, err: FALSE }), native('left', ([v]) => { m.note(isLit(v, true) ? 'go' : 'tell', { key: name, name: 'the error page of next-auth', val: UNDEF, args: [], node }); return UNDEF; }), null);
+    const end = (good) => obj({ ok: bool(good), error: good ? NULL : ERROR, status: good ? lit(200) : BROKEN, url: good ? sym('url', { t: true }) : NULL });
+    return m.request({ node, what: name, write: true, value: end(true), none: end(true), err: end(false) });
+  });
+  if (spec === 'next-auth/react' && name === 'signOut') return native(name, (a, node) => m.request({ node, what: name, write: true }));
   return null;
 }
 

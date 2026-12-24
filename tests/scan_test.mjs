@@ -1576,6 +1576,22 @@ test('an object filled under names nobody knows is not empty: what is sent only 
 export function Settings({ was }) { const [now, setNow] = useState({});
   return <><input onChange={(e) => setNow({ ...now, [e.target.name]: e.target.value })} /><button onClick={async () => { try { const changed = {}; for (const key of Object.keys(now)) if (now[key] !== was[key]) changed[key] = now[key]; if (Object.keys(changed).length > 0) { const r = await fetch('/api/settings', { method: 'PUT', body: JSON.stringify(changed) }); if (!r.ok) throw new Error('no'); } } catch (e) { console.error(e); } }}>Save</button></>; }`, { react: '19' }), 'quiet').says, /Save/);
 });
+test('a refusal looked for in the body, in a form of formik: the fault speaks of the connection only', ({ app }) => {
+  const f = app(`import { useFormik } from 'formik'; import { toast } from 'sonner';
+export function Keys({ onNew }) {
+  const form = useFormik({ initialValues: { name: '' }, onSubmit: async (values) => { const r = await fetch('/api/keys', { method: 'POST', body: JSON.stringify(values) }); const { data, error } = await r.json(); if (error) { toast.error(error.message); return; } if (data.key) { onNew(data.key); toast.success('Made'); } } });
+  return <form onSubmit={form.handleSubmit}><input name="name" value={form.values.name} onChange={form.handleChange} /><button type="submit">Save key</button></form>;
+}`, { react: '19', sonner: '2', formik: '2' }).find((x) => x.kind === 'quiet');
+  assert.match(f.says, /if the connection fails, nothing on the screen says so/);
+});
+test('signIn of next-auth leaves the page, unless it is told not to; then what it gives back has to be looked at', ({ app, scan }) => {
+  const page = (then) => `import { signIn } from 'next-auth/react'; import { toast } from 'sonner';
+export function Door() { return <button onClick={async () => { ${then} }}>Sign in</button>; }`; const deps = { react: '19', sonner: '2', 'next-auth': '4' };
+  assert.deepEqual(kinds(app(page("await signIn('github');"), deps)), []);
+  only(app(page("await signIn('credentials', { redirect: false });"), deps), 'quiet');
+  app(page("const r = await signIn('credentials', { redirect: false }); if (r?.error) toast.error('Wrong password.');"), deps); assert.deepEqual(made(scan()).faults, []);
+  app(page("const r = await signIn('credentials', { redirect: false }); if (r && !r.ok) toast.error('Wrong password.');"), deps); assert.deepEqual(made(scan()).faults, []);
+});
 // A press that opens a dialog: what the dialog's own button sends is followed too.
 const ERASE = (lost) => `async () => { try { const r = await fetch('/api/cup/1', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${lost} } }`;
 const DIALOGS = {

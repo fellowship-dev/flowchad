@@ -459,7 +459,7 @@ export class Scan {
   shown(call, h, r, q, fine) {
     const bad = call({ key: q.key, how: 'http' }, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
     if (bad.tooMuch || !bad.hit) return false;
-    const heard = this.heard(bad, fine, r, h, q); return heard.told && !heard.part && !heard.unsure;
+    const heard = this.heard(bad, fine, r, h, q); return heard.part || heard.unsure ? 'perhaps' : heard.told; // whether they are is not known: then nothing is claimed of them
   }
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
@@ -610,7 +610,7 @@ export class Scan {
 
   addPress(h, r, q, how, bad, fine, stuck, heard) {
     const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const what = press(h);
-    const net = heard.shown; const also = net ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
+    const net = heard.shown; const also = net === true ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
     const server = how === 'http' ? 'the server answers with an error' : /clipboard/.test(q.what) ? 'the browser refuses' : 'the request fails'; const quiet = net ? 'the connection fails' : server; // only the quiet wording narrows
     const label = labelOf(h); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL_CALL.test(split(inner || h.fn.name || '')));
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
