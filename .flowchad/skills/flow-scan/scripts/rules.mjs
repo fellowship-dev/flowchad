@@ -506,13 +506,16 @@ export class Scan {
 
   // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
   // the error, something put back, or the same tried another way. No name tells which. So both fail: whoever looks at the
-  // second answer tells the person then. Where the second answer is kept, it is another way to the first, and stays a doubt.
+  // second answer tells the person then. Where the second answer is kept, it is another way to the first, and stays a doubt; a list read again is no way to save.
   together(mode, run, q, good, bad = run(mode)) {
-    if (!q.chain || bad.tooMuch) return bad;
-    const sent = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const after = bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1);
-    const more = after.filter((e) => e.type === 'request' && e.chain && !sent.has(e.key));
-    if (!more.length || more.some((o) => after.some((e) => e.type === 'state' && ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))))) return bad;
-    return run({ ...mode, also: new Set(more.map((e) => e.key)) });
+    if (!q.chain) return bad;
+    const sent = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const also = new Set();
+    for (let n = 0; n < 3 && !bad.tooMuch; n++) { // the second may be followed by a third
+      const after = bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1); const more = after.filter((e) => e.type === 'request' && e.chain && !sent.has(e.key) && !also.has(e.key));
+      if (!more.length || more.some((o) => (o.write || !q.write) && after.some((e) => e.type === 'state' && ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))))) break;
+      for (const e of more) also.add(e.key); bad = run({ ...mode, also });
+    }
+    return bad;
   }
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
