@@ -143,7 +143,7 @@ export class Scan {
     const { rpc } = this.m; const counted = new Set(); const stoodFor = new Set();
     const mods = [...this.repo.modules.values()]; mods.sort((a, b) => !!a.made - !!b.made);
     this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure].filter(([why]) => why !== STORED).flatMap(([, places]) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
-    for (const mod of mods) { if (mod.made && stoodFor.has(mod)) continue; const off = this.repo.offScreen(mod) || !this.repo.byScreen(mod); visit(mod.ast.program, (n, up) => {
+    for (const mod of mods) { if (mod.made && stoodFor.has(mod)) continue; const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
       const id = spot(n); if (counted.has(id) || (mod.made && !this.tried.has(id)) || (this.behind.has(id) && !this.direct.has(id))) return true;
       const into = this.into.get(id) || this.madeCall(n); if (into) for (const m of into.mods) stoodFor.add(m); const ask = into || asking(n) || (rpc.has(id) || this.m.service(n) ? { writes: true } : null);
       if (!ask) { if (/CallExpression$/.test(n.type) && this.m.outside.has(id) && !off && !this.tried.has(id) && REMOTE.test(called(n).split('.').pop()) && (up.type === 'AwaitExpression' || /^(?:then|catch|finally)$/.test(up.property?.name) || /\..*\.(?:delete|remove|update|save|upsert|insert|mutate|submit|invite|revoke|publish|archive)(?:[A-Z]\w*)?$/.test(called(n)))) this.outside.push({ call: called(n), at: at(n) }); return true; }

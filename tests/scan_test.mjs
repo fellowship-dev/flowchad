@@ -262,12 +262,6 @@ test('what is put on an error is shown to nobody, and can still be read from it'
   for (const caught of ["await del('/api/cups/1');", "try { await del('/api/cups/1'); } catch (e) { e.seen = true; }"]) assert.match(only(app(page(caught), { react: '19' }), 'quiet').says, /if the request fails, nothing/, caught);
   none(app(page("try { await del('/api/cups/1'); } catch (e) { alert(e.status ? 'The server said no.' : 'No connection.'); }"), { react: '19' }));
 });
-test('a file no screen imports is counted apart, and one a screen loads later is not', ({ put, scan }) => {
-  put('package.json', { dependencies: { react: '19' } }); const ask = (n) => `export const ${n} = async () => { const r = await fetch('/api/${n}', { method: 'POST' }); return r.json(); };`;
-  put('src/worker.ts', ask('grind')); put('src/providers/drive.ts', ask('upload')); put('src/later.ts', ask('pour')); put('src/index.ts', "export * from './App'; export * from './setup';"); put('src/setup.ts', ask('warm'));
-  put('src/App.tsx', "export const Cup = () => <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not delete it.'); } }} onFocus={() => { globalThis.x = () => import('./later'); }}>Delete cup</button>;");
-  const { read } = scan(); assert.deepEqual([read.asks, read.offScreen], [3, 2]);
-});
 test('a tree that draws itself for its children is worked through, and what stands beside it is pressed', ({ app, scan }) => {
   const page = (told) => `import { toast } from 'sonner'; function Row({ item }) { return <li>{item.name}<button onClick={async () => { try { const r = await fetch('/api/cups/' + item.id, { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { ${told ? "toast.error('Could not delete it.');" : ''} } }}>Delete cup</button>{item.children?.length ? <ul>{item.children.map((x) => (x.last ? <Row key={x.id} item={x} /> : <Shelf key={x.id} item={x} />))}</ul> : null}</li>; }
 function Shelf({ item }) { return <Row item={item} />; } export const Cups = ({ cups }) => <ul>{cups.map((x) => <Row key={x.id} item={x} />)}</ul>;`;
@@ -1197,7 +1191,7 @@ test('code for a server and scripts are counted, never a doubt; they are judged 
   const api = "export const drop = () => fetch('/api/x', { method: 'DELETE' });\n"; const lost = () => scan().unsure.flatMap((u) => u.where);
   only(app({ 'src/server/x.ts': api, 'src/App.tsx': "import { drop } from './server/x';\nexport const App = () => <button onClick={() => { drop(); }}>Drop</button>;" }, { react: '19' }), 'quiet'); assert.equal(scan().read.asks, 1); assert.deepEqual(lost(), []);
   const here = { 'src/y.ts': `import fs from 'node:fs';\n${api}`, 'src/run.ts': `#!/usr/bin/env node\n${api}`, 'src/act.ts': `'use server';\n${api}`, 'scripts/z.mjs': api, 'back/src/w.ts': api }; for (const [f, t] of Object.entries(here)) put(f, t); put('back/package.json', { dependencies: { express: '5' } });
-  assert.deepEqual(lost(), []); assert.equal(scan().read.offScreen, 5); assert.match(run().stdout, /Not counted: 5 in code for a server, in scripts/);
+  assert.deepEqual(lost(), []); assert.equal(scan().read.offScreen, 5); assert.match(run().stdout, /Not counted: 5 in code for a server or in scripts/);
   put('back/index.html', '<p>hi</p>'); assert.deepEqual(lost(), ['back/src/w.ts:1']); fs.rmSync(path.join(dir, 'back/index.html')); // it serves a page, so its code may be the page's
   put('index.html', '<script src="/scripts/z.mjs?v=1"></script>'); assert.deepEqual(lost(), ['scripts/z.mjs:1']); fs.rmSync(path.join(dir, 'index.html'));
   const names = ['cli', 'server', 'services', 'splash', 'workers']; for (const f of names) put(`src/pages/${f}/v.ts`, api); assert.deepEqual(lost(), names.map((f) => `src/pages/${f}/v.ts:1`)); // a folder's name says nothing
