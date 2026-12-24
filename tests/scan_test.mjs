@@ -1460,7 +1460,7 @@ test('a place it cannot follow is counted, never passed', ({ put, scan }) => {
 
 // A reply checked for being a plain object before it is read. A good reply was always taken for a list, so the check
 // threw it away, a run that worked ended where a lost connection does, and a form that tells was called silent.
-const TEAPOT = (check, lost = '<p role="status">We could not tell whether the tea was poured.</p>') => ({
+const TEAPOT = (check, lost = 'if (state === "lost") return <p role="status">We could not tell whether the tea was poured.</p>;') => ({
   'lib/tea.ts': `export async function pour() {
   let res: Response;
   try { res = await fetch("/api/tea", { method: "POST" }); } catch { return { kind: "lost" }; }
@@ -1476,7 +1476,7 @@ import { pour } from "../lib/tea";
 export default function Page() {
   const [state, setState] = useState("idle");
   async function onSubmit(e: any) { e.preventDefault(); setState("busy"); const out = await pour(); setState(out.kind); }
-  if (state === "lost") return ${lost};
+  ${lost}
   if (state === "poured") return <p role="status">Tea is ready.</p>;
   return <form onSubmit={onSubmit}><input name="cup" /><button type="submit" disabled={state === "busy"}>Pour tea</button></form>;
 }
@@ -1488,7 +1488,7 @@ for (const check of PLAIN_OBJECT) {
     app(TEAPOT(check), { react: '19', next: '15' }); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
   });
   test(`the same reply, with nothing drawn when it is lost: ${check}`, ({ app }) => {
-    only(app(TEAPOT(check, '<p role="status" />'), { react: '19', next: '15' }), 'quiet');
+    only(app(TEAPOT(check, ''), { react: '19', next: '15' }), 'quiet');
   });
 }
 test('a list taken only when it is one: a failed read that says there is nothing is still found', ({ app }) => {
