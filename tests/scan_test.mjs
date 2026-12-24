@@ -2121,17 +2121,16 @@ test('a server action that hands on the result of its work: an error it answers 
   // Nothing known of its errors, or nobody who looks at them: as strong as before.
   for (const body of ['const r = await cups.drop(id); return r;', 'const r = await db.cupDrop(id); return r;', 'const r = await db.cupDrop(id); if (!r.ok) throw new Error("no"); return r;', 'const r = await db.cupDrop(id); if (!r.ok) return r; await db.sendMail(id); return r;', 'let r = await db.cupDrop(id); if (!r.ok) r = await db.cupDrop(id); return r;']) assert.match(says(body), strong, body);
   for (const page of ['await dropCup(1);', "const r = await dropCup(1); toast.success('Gone'); setSt(r.data);", 'const r = await dropCup(1); if (r.data) setSt(r.data);']) for (const body of [TESTED, 'const r = await cups.mark(id); return r;', 'try { const c = await db.cupDrop(id); return { ok: true, data: c }; } catch { return { ok: false, error: "no" }; }']) { const all = run(body, page, '{st && <p>{st.name}</p>}').map((f) => f.says).join(); assert.match(all, /fails/, page); assert.doesNotMatch(all, /connection|server's own/, page); }
+  // A form's action is a doubt and an action made by a package is not followed: both as before.
+  const form = (act, page) => { app({ ...RESULT, 'src/act.ts': `'use server';\nimport { db, auth, update, revalidatePage } from './db'; import { err } from './result'; import { client } from 'some-safe-actions';\n${act}`, 'src/Cup.tsx': `'use client'; import { useActionState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\n${page}\n${TELLS}` }, { next: '15', react: '19', sonner: '1', 'some-safe-actions': '1' }); return scan().findings.map((f) => f.says).join('\n'); };
+  const state = (shown) => `export function Cup() { const [st, act] = useActionState(dropCup, null); return <form action={act}>${shown}<button>Delete cup</button></form>; }`; const act = `export async function dropCup(was, id) { ${TESTED} }`;
+  for (const shown of ['{st && !st.ok && <p>Could not delete it.</p>}', '']) assert.equal(form(act, state(shown)), ''); // what a form's action does is a doubt, as before
+  assert.doesNotMatch(form(`export const dropCup = client.action(async (id) => { ${TESTED} });`, `export function Cup() { return <button onClick={async () => { ${SHOWS} }}>Delete cup</button>; }`), /server's own errors/);
 });
 test('a server action with two errors: shown for one of them is not shown', ({ app, scan }) => {
   const run = handsOn(app, scan); const two = 'const a = await db.cupDrop(id); if (!a.ok) return { success: false, error: "a" }; const b = await db.cupMark(id); if (!b.ok) return { success: false, reason: "b" }; return { success: true };';
   const f = only(run(two, 'const r = await dropCup(1); if (r.error) toast.error(r.error);'), 'quiet'); assert.doesNotMatch(f.says, /server's own errors are shown/);
   assert.match(only(run(two, "const r = await dropCup(1); if (!r.success) toast.error('No');"), 'quiet').says, /server's own errors are shown/);
-});
-test('a server action behind useActionState or a wrapper of a package', ({ app, scan }) => {
-  const form = (act, page) => { app({ ...RESULT, 'src/act.ts': `'use server';\nimport { db, auth, update, revalidatePage } from './db'; import { err } from './result'; import { client } from 'some-safe-actions';\n${act}`, 'src/Cup.tsx': `'use client'; import { useActionState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\n${page}` }, { next: '15', react: '19', sonner: '1', 'some-safe-actions': '1' }); return scan().findings.map((f) => f.says).join('\n'); };
-  const state = (shown) => `export function Cup() { const [st, act] = useActionState(dropCup, null); return <form action={act}>${shown}<button>Delete cup</button></form>; }`; const act = `export async function dropCup(was, id) { ${TESTED} }`;
-  for (const shown of ['{st && !st.ok && <p>Could not delete it.</p>}', '']) assert.equal(form(act, state(shown)), ''); // what a form's action does is a doubt, as before
-  assert.doesNotMatch(form(`export const dropCup = client.action(async (id) => { ${TESTED} });`, `export function Cup() { return <button onClick={async () => { ${SHOWS} }}>Delete cup</button>; }`), /server's own errors/);
 });
 
 test('words: a query that asks again, a load after a save, a list by its choices', ({ app, scan }) => {
