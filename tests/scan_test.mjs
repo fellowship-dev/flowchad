@@ -2029,6 +2029,10 @@ test('a toast of the app made around one of a package has what that one has, and
   assert.deepEqual(kinds(made(`${T}export const toast = ${say};\ntoast.error = theirs.error;`)), [], 'put on by hand'); assert.deepEqual(kinds(made(`${T}export const toast = { ...theirs, success: () => {} };`)), [], 'spread');
   const silent = { 'its own error only logs': `Object.assign(${say}, theirs, ${mute})`, 'the same in two steps': `Object.assign(Object.assign(${say}, theirs), ${mute})`, 'the last of three': `Object.assign({}, theirs, ${own}, ${mute})`, 'spread first': `{ ...theirs, ...${mute} }`, 'an object of the app': `Object.assign(${say}, ${own}, { ...${mute} })`, 'a client': `Object.assign(${say}, axios, ${own})`, 'a log': `Object.assign(${say}, log, ${own})` };
   for (const [name, is] of Object.entries(silent)) assert.deepEqual(kinds(made(`${T}import axios from 'axios'; import log from 'loglevel';\nexport const toast = ${is};`)), ['quiet'], name);
+  // Each package has its own methods, and what comes later and only logs replaces them.
+  assert.deepEqual(kinds(made(`${T}export const toast = { ...theirs, ...console };`)), ['quiet'], 'the console over it'); assert.deepEqual(kinds(made(`${T}export const toast = Object.assign(${say}, theirs, console);`)), ['quiet'], 'the console put on it');
+  const warns = (from, name) => kinds(app({ 'src/toast.ts': `import { toast as theirs } from '${from}';\nexport const toast = { ${name}: (x) => console.warn(x), ...theirs };`, 'src/Cup.tsx': page.replace('toast.error(', `toast.${name}(`) }, { react: '19', [from]: '2' }));
+  assert.deepEqual(warns('react-hot-toast', 'warning'), ['quiet']); assert.deepEqual(warns('react-toastify', 'message'), ['quiet']); assert.deepEqual(warns('react-toastify', 'warning'), []); assert.deepEqual(warns('sonner', 'message'), []);
 });
 test('looking at the address of the page is not leaving it', ({ app }) => {
   const page = (then) => `import { useEffect, useRef, useState } from 'react'; import { toast } from 'sonner';
