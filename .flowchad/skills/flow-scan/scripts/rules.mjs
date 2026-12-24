@@ -21,6 +21,9 @@ const FINAL_CALL = /\b(?:delete|destroy|erase|wipe|purge|pay|purchase|buy|publis
 // Never one that changes or removes a thing (PUT, PATCH, DELETE). What this sets aside is counted as a doubt.
 const ASIDE = /^(?:(?:send|post|report|log) )?(?:track|analytics|telemetry|heartbeat|ping|beacon|web ?vitals)(?: (?:event|page|view|click)\w*)*$|^log (?:event|error)$|^(?:prefetch|preload|warm ?up)\b/i;
 const measures = (q) => !/^(?:PUT|PATCH|DELETE)$/.test(q.verb || '') && [...(q.url || '').split(/[/?#]/), ...[q.what || '', ...q.stack.map((n) => called(n))].map((s) => s.replace(/\(\)$/, '').split('.').pop())].some((s) => ASIDE.test(split(s)));
+// Sent because something failed, and no second way to do it: it reports the error, or clears away what was half made.
+const REPORT = /^(?:(?:send|post|report|log|save|client|app) )*(?:errors?|logs?|crash(?:es)?|exceptions?)(?: (?:logs?|reports?|events?))?$/i; const clears = (q) => q.verb === 'DELETE' || /\.(?:delete|remove)\(\)/.test(q.what || '');
+const cleansUp = (e, q) => e.type === 'request' && e.write && ((clears(e) && !clears(q)) || [e.of || '', ...(e.url || '').split(/[/?#]/), ...e.stack.map((n) => called(n).split('.').pop())].some((s) => REPORT.test(split(s))));
 
 const GRANTED = 'an answer the screen takes for granted, so something has to load it first';
 const HINGES = 'a failure the screen tells of only on a condition, and the scan could not work out when that holds';
@@ -529,13 +532,14 @@ export class Scan {
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
         case 'cache': out.reverts = true; break;
         case 'catch': if (h && ok.has(id(e))) unsure = true; break; // the run in which all is well ends in the same `catch`: something else in it could not be worked out, and there is nothing to compare with
-        case 'unknown': case 'request': if (e.handed || fresh(e)) { unsure = true; if (e.stored) out.stored = true; } break;
+        case 'unknown': case 'request': if (e.handed || (fresh(e) && !(q && cleansUp(e, q)))) { unsure = true; if (e.stored) out.stored = true; } break;
         default:
       }
       if (tells.length > n && !(e.val && (/\.hidden$/.test(e.key) || leaves(e.val).every((v) => isLit(v, false) || isLit(v, null))))) out.says = true; // not when it only shows or hides a part of the page
     }
-    if (q && !q.write) { const all = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const from = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); const rest = bad.log.slice(from + 1); const kept = rest.filter((e) => e.type === 'state' && leaves(e.val).some((v) => v.k !== 'lit'));
-      if (rest.some((e) => e.type === 'request' && !e.aside && !measures(e) && !all.has(e.key)) && (kept.length ? kept.some((e) => states.has(e.slot)) : rest.some((e) => e.type === 'request' && !e.write && !all.has(e.key)))) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer, unless what is kept of it belongs somewhere else
+    if (q && !q.write) { const all = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const from = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); const rest = bad.log.slice(from + 1);
+      const others = rest.filter((e) => e.type === 'request' && !e.aside && !measures(e) && !cleansUp(e, q) && !all.has(e.key)); const kept = rest.filter((e) => e.type === 'state' && others.some((o) => ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))));
+      if (kept.length ? kept.some((e) => states.has(e.slot)) : others.some((e) => !e.write)) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer, unless what is kept of it belongs somewhere else
     if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, and a client made with a function that may tell keeps them there: both may well show them
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
     const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it?
