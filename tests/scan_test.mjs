@@ -20,11 +20,12 @@ const ONLY = new RegExp(asked('--only') || ''); const [PART, PARTS] = (asked('--
 if (!PARTS) {
   const n = Math.max(1, Math.min(8, os.availableParallelism())); const ends = await Promise.all(Array.from({ length: n }, (_, i) => new Promise((done) => {
     const p = spawn('node', [fileURLToPath(import.meta.url), '--part', `${i + 1}/${n}`, '--only', ONLY.source], { stdio: ['ignore', 'pipe', 'inherit'] }); let out = '';
-    p.stdout.on('data', (d) => { out += d; }); p.on('close', (code) => { process.stdout.write(out); done({ code, ran: (out.match(/^(?:ok  |FAIL) /gm) || []).length, failed: (out.match(/^FAIL /gm) || []).length }); });
+    p.stdout.on('data', (d) => { out += d; }); p.on('close', (code) => { process.stdout.write(out); done({ code, ran: (out.match(/^(?:ok  |FAIL) /gm) || []).length, failed: (out.match(/^FAIL /gm) || []).length, of: Number(out.match(/^share done, of (\d+)$/m)?.[1] ?? NaN) }); });
   })));
-  const sum = (k) => ends.reduce((t, e) => t + e[k], 0); const bad = ends.some((e) => e.code !== 0) || !sum('ran');
+  const sum = (k) => ends.reduce((t, e) => t + e[k], 0); const bad = ends.some((e) => e.code !== 0 || e.of !== sum('ran')) || !sum('ran'); // each share says how many there are in all, so one that ended early shows
   console.log(`\n${sum('ran')} tests${bad ? `, ${sum('failed') || 'one share'} failed` : ', all passed'}`); process.exit(bad ? 1 : 0);
 }
+if (!(PART >= 1 && PART <= PARTS)) { console.log('--part takes 1/4 to 4/4'); process.exit(2); }
 let failures = 0; let nth = 0;
 const test = (name, fn) => {
   if (!ONLY.test(name) || nth++ % PARTS !== PART - 1) return;
@@ -1583,6 +1584,18 @@ test('one fault in many places is told once, with the place of each; what cannot
   run('--html', path.join(dir, 'out.html')); const html = fs.readFileSync(path.join(dir, 'out.html'), 'utf8'); for (const n of names) assert.match(html, new RegExp(`src/${n}\\.tsx:3`)); assert.match(html, /The same in 9 more places/);
 });
 
+test('what a shared button hides is named by the code that uses it; two things that cannot be undone are two', ({ put, run, scan }) => {
+  put('package.json', { dependencies: { react: '19' } }); put('src/ui/button.tsx', 'export const Button = (props) =>\n  <button {...props} />;');
+  for (const n of ['Alpha', 'Beta']) put(`src/${n}.tsx`, `import { Button } from './ui/button';\nexport const ${n} = () => {\n  const go = async () => {\n    try {\n      const r = await fetch('/api/${n}', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { alert('no'); } };\n  return <Button onClick={go}>Create ${n}</Button>; };`);
+  const twice = scan().findings.filter((f) => f.kind === 'twice'); assert.deepEqual(twice.map((f) => f.usedAt).sort(), ['src/Alpha.tsx:5', 'src/Beta.tsx:5']); assert.match(run().stdout, /Used at src\/(?:Alpha|Beta)\.tsx:5/);
+  put('src/useGamma.ts', "export const useGamma = () => ({ run: async () => {\n  try { const r = await fetch('/api/gamma', { method: 'PUT' }); if (!r.ok) throw new Error('no'); }\n  catch {} } });"); put('src/Gamma.tsx', "import { Button } from './ui/button'; import { useGamma } from './useGamma'; export const Gamma = () => { const { run } = useGamma(); return <Button onClick={run}>Rename gamma</Button>; };");
+  const gamma = scan().findings.find((f) => /Rename gamma/.test(f.says)); assert.match(gamma.file, /useGamma/); assert.equal(gamma.usedAt, 'src/Gamma.tsx:1');
+  put('src/ui/confirm.tsx', 'export const Confirm = ({ onConfirm, children }) => <button onClick={() => { onConfirm(); }}>{children}</button>;\nexport const Ask = (props) => { const { onYes } = props; return <Confirm onConfirm={() => onYes()}>{props.children}</Confirm>; };');
+  for (const [n, tag, on] of [['Delta', 'Confirm', 'onConfirm'], ['Zeta', 'Ask', 'onYes']]) { put(`src/use${n}.ts`, `export const use${n} = () => ({ run: async () => {\n  try { const r = await fetch('/api/${n}', { method: 'PUT' }); if (!r.ok) throw new Error('no'); }\n  catch {} } });`); put(`src/${n}.tsx`, `import { ${tag} } from './ui/confirm'; import { use${n} } from './use${n}';\nexport const ${n} = () => { const { run } = use${n}();\n  return <${tag} ${on}={run}>Rename ${n}</${tag}>; };`); }
+  const wrapped = scan().findings; for (const n of ['Delta', 'Zeta']) assert.equal(wrapped.find((f) => f.says.includes(`Rename ${n}`))?.usedAt, `src/${n}.tsx:3`, JSON.stringify(wrapped.map((f) => [f.says, f.file, f.usedAt])));
+  for (const n of ['Account', 'Order']) put(`src/Delete${n}.tsx`, `export const Delete${n} = () => <button onClick={async () => { try { await fetch('/api/${n}', { method: 'DELETE' }); } catch {} }}>Delete ${n}</button>;`);
+  const text = run().stdout; for (const n of ['Account', 'Order']) assert.match(text, new RegExp(`^\\d+\\. Pressing “Delete ${n}”`, 'm'));
+});
 test('a fault behind the buttons of a shared kit names the code that uses them, and a file with the older decorators is read', ({ put, scan }) => {
   put('package.json', { dependencies: { react: '19' } }); put('src/api.ts', "export const drop = async (id) => { const r = await fetch(`/api/cups/${id}`, { method: 'DELETE' }); if (!r.ok) throw new Error('no'); };");
   put('src/ui/button.tsx', 'export const Button = ({ onPress, children }) => <button onClick={() => onPress()}>{children}</button>;');
@@ -1932,4 +1945,4 @@ test('the parser is the file its note says it is', () => {
   assert.match(fs.readFileSync(path.join(dir, 'babel-parser.LICENSE'), 'utf8'), /MIT|Permission is hereby granted/);
 });
 
-process.exitCode = failures ? 1 : 0;
+console.log(`share done, of ${nth}`); process.exitCode = failures ? 1 : 0;
