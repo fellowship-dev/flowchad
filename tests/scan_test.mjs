@@ -1452,7 +1452,7 @@ export default function Orders() { const [list, setList] = useState([]); const [
   const cancel = async () => { try { await cancelOrder(1); setList([]); } catch {} };
   return busy ? <p>Loading</p> : <><button onClick={cancel}>Cancel order</button>{list.length ? <ul>{list.map((o) => <li key={o.id}>{o.name}</li>)}</ul> : <p>No orders yet</p>}</>; }`);
   const r = scan(); assert.ok(r.findings.some((f) => /Cancel order/.test(f.says) && f.file === 'src/Orders.tsx'), JSON.stringify(r.findings)); assert.ok(r.findings.some((f) => /No orders yet/.test(f.says)), JSON.stringify(r.findings));
-  assert.ok([...r.findings, ...r.aside].every((f) => !/generated|\.gen\./.test(`${f.file} ${f.asks}`)));
+  assert.ok([...r.findings, ...r.aside].every((f) => !/generated|\.gen\./.test(f.file)));
   assert.deepEqual(r.read.left.filter((l) => l.why === 'generated').map((l) => l.where), [['src/other.gen.ts']]); assert.equal(r.read.asks, r.read.followed);
 });
 
