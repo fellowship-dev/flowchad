@@ -409,10 +409,8 @@ export class Machine {
   }
 
   hoist(body, env) {
-    for (const s of body) {
-      const d = /^Export(Named|Default)Declaration$/.test(s.type) ? s.declaration : s;
-      if (d?.type === 'FunctionDeclaration' && d.id) env.vars.set(d.id.name, { v: this.define(d, env), top: env.top });
-    }
+    body.named ??= body.map((s) => (/^Export(Named|Default)Declaration$/.test(s.type) ? s.declaration : s)).filter((d) => d?.type === 'FunctionDeclaration' && d.id); // looked for once
+    for (const d of body.named) env.vars.set(d.id.name, { v: this.define(d, env), top: env.top });
   }
   define(node, env) {
     if (/^Class/.test(node.type)) return { k: 'fn', node, env, by: this.maker, cls: true, name: node.id?.name, props: new Map() };
@@ -863,7 +861,7 @@ export class Machine {
   callFn(f, args, node, self) {
     if (f.bound) { self = f.bound; }
     const name = f.name || '';
-    if (TOAST.test(name) || TOAST.test(called(node).split('.').pop())) { this.note('tell', { name, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
+    if ((name && TOAST.test(name)) || (node && (node.toast ??= TOAST.test(called(node).split('.').pop())))) { this.note('tell', { name, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
     if (f.remote) { this.stack.push(node); try { return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true, ...this.answers(f, node) }); } finally { this.stack.pop(); } }
     if (f.cls) return this.instance(f, args, node);
     const n = f.node; const busy = this.active.get(n) || 0;
