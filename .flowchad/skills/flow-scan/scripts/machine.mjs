@@ -7,7 +7,7 @@
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
 import { spot } from './source.mjs';
-import { callUnknown, external, globalValue, last, member, settleClient } from './library.mjs';
+import { OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, member, settleClient } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
 export const UNDEF = lit(undefined); export const NULL = lit(null); export const TRUE = lit(true); export const FALSE = lit(false);
@@ -563,7 +563,11 @@ export class Machine {
       case 'AwaitExpression': {
         const v = this.eval(node.argument, env);
         // Inside a write, a call to code not in the repository whose failure is caught right here is the request.
-        return this.wait(v.k === 'sym' && !v.full && this.writing && this.guard && node.argument.type === 'CallExpression' ? this.request({ node: node.argument, what: 'call', write: true }) : v);
+        if (v.k !== 'sym' || v.full || !this.guard || node.argument.type !== 'CallExpression') return this.wait(v);
+        if (this.writing) return this.wait(this.request({ node: node.argument, what: 'call', write: true }));
+        // A package this scan does not know, waited for in a `try` with a `catch`: the code itself says that this can fail.
+        const name = called(node.argument).split('.').pop(); if (this.initial || this.inner || !OUTSIDE.test(v.id.replace(/^new /, '')) || !REMOTE.test(name)) return this.wait(v);
+        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name) }));
       }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;
       case 'NewExpression': return this.make(node, env);

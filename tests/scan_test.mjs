@@ -1541,6 +1541,15 @@ export function Cup() { return <button onClick={async () => { try { await cupCli
   'a client of connect': { deps: { '@connectrpc/connect': '2' }, files: (lost) => ({ 'src/Cup.tsx': `import { toast } from 'sonner'; import { createClient } from '@connectrpc/connect'; import { createConnectTransport } from '@connectrpc/connect-web'; import { CupService } from './gen/cup_pb';
 const cups = createClient(CupService, createConnectTransport({ baseUrl: '/' }));
 export function Cup() { return <button onClick={async () => { try { await cups.deleteCup({ id: 1 }); } catch (e) { ${lost} } }}>Delete cup</button>; }` }) },
+  'better-auth, by the error it gives back': { deps: { 'better-auth': '1' }, files: (lost) => ({ 'src/Cup.tsx': `import { toast } from 'sonner'; import { createAuthClient } from 'better-auth/react';
+const auth = createAuthClient({ baseURL: '/' });
+export function Cup() { return <button onClick={async () => { try { const { error } = await auth.changePassword({ newPassword: 'x' }); if (error) throw error; } catch (e) { ${lost} } }}>Change it</button>; }` }) },
+  'a package it does not know, in a try with a catch': { deps: { teapot: '1' }, files: (lost) => ({ 'src/Cup.tsx': `import { toast } from 'sonner'; import { Teapot } from 'teapot';
+const pot = new Teapot({ host: '/' });
+export function Cup() { return <button onClick={async () => { try { await pot.cups.deleteAll(); } catch (e) { ${lost} } }}>Empty it</button>; }` }) },
+  'a client of axios that a package has wrapped': { deps: { axios: '1', 'axios-cache-interceptor': '1' }, files: (lost) => ({ 'src/Cup.tsx': `import { toast } from 'sonner'; import axios from 'axios'; import { setupCache } from 'axios-cache-interceptor';
+const api = setupCache(axios.create({ baseURL: '/' }), { ttl: 5 });
+export function Cup() { return <button onClick={async () => { try { await api.delete('/cup/1'); } catch (e) { ${lost} } }}>Delete cup</button>; }` }) },
   'a class that makes its one instance on first use': { files: (lost) => ({ 'src/api.ts': `class Cups { constructor(private url: string) {} remove(id: number) { return fetch(this.url + '/cup/' + id, { method: 'DELETE' }); } }
 export class Api {
   private static instance: Api | null; private _cups: Cups; get cups(): Cups { return this._cups; }
@@ -1554,6 +1563,14 @@ for (const [name, { deps, files }] of Object.entries(ASKS)) {
     app(files("toast.error('Could not do that. Try again.');"), { react: '19', sonner: '2', ...deps }); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
   });
 }
+test('better-auth, by the function given with the call: only a lost connection is left untold', ({ app, scan }) => {
+  const page = (then) => `import { toast } from 'sonner'; import { createAuthClient } from 'better-auth/react';
+export const { signIn } = createAuthClient();
+export function Cup() { return <button onClick={async () => { await signIn.email({ email: 'a', password: 'b' }, { onSuccess: () => toast.success('Hello'), ${then} }); }}>Sign in</button>; }`;
+  const says = (then) => only(app(page(then), { react: '19', sonner: '2', 'better-auth': '1' }), 'quiet').says;
+  assert.match(says("onError: (c) => { toast.error(c.error.message); }"), /connection/); assert.doesNotMatch(says(''), /connection/);
+  app(page("onError: (c) => { toast.error(c.error.message); }").replace('onClick={async () => { await', "onClick={async () => { try { await").replace("}); }}>", "}); } catch { toast.error('Could not reach the server.'); } }}>"), { react: '19', sonner: '2', 'better-auth': '1' }); assert.deepEqual(made(scan()).faults, []);
+});
 // A press that opens a dialog: what the dialog's own button sends is followed too.
 const ERASE = (lost) => `async () => { try { const r = await fetch('/api/cup/1', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${lost} } }`;
 const DIALOGS = {

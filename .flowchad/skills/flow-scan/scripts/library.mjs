@@ -15,7 +15,10 @@ const HANDS_ON = /^(?:emit|add|set|next|append|send\w*|register\w*|start|return)
 const TELLS = /toast|snack|notif|\balert$|^message$|banner|announce|showError|setError$|setFormError|addError|error$|^fail$|handleError|onError$/i;
 const GOES = /^(?:navigate|push|redirect|reload|goto|assign|back|forward|navigateTo|signOut|logout)$/i;
 const LISTEN = /^(?:click|dblclick|submit|keydown|keyup|keypress|change|input|pointerdown|mousedown|touchstart|touchend)$/;
-const READS = /^(?:get|head|query|fetch|list|find|read|search|load|select)/i;
+export const READS = /^(?:get|head|query|fetch|list|find|read|search|load|select)/i;
+// What a call into code that is not here has to be named, to be taken for one that asks a server; it also has to be
+// waited for, or to change something on a client (`api.user.remove(id)`).
+export const REMOTE = /^(?!removeDefault$)(?:create|add|update|edit|delete|remove|destroy|save|upsert|insert|patch|put|post|send|submit|mutate|query|fetch|list|load|find|search|get|upload|invite|revoke|cancel|publish|archive|invoke|sign(?:In|Out|Up)|login|logout)(?:[A-Z]\w*)?$/;
 
 const TOAST_LIBS = /^(?:sonner|react-hot-toast|react-toastify|notistack|@radix-ui\/react-toast|react-hot-toast\/headless|burnt|goey-toast|vaul-toast)/;
 const STORE = /^zustand(?:\/|$)/;
@@ -70,6 +73,7 @@ function fromLib(m, spec, name) {
   if (/^nice-grpc(?:-web)?$/.test(spec) && name === 'createClientFactory') { const factory = obj({ create: native('create', () => client('rpc', 'rpc')) }); factory.props.set('use', { v: native('use', () => factory) }); return native(name, () => factory); }
   if (/^firebase\//.test(spec) && /^(?:get|add|set|update|delete|sign|create|send|upload|run|write)/.test(name) && !/^(?:getFirestore|getAuth|getStorage|getAnalytics|getFunctions|getApp|getDatabase)/.test(name)) return native(name, (a, node) => m.request({ node, what: name, write: !READS.test(name) }));
   if (/^@supabase\//.test(spec) && /^create\w*Client$/.test(name)) return native(name, () => client('supabase', 'supabase'));
+  if (/^better-auth\//.test(spec) && name === 'createAuthClient') return native(name, () => client('auth', 'auth'));
   if (spec === 'hono/client' && name === 'hc') return native(name, () => client('hono', 'api'));
   if (spec === 'openapi-fetch' || (spec === 'graphql-request' && /client/i.test(name))) return native(name, () => client('plain', spec));
   if (/^axios$/.test(spec) && name === 'isAxiosError') return null;
@@ -414,6 +418,7 @@ function clientCall(m, c, a, node) {
   if (name === 'create' || name === 'extend') return client(c.kind, c.path);
   if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
   if (c.kind === 'rpc') { m.rpc.add(spot(node)); return m.request({ node, what: name, write: !READS.test(name), path: `/${name}`, data: arr(a) }); }
+  if (c.kind === 'auth') return authCall(m, name, a, node);
   const full = sym(m.answerId(node), { t: true, full: true });
   const o = a.find((x) => x?.k === 'obj' && x.props.has('method')); const verb = o ? m.settle(opt(m, o, 'method')) : UNDEF;
   const write = /^\$?(?:post|put|patch|delete|mutate)$/i.test(name) || (verb.k === 'lit' && !/^(?:get|undefined)$/i.test(String(verb.v)));
@@ -421,6 +426,14 @@ function clientCall(m, c, a, node) {
   if (c.kind === 'axios') return hooked(m, c, m.request({ node, what: c.path, bad: { ...ERROR, from: 'axios' }, write, ...sent, value: obj({ data: full, status: lit(200), headers: sym('headers', { t: true }) }), none: obj({ data: { k: 'empty', id: full.id }, status: lit(200) }) }));
   if (c.kind === 'hono') return m.request({ node, what: c.path, write, ...sent, value: response(true, full, node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: full.id }, node) });
   return m.request({ node, what: c.path, write, ...sent });
+}
+// better-auth: what the server refuses comes back as `error`, and to an `onError` given with the call; a lost connection is thrown.
+function authCall(m, name, a, node) {
+  if (/^use[A-Z]/.test(name)) return sym(`auth.${name}@${spot(node)}`, { t: true });
+  const o = a[1]?.k === 'obj' ? a[1] : a[0]?.k === 'obj' ? opt(m, a[0], 'fetchOptions') : null; const say = (n, x) => { const f = o?.k === 'obj' ? opt(m, o, n) : null; if (isFn(f)) m.callValue(f, [obj(x, { open: true, id: 'auth context' })], node, null); };
+  m.rpc.add(spot(node)); say('onRequest', {}); const full = sym(m.answerId(node), { t: true, full: true });
+  const p = m.request({ node, what: name, write: !/^(?:get|list|check|has|is|verify)(?:[A-Z]|$)/.test(name), path: `/auth/${name}`, data: arr(a), value: obj({ data: full, error: NULL }), http: obj({ data: NULL, error: ERROR }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }) });
+  return m.then(p, native('answered', ([v]) => { const bad = v.props.get('error').v === ERROR; say('onResponse', {}); say(bad ? 'onError' : 'onSuccess', bad ? { error: ERROR } : { data: full }); return v; }), null);
 }
 export function settleClient(m, c, node) {
   const full = sym(m.answerId(node), { t: true, full: true });
@@ -606,7 +619,7 @@ function list(m, v, n, node) {
 
 // ---------- calls to what nobody here knows ----------
 
-const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
+export const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {
   if (f.k === 'signal' || f.k === 'lit') return UNDEF;
   if (f.k === 'client') return clientCall(m, f, args, node);
@@ -636,6 +649,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   const path = args.slice(0, 2).find((x) => x && ((x.k === 'lit' && typeof x.v === 'string') || x.parts));
   const start = path && (path.k === 'lit' ? path.v : path.parts[0].k === 'lit' ? path.parts[0].v : '');
   if (start && /^(?:\/api\/|https?:\/\/)/.test(start) && !m.initial && !/^(?:startsWith|endsWith|includes|open\w*|\w*URL|\w*[lL]ink|match|navigate|push|replace|split|test|cn|replaceAll)$/.test(name)) return m.request({ node, what: id, url: start, path: pathOf(m, path), data: arr(args), write: !READS.test(name) && args.some((x) => x?.k === 'lit' && /^(?:POST|PUT|PATCH|DELETE)$/.test(x.v)) || /^(?:post|put|patch|delete)/i.test(name) });
+  if (OUTSIDE.test(id) && args[0]?.k === 'client' && args[0].kind === 'axios') return args[0]; // axiosRetry(client), setupCache(client): the client again
   if (OUTSIDE.test(id) && !m.inner && !m.writing) m.outside.add(spot(node));
   const ran = args.filter(isFn).map((a) => tryOnce(m, a, node));
   const bad = ran.find((p) => p?.s === 'fail' && p.f); const wait = ran.find((p) => p?.s === 'pending');

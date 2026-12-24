@@ -3,6 +3,7 @@
 // nothing; the rest of the app is taken to work.
 import { at, spot, visit } from './source.mjs';
 import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, lit, obj, sym, treeText } from './machine.mjs';
+import { REMOTE } from './library.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
 const FUEL = 400_000;
@@ -33,9 +34,6 @@ const UNLED = 'a request the scan did not follow from a screen to its failure';
 export const TOO_LARGE = /too large to work through/; // every doubt about size says this
 // How much a look at a doubt is worth: first what was tried and could not be settled, last what was never tried.
 export const worth = (why) => (why === UNLED ? 9 : [UNTOLD, HINGES, ALIKE, HANDED, STORED, LOST, CENTRAL].indexOf(why) + 1 || 8);
-// What a call into code that is not here has to be named, to be taken for one that asks a server; it also has to be
-// waited for, or to change something on a client (`api.user.remove(id)`).
-const REMOTE = /^(?!removeDefault$)(?:create|add|update|edit|delete|remove|destroy|save|upsert|insert|patch|put|post|send|submit|mutate|query|fetch|list|load|find|search|get|upload|invite|revoke|cancel|publish|archive|invoke|sign(?:In|Out|Up)|login|logout)(?:[A-Z]\w*)?$/;
 
 const GAP = '⋯'; // a value nobody can know, told apart from the dots an app writes itself
 const words = (tree, may = false, out = []) => { // what can be read, one line for each element
