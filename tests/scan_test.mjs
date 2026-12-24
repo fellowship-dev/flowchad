@@ -1513,12 +1513,12 @@ test('one fault in many places is told once, with the place of each; what cannot
   run('--html', path.join(dir, 'out.html')); const html = fs.readFileSync(path.join(dir, 'out.html'), 'utf8'); for (const n of names) assert.match(html, new RegExp(`src/${n}\\.tsx:3`)); assert.match(html, /The same in 9 more places/);
 });
 
-test('what a shared button hides is named by the code that uses it, or not at all; two things that cannot be undone are two', ({ put, run, scan }) => {
+test('what a shared button hides is named by the code that uses it; two things that cannot be undone are two', ({ put, run, scan }) => {
   put('package.json', { dependencies: { react: '19' } }); put('src/ui/button.tsx', 'export const Button = (props) =>\n  <button {...props} />;');
   for (const n of ['Alpha', 'Beta']) put(`src/${n}.tsx`, `import { Button } from './ui/button';\nexport const ${n} = () => {\n  const go = async () => {\n    try {\n      const r = await fetch('/api/${n}', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { alert('no'); } };\n  return <Button onClick={go}>Create ${n}</Button>; };`);
   const twice = scan().findings.filter((f) => f.kind === 'twice'); assert.deepEqual(twice.map((f) => f.usedAt).sort(), ['src/Alpha.tsx:5', 'src/Beta.tsx:5']); assert.match(run().stdout, /Used at src\/(?:Alpha|Beta)\.tsx:5/);
   put('src/useGamma.ts', "export const useGamma = () => ({ run: async () => {\n  try { const r = await fetch('/api/gamma', { method: 'PUT' }); if (!r.ok) throw new Error('no'); }\n  catch {} } });"); put('src/Gamma.tsx', "import { Button } from './ui/button'; import { useGamma } from './useGamma'; export const Gamma = () => { const { run } = useGamma(); return <Button onClick={run}>Rename gamma</Button>; };");
-  const gamma = scan().findings.find((f) => /Rename gamma/.test(f.says)); assert.match(gamma.file, /useGamma/); assert.doesNotMatch(String(gamma.usedAt), /ui\/button/);
+  const gamma = scan().findings.find((f) => /Rename gamma/.test(f.says)); assert.match(gamma.file, /useGamma/); assert.equal(gamma.usedAt, 'src/Gamma.tsx:1');
   for (const n of ['Account', 'Order']) put(`src/Delete${n}.tsx`, `export const Delete${n} = () => <button onClick={async () => { try { await fetch('/api/${n}', { method: 'DELETE' }); } catch {} }}>Delete ${n}</button>;`);
   const text = run().stdout; for (const n of ['Account', 'Order']) assert.match(text, new RegExp(`^\\d+\\. Pressing “Delete ${n}”`, 'm'));
 });
