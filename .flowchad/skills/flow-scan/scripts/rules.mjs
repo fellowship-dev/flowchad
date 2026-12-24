@@ -499,9 +499,10 @@ export class Scan {
     const fresh = (e) => !ok.has(id(e)) && !(e.may && !e.when.length && sometimes.has(id(e)));
     let unsure = false; let alike = false; const out = { told: false, part: false, unsure: false, done: null, reverts: false }; const tells = [];
     const before = new Map();
-    let asked = !q; for (const e of bad.log) {
+    let asked = !q; let wrote = false; for (const e of bad.log) {
+      if (q && !asked && e.type === 'request' && e.write && e.key !== q.key) wrote = true; // “Saved” is true when the write went well and only what is read after it did not
       if (q && e.type === 'request' && e.key === q.key) asked = true; // what was said before it was about something else
-      if (asked && e.type === 'tell' && ok.has(id(e))) { const s = [e.name, ...(e.args || []).map((a) => m.ser(a, 1))].join(' '); if (DONE.test(s) && !/\.error|fail/i.test(e.name)) out.done = e; }
+      if (asked && !(wrote && !q.write) && e.type === 'tell' && ok.has(id(e))) { const s = [e.name, ...(e.args || []).map((a) => m.ser(a, 1))].join(' '); if (DONE.test(s) && !/\.error|fail/i.test(e.name)) out.done = e; }
       if (e.type === 'state' && !e.failed) before.set(e.slot, e.val);
       if (!e.failed) continue; const n = tells.length;
       switch (e.type) {

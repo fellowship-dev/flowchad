@@ -1490,6 +1490,13 @@ export default function Cup() { const [error, setError] = useState(null); const 
   put('src/Cup.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /Save cup/.test(f.says)), JSON.stringify(r.unsure));
 });
 
+test('“Saved” is true when the write went well and only the reading after it did not', ({ app }) => {
+  const page = (first) => `import { toast } from 'sonner';
+export const Cup = () => <button onClick={async () => { ${first} await fetch('/api/cups').catch(() => {}); toast.success('Saved the cup'); }}>Save cup</button>;`; const deps = { react: '19', sonner: '2' };
+  const save = "try { const r = await fetch('/api/cup', { method: 'PUT' }); if (!r.ok) throw new Error('no'); } catch { toast.error('Could not save the cup.'); return; }";
+  assert.deepEqual(app(page(save), deps).filter((f) => f.kind === 'done').map((f) => f.says), []);
+  assert.equal(app(page(''), deps).filter((f) => f.kind === 'done').length, 1);
+});
 test('a dialog of SweetAlert, and an action that shows a message, tell the person', ({ app, scan }) => {
   const page = (head, caught) => `${head}
 export function Cup() { const dispatch = useDispatch(); return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${caught} } }}>Delete cup</button>; }`; const deps = { react: '19', 'react-redux': '9', '@reduxjs/toolkit': '2', sweetalert2: '11' };
