@@ -1238,6 +1238,21 @@ test('a request that only runs later, or only beside another, is met but not rea
   const lost = () => scan().unsure.filter((u) => /could not reach again/.test(u.why)).map((u) => u.where); assert.deepEqual(lost(), [['src/App.tsx:2']]);
 });
 
+test('what a panel loads once a press has opened it is judged as it is then', ({ app, scan }) => {
+  const page = (after, more = '') => `${HOOKS}export function Side() { const [open, setOpen] = useState(false); const [bad, setBad] = useState(false); const [rows, setRows] = useState(null);
+  useEffect(() => { if (open) fetch('/api/chats').then((r) => r.json()).then((d) => setRows(d))${after}; }, [open]);
+  return <aside><button aria-label="History" onClick={() => setOpen((was) => !was)}>=</button>{open && <div>${more}{rows === null ? <p>Loading…</p> : rows.length ? rows.map((x) => <p key={x.id}>{x.title}</p>) : <p>No chats yet</p>}</div>}</aside>; }`;
+  const f = only(app(page(''), { react: '19' }), 'stuck'); assert.match(f.says, /keeps saying “Loading…”\. Nothing/); assert.match(f.note, /after pressing/); assert.equal(scan().read.followed, 1);
+  none(app(page('.catch(() => setBad(true))', '{bad && <p>Could not load your chats.</p>}'), { react: '19' })); assert.equal(scan().read.followed, 1);
+  // A press that cannot be made, that is none, that leaves, or that says itself that something is wrong is not tried: a doubt.
+  const plain = '<button aria-label="History" onClick={() => setOpen((was) => !was)}>=</button>';
+  for (const other of [plain.replace('<button', '<button disabled'), `<fieldset disabled>${plain}</fieldset>`, '<img alt="" src="/a.png" onError={() => setOpen(true)} />', plain.replace('setOpen((was) => !was)', "{ setOpen(true); window.location.href = '/away'; }"), plain.replace('setOpen((was) => !was)', "{ setOpen(true); alert('Something went wrong'); }")]) {
+    none(app(page('').replace(plain, other), { react: '19' })); assert.ok(scan().unsure.some((u) => /could not reach again/.test(u.why)), other);
+  }
+  // Nothing the scan can press sets it: a doubt, as before.
+  none(app(page('').replace('onClick={() => setOpen((was) => !was)}', '').replace('return <aside>', "window.addEventListener('message', () => setOpen(true)); return <aside>"), { react: '19' })); assert.ok(scan().unsure.some((u) => /could not reach again/.test(u.why)));
+});
+
 test('an answer from an effect that is read before it can be there is a doubt', ({ app, scan }) => {
   none(app(`${HOOKS}export function App() { const [me, setMe] = useState(null); useEffect(() => { fetch('/api/me').then((r) => r.json()).then(setMe).catch(() => {}); }, []); return <p>{me.name}</p>; }`, { react: '19' }).filter((f) => f.rule !== 5));
   assert.ok(scan().unsure.some((u) => /takes for granted/.test(u.why)));
@@ -1846,9 +1861,76 @@ export function Door() { return <button onClick={async () => { ${then} }}>Sign i
 const TRIED = (head, call, name = 'Send') => `import { useState } from 'react'; ${head}
 export function Cup() { HOOK const [text, setText] = useState(''); return <button onClick={async () => { try { await ${call}; } catch (e) { console.error(e); } }}>${name}</button>; }`;
 test('a function that a hook of a package gives back keeps its failure in that hook: a doubt, never a fault', ({ app, scan }) => {
-  for (const [spec, hook, take, call] of [['@ai-sdk/react', 'useChat', '{ sendMessage }', 'sendMessage({ text })'], ['wagmi', 'useSendTransaction', '{ sendTransactionAsync }', 'sendTransactionAsync({ to: text })'], ['wagmi', 'useSendTransaction', 'tx', 'tx.sendTransactionAsync({ to: text })']]) {
+  for (const [spec, hook, take, call] of [['@vendor/talk', 'useTalk', '{ sendMessage }', 'sendMessage({ text })'], ['wagmi', 'useSendTransaction', '{ sendTransactionAsync }', 'sendTransactionAsync({ to: text })'], ['wagmi', 'useSendTransaction', 'tx', 'tx.sendTransactionAsync({ to: text })']]) {
     none(app(TRIED(`import { ${hook} } from '${spec}';`, call).replace('HOOK', `const ${take} = ${hook}();`), { react: '19', [spec]: '2' })); const { unsure, read } = scan(); assert.deepEqual([unsure.length, read.asks, read.followed], [1, 1, 0], `${spec} ${take}: ${JSON.stringify(unsure)}`);
   }
+});
+test('a mutation handed down through a context with one provider is judged where it is pressed', ({ app, scan }) => {
+  const page = ({ own = '', view = '', beside = '', more = '' } = {}) => app({ 'src/ctx.ts': "import { createContext, useContext } from 'react'; const Ctx = createContext(null); export const CupProvider = Ctx.Provider; export const useCup = () => { const c = useContext(Ctx); if (!c) throw new Error('outside'); return c; };",
+    'src/Layout.tsx': `import { useEffect } from 'react'; import { useMutation } from '@tanstack/react-query'; import { toast } from 'sonner'; import { CupProvider } from './ctx';\nexport default function Layout({ children }) { const save = useMutation({ mutationFn: async (v) => { const r = await fetch('/api/cup', { method: 'PATCH', body: v }); if (!r.ok) throw new Error('no'); }, onSuccess: () => toast.success('Cup saved')${own} }); return <CupProvider value={{ cup: 1, saveCup: save }}>${view}{children}</CupProvider>; }${more}`,
+    'src/Page.tsx': `import { useCup } from './ctx';\n${TELLS}\nexport default function Page() { const { cup, saveCup } = useCup(); return <div>{cup}${beside}\n<button disabled={saveCup.isPending} onClick={() => saveCup.mutate({ open: false })}>Close the cup</button></div>; }` }, { react: '19', '@tanstack/react-query': '5', sonner: '2' });
+  const f = only(page(), 'quiet'); assert.match(f.says, /Pressing “Close the cup”/); assert.match(f.by, /^src\/Page\.tsx:/);
+  none(page({ own: ", onError: () => toast.error('Could not save it.')" })); // told where it is made
+  none(page({ view: '{save.error && <p>Could not save it.</p>}' })); none(page({ beside: '{saveCup.isError && <p>Could not save it.</p>}' })); // drawn by the one, or by the other
+  // Any use but to send it, in whatever file, may be where it is told.
+  const used = (code) => page({ more: `\nimport { useCup } from './ctx';\n${code}` });
+  for (const code of ['export const useSaveCup = () => useCup().saveCup;', 'export const useSaveCup = () => { const { saveCup } = useCup(); return saveCup; };', 'export const Note = ({ on }) => { const c = useCup(); const s = on ? c.saveCup : null; return <p>{s?.failureCount}</p>; };', 'export const Note = () => { const { saveCup } = useCup(); return [saveCup].map((s) => <p>{s.status}</p>); };', 'export const Note = () => { const { saveCup } = useCup(); return saveCup.isIdle ? null : <p>Hm</p>; };', 'export const Note = () => { const { saveCup: s } = useCup(); return <p>{s.failureCount}</p>; };', "import { Bar } from '@vendor/bar'; export const Note = () => { const { saveCup } = useCup(); return <Bar of={saveCup} />; };", 'export const Note = () => Object.values(useCup()).map((s) => <p>{s.status}</p>);', "import { Bar } from '@vendor/bar'; export const Note = () => <Bar {...useCup()} />;", 'export const Note = ({ k }) => { const c = useCup(); return <p>{c[k].status}</p>; };']) none(used(code));
+  only(used('export const Other = () => { const { saveCup } = useCup(); const { mutate, isPending } = saveCup; return isPending ? <p>Saving</p> : <p>Cup</p>; };'), 'quiet');
+  none(page({ own: " }); useEffect(() => { if (save.isError) toast.error('Could not save it.'); }, [save.isError]); void ({" }).filter((x) => x.kind !== 'never')); // said by an effect beside it
+  none(page({ more: '\nexport const Other = ({ children }) => <CupProvider value={{}}>{children}</CupProvider>;' })); // which of the two is around it, nobody knows
+});
+test('a chat of the AI SDK that fails says so where the screen draws its error, or in onError; else nobody is told', ({ app, scan }) => {
+  const page = (take, view = '', o = '', id = '') => `import { useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { toast } from 'sonner';\n${TELLS}
+export function Talk({ id }) { const [text, setText] = useState(''); const { messages, sendMessage, ${take} } = useChat({ ${o} });
+  return <div>${view}{messages.map((m) => <p key={m.id}>{m.text}</p>)}<button onClick={() => { sendMessage({ text }); setText(''); }}>Send</button></div>; }${id}`; const deps = { react: '19', '@ai-sdk/react': '2', sonner: '2' };
+  assert.match(only(app(page('status', "{status === 'submitted' && <p>Thinking</p>}", "onFinish: () => setText(''), onError: (e) => { console.error(e); }"), deps), 'quiet').says, /Pressing “Send”.*nothing on the screen says so/); assert.deepEqual([scan().read.asks, scan().read.followed], [2, 2]);
+  none(app(page('error', '{error && <p>That did not go through.</p>}'), deps)); none(app(page('status', "{status === 'error' && <p>That did not go through.</p>}"), deps));
+  none(app(page('status', '', "onError: () => toast.error('That did not go through.')"), deps));
+  for (const o of ["onFinish: ({ isError }) => { if (isError) toast('No answer.'); }", '...rest', 'chat: rest', "id, onError: () => setMessages([{ text: 'No answer.' }])"]) none(app(page('setMessages', '', o), deps));
+  none(app(page('status', '', 'id', '\nexport const Beside = ({ id }) => { const { error } = useChat({ id }); return error && <p>That did not go through.</p>; };'), deps)); // the same chat, shown in another place
+});
+test('a failure that an effect tells is told: of a mutation, and of a chat', ({ app, scan }) => {
+  const deps = { react: '19', '@ai-sdk/react': '2', '@tanstack/react-query': '5', sonner: '2' }; const head = `import { useEffect, useLayoutEffect, useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { useMutation } from '@tanstack/react-query'; import { toast } from 'sonner';\n${TELLS}\n`;
+  const chat = (body, view = '', o = '') => app(`${head}export function Talk() { const { sendMessage, error, status } = useChat({ ${o} }); const [bad, setBad] = useState(''); ${body} return <div>${view}<button onClick={() => { sendMessage({ text: 'a' }); }}>Send</button></div>; }`, deps);
+  const save = (body, view = '', first = '') => app(`${head}export function Cup() { const save = useMutation({ mutationFn: async (v) => { const r = await fetch('/api/cup', { method: 'PATCH', body: v }); if (!r.ok) throw new Error('no'); } }); const [bad, setBad] = useState(''); ${body} return <div>${view}<button disabled={save.isPending} onClick={() => { ${first} save.mutate('a'); }}>Save</button></div>; }`, deps);
+  only(chat("useEffect(() => { if (error) console.error(error); document.title = 'Talk'; }, [error]);"), 'quiet'); only(save("useEffect(() => { if (save.isError) console.error(save.error); }, [save.isError]);"), 'quiet');
+  for (const body of ["useEffect(() => { if (error) toast.error('That failed.'); }, [error]);", "useEffect(() => { if (status === 'error') toast.error('That failed.'); }, [status]);", 'useEffect(() => { if (error) toast.error(error.message); }, [error]);']) none(chat(body));
+  none(chat("useEffect(() => { if (error) setBad('That failed.'); }, [error]);", '{bad && <p>{bad}</p>}'));
+  for (const body of ["useEffect(() => { if (save.isError) toast.error('That failed.'); }, [save.isError]);", "useEffect(() => { if (save.error) toast.error(save.error.message); }, [save.error]);"]) none(save(body));
+  none(save("useEffect(() => { if (save.isError) setBad('That failed.'); }, [save.isError]);", '{bad && <p>{bad}</p>}'));
+  none(save("useLayoutEffect(() => { if (save.isError) window.alert('That failed.'); }, [save.isError]);").filter((f) => f.kind !== 'never'));
+  none(app(`${head}const Told = ({ bad }) => { useEffect(() => { if (bad) toast.error('That failed.'); }, [bad]); return null; };\nexport function Cup() { const save = useMutation({ mutationFn: async (v) => { const r = await fetch('/api/cup', { method: 'PATCH', body: v }); if (!r.ok) throw new Error('no'); } }); return <div><Told bad={save.isError} /><button disabled={save.isPending} onClick={() => save.mutate('a')}>Save</button></div>; }`, deps));
+  // What an effect puts back, leaves after a success too, or keeps where nobody reads it, tells nobody: as in `onError`.
+  const quiet = (state, effect, view = '', first = '') => { const list = save(`${state} ${effect}`, view, first).filter((f) => f.kind !== 'never'); assert.equal(list.length, 1, `${effect}: ${JSON.stringify(kinds(list))} ${JSON.stringify(scan().unsure)}`); };
+  quiet('const [busy, setBusy] = useState(false);', 'useEffect(() => { if (save.isError || save.isSuccess) setBusy(false); }, [save.isError, save.isSuccess]);', "<b>{busy ? 'Saving…' : 'Save'}</b>", 'setBusy(true);'); assert.equal(scan().findings[0].kind, 'quiet'); // and what the effect frees is not stuck
+  for (const [frees, kinds] of [['', ['stuck']], ['setBusy(false);', []]]) assert.deepEqual(save(`const [busy, setBusy] = useState(false); useEffect(() => { if (save.isError) { toast.error('That failed.'); ${frees} } if (save.isSuccess) setBusy(false); }, [save.isError, save.isSuccess]);`, "<b>{busy ? 'Saving…' : 'Save'}</b>", 'setBusy(true);').map((f) => f.kind), kinds); // told, and busy for good all the same
+  quiet('const [step, setStep] = useState(1);', 'useEffect(() => { if (save.isError) setStep(1); }, [save.isError]);', '<b>{step === 1 ? "One" : "Two"}</b>');
+  quiet('const [open, setOpen] = useState(true);', 'useEffect(() => { if (save.isSuccess || save.isError) setOpen(false); }, [save.isSuccess, save.isError]);', '{open && <p>Open</p>}');
+  quiet('', "useEffect(() => { if (save.status !== 'idle' && save.status !== 'pending') toast.success('Saved'); }, [save.status]);");
+  quiet('const [done, setDone] = useState(false);', "useEffect(() => { if (save.status !== 'idle' && save.status !== 'pending') setDone(true); }, [save.status]);", '{done && <p>Saved</p>}');
+  quiet('const [tries, setTries] = useState(0);', 'useEffect(() => { if (save.error) setTries((n) => n + 1); }, [save.error]);');
+  quiet('const [, setLast] = useState(null);', 'useEffect(() => { if (save.error) setLast(save.error); }, [save.error]);');
+  // One that an effect sends as the screen opens is heard the same way, where the screen draws its error.
+  const claim = (view) => app(`${head}export function Cup() { const claim = useMutation({ mutationFn: async () => { const r = await fetch('/api/claim', { method: 'POST' }); if (!r.ok) throw new Error('no'); return r.json(); } }); useEffect(() => { claim.mutate(); }, []); return <div><h1>Your cup</h1>${view}{claim.data ? <p>Yours: {claim.data.name}</p> : null}</div>; }`, deps);
+  none(claim('{claim.error && <p>That failed.</p>}'));
+  none(app(`${head}const useTold = () => { const chat = useChat(); useEffect(() => { if (chat.error) toast.error('That failed.'); }, [chat.error]); return chat; };\nexport function Talk() { const { sendMessage } = useTold(); return <button onClick={() => { sendMessage({ text: 'a' }); }}>Send</button>; }`, deps)); assert.equal(scan().read.asks, 2);
+});
+test('a chat whose failure may be told out of sight is a doubt', ({ app, scan }) => {
+  const deps = { react: '19', '@ai-sdk/react': '2', ai: '5', sonner: '2' }; const press = "<button onClick={() => { sendMessage({ text: 'a' }); }}>Send</button>";
+  const talk = (o, more = '') => app(`import { useChat } from '@ai-sdk/react'; import { DefaultChatTransport } from 'ai'; import { toast } from 'sonner'; import { ask } from '@vendor/ask';\n${TELLS}\n${more}\nexport function Talk({ onError, id }) { const { sendMessage } = useChat(${o}); return <div>${press}</div>; }`, deps);
+  const doubt = (list, o) => { none(list); assert.ok(scan().unsure.length, `${o}: no doubt`); };
+  for (const o of ['', "{ transport: new DefaultChatTransport({ api: '/x' }) }", "{ api: '/x', body: { id }, messages: [] }", "{ id: 'one' }"]) only(talk(o), 'quiet');
+  for (const o of ["{ transport: new DefaultChatTransport({ api: '/x', fetch: async (u, i) => { const r = await fetch(u, i); if (!r.ok) toast.error('No answer.'); return r; } }) }", '{ transport: new DefaultChatTransport({ fetch: ask }) }', '{ transport: ask }', '{ fetch: ask }', "{ onResponse: (r) => { if (!r.ok) toast.error('No answer.'); } }", '{ onError }', '{ onError: ask }', '{ onFinish: ask }']) doubt(talk(o), o);
+  // The same chat, drawn by another place that has its id.
+  const two = (head, hook) => app(`${head}\n${TELLS}\n${hook}\nexport function Talk() { const { sendMessage } = useAssistant(); return <div>${press}</div>; }\nexport function Note() { const { error } = useAssistant(); return error ? <p>That failed.</p> : null; }`, deps);
+  doubt(two("import { useChat } from '@ai-sdk/react';", "const useAssistant = () => useChat({ id: 'assistant' });"), 'a hook of two');
+  doubt(two("import { useChat as useTalk } from '@ai-sdk/react';", "const useAssistant = () => useTalk({ id: 'assistant' });"), 'another name');
+  // Told by the last message, still a question when nothing is on its way.
+  const last = (view, take = 'status') => app(`import { useChat } from '@ai-sdk/react';\n${TELLS}\nexport function Talk() { const { messages, sendMessage, ${take} } = useChat(); const last = messages.at(-1); return <div>{messages.map((m) => <p key={m.id}>{m.text}</p>)}${view}${press}</div>; }`, deps);
+  doubt(last("{last?.role === 'user' && status !== 'submitted' && status !== 'streaming' && <p>No answer came…</p>}"), 'last message'); doubt(last("{last?.role === 'user' && !isLoading && <p>No answer came…</p>}", 'isLoading'), 'last message, before');
+  only(last("{last?.role === 'user' && status === 'submitted' && <p>Thinking…</p>}"), 'quiet');
+  // What `onFinish` says after a failure is a doubt, whatever it says.
+  doubt(talk("{ onFinish: () => toast('Done') }"), 'onFinish');
 });
 test('a package that works on this device asks no server', ({ app, scan }) => {
   for (const [spec, head, call] of [['dexie', "import Dexie from 'dexie'; const db = new Dexie('cups');", 'db.cups.delete(1)'], ['dexie', "import { Dexie } from 'dexie'; class Cups extends Dexie { cups; } const db = new Cups('cups');", 'db.cups.delete(1)'], ['@react-native-async-storage/async-storage', "import AsyncStorage from '@react-native-async-storage/async-storage';", "AsyncStorage.removeItem('cup')"], ['i18next', "import i18next from 'i18next';", "i18next.loadNamespaces('cups')"], ['idb-keyval', "import { update } from 'idb-keyval';", "update('cup', () => 1)"]]) {

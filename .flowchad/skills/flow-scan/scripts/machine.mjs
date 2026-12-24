@@ -145,6 +145,7 @@ export class Machine {
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
     this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
+    this.provided = false; // every provider has been drawn once, so what they give is settled
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
   }
 
@@ -1020,7 +1021,7 @@ export class Machine {
   drawElement(el) {
     const type = this.settle(el.type); const p = el.props;
     if (type.k === 'cond') return this.draw(this.either(type.c, { ...el, type: type.a }, { ...el, type: type.b }));
-    if (type.k === 'provider') { this.contexts.push([type.ctx, p.get('value') ?? UNDEF]); try { return [{ t: 'el', name: 'Provider', node: el.node, sig: this.ser(p.get('value')), kids: el.children.flatMap((c) => this.draw(c)) }]; } finally { this.contexts.pop(); } }
+    if (type.k === 'provider') { this.contexts.push([type.ctx, p.get('value') ?? UNDEF]); if (!this.provided) (type.ctx.given ||= new Map()).set(el.node, p.get('value') ?? UNDEF); try { return [{ t: 'el', name: 'Provider', node: el.node, sig: this.ser(p.get('value')), kids: el.children.flatMap((c) => this.draw(c)) }]; } finally { this.contexts.pop(); } }
     if (type.k === 'fn') {
       const props = obj({}); for (const [n, v] of p) { if (n === '...') { props.open = true; props.id = this.ser(v); } else props.props.set(n, { v }); }
       if (el.children.length) props.props.set('children', { v: el.children.length === 1 ? el.children[0] : arr(el.children) });
@@ -1077,7 +1078,7 @@ export class Machine {
         if (st?.k === 'obj') for (const [n, s] of st.props) state.props.set(n, this.stateSlot(`${spot(f.node)}.${n}`, n, s.v));
         self.props.set('state', { v: state });
         self.props.set('setState', { v: native('setState', ([x], at) => { const v2 = x?.k === 'fn' ? this.callValue(x, [state, props], at, null) : x; if (v2?.k === 'obj') for (const [n, s] of v2.props) { if (!state.props.has(n)) state.props.set(n, this.stateSlot(`${spot(f.node)}.${n}`, n, UNDEF)); this.setState(state.props.get(n), this.readSlot(s), at); } return UNDEF; }) });
-        const mount = self.props.get('componentDidMount')?.v; if (mount?.k === 'fn') this.effects.push({ fn: mount, node: mount.node, frames: this.frames.slice(), contexts: this.contexts.slice(), assume: new Map(this.assume) });
+        const mount = self.props.get('componentDidMount')?.v; if (mount?.k === 'fn') this.effects.push({ fn: mount, node: mount.node, deps: arr([]), frames: this.frames.slice(), contexts: this.contexts.slice(), assume: new Map(this.assume) });
         const render = self.props.get('render')?.v; v = render ? this.callFn({ ...render, by: frame }, [], node, self) : UNDEF;
       } else v = this.callFn({ ...f, name: '', by: frame }, [props, UNDEF], node, null);
       return this.draw(v.k === 'promise' ? v.v : v);

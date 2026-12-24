@@ -121,10 +121,10 @@ export class Scan {
     this.global = this.whoTellsAll();
     const roots = (this.all = this.roots());
     this.components = roots.length;
-    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = null; }; // a drawn screen is large: one at a time
+    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = r.turns = r.late = null; }; // a drawn screen is large: one at a time
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
     m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); this.queriesOf(r); drop(r); this.went.looked++; }
-    this.settleQueries();
+    this.settleQueries(); m.provided = !this.went.over;
     m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
     this.loose(); this.afterwards();
     this.links(); this.deadStates(); this.leftovers(); this.oneCause(); this.sites();
@@ -410,11 +410,11 @@ export class Scan {
     if (central) for (const [k, f] of this.findings) if (/^(?:none|other|gone|blank|beside|quiet)$/.test(f.kind) && f.library) { this.findings.delete(k); this.met.delete(spot(f.asks)); this.doubt(CENTRAL, f.node, f.kind === 'quiet'); }
   }
 
-  addQuery({ key, t, verdict: v, swallowed, r, act = null }, screens) {
+  addQuery({ key, t, verdict: v, swallowed, r, act = null, turn = null }, screens) {
     const q = (s) => `“${s}”`; const library = t.options !== UNDEF; const name = thing(t, this.m); const again = polls(t.options, this.m); const still = act ? ` “${act}” can still be pressed without it.` : '';
     const S = (what, v) => ({
       crash: [5, `If ${what} cannot be loaded, this part of the page breaks: the code reads ${v.name ? `“${v.name}” of` : ''} an answer that never came.`, 1],
-      stuck: [4, `If ${what} cannot be loaded, the screen keeps ${v.says ? `saying ${q(v.says)}` : 'showing that it is loading'}${again ? ' while it keeps asking' : ', for good'}. Nothing says it failed.`, 1],
+      stuck: [4, `If ${what} cannot be loaded, the screen keeps ${v.says ? `saying ${q(v.says)}` : 'showing that it is loading'}${again ? ' while it keeps asking' : turn ? '' : ', for good'}. Nothing says it failed.`, 1],
       none: [4, `If ${what} cannot be loaded, the screen says ${q(v.says)}, as if that were the truth.`, 2],
       other: [3, `If ${what} cannot be loaded, the screen shows ${q(v.says)} as if it were the answer.`, 2],
       gone: [3, `If ${what} cannot be loaded, ${v.lost ? q(v.lost) : 'the list'} is simply not on the screen, the same as when there is nothing in it.`, 1],
@@ -423,7 +423,7 @@ export class Scan {
     })[v.kind];
     const says = (f) => S(list(f.things, 'or'), f.things.length > 1 ? { ...v, lost: undefined } : v)[1] + (v.early ? ' It also says so while it is still loading.' : '') + still;
     const [harm, , rule] = S(name, v); const beside = !!act && v.kind === 'blank'; // missing beside something final: never only “apart”
-    this.add({ rule, kind: beside ? 'beside' : v.kind, harm: beside ? 3 : harm, final: !!act && v.kind !== 'flash', act, library, things: [name], says, node: t.frames[0] && !r.effect ? callIn(t, r) : t.node, also: swallowed?.node && `the failure is turned into an answer at ${at(swallowed.node)}`, component: r.name, usedAt: at(callIn(t, r).mod === r.node.mod ? callIn(t, r) : r.node), screens, sure: v.sure ? 'high' : 'medium', key: `${spot(r.node)}|${v.kind}|${v.says || ''}`, asks: t.node });
+    this.add({ rule, kind: beside ? 'beside' : v.kind, harm: beside ? 3 : harm, final: !!act && v.kind !== 'flash', act, library, things: [name], says, node: t.frames[0] && !r.effect ? callIn(t, r) : t.node, also: swallowed?.node ? `the failure is turned into an answer at ${at(swallowed.node)}` : turn && `it is asked for after ${press(turn).replace(/^./, (c) => c.toLowerCase())}`, component: r.name, usedAt: at(callIn(t, r).mod === r.node.mod ? callIn(t, r) : r.node), screens, sure: v.sure ? 'high' : 'medium', key: `${spot(r.node)}|${v.kind}|${v.says || ''}`, asks: t.node });
   }
 
   // ---------- requests made when a screen opens ----------
@@ -431,18 +431,19 @@ export class Scan {
   loadsOf(r) {
     if (r.effect || !r.effects) return;
     for (const e of r.effects.filter((x) => x.frames.length <= 1)) {
+      let turn = null; const turned = (m) => { for (const [slot, v] of turn?.writes || []) m.write(slot, v); }; // what a press set, where the request waits for one
       const start = (mode, then, initial = true, given = null) => this.ask((m) => {
-        const tree = then ? r.draw(m) : null; void tree; const mine = then ? m.effects.find((x) => spot(x.node) === spot(e.node)) || e : e;
+        turned(m); const tree = then ? r.draw(m) : null; void tree; const mine = then ? m.effects.find((x) => spot(x.node) === spot(e.node)) || e : e;
         m.log.length = 0; let out; try { const p = m.callValue(mine.fn, [], e.node, null); out = p; } catch (x) { if (!(x instanceof Thrown || x instanceof Paused)) throw x; }
-        const n = m.log.length; m.mode = null; m.assume = new Map(given);
+        const more = [...m.mutations.values()].filter((s) => s.v === 'error'); const n = m.log.length; m.mode = null; m.assume = new Map(given);
         const after = then ? r.draw(m) : []; m.log.length = n;
-        return { after, out };
+        return { after, out, more };
       }, { mode, initial, assume: given || undefined });
       const first = start(null); const asked = unique(first.log.filter((x) => x.type === 'request'));
       for (const q of asked) {
         if (this.late()) return; this.seen.requests.add(spot(where(q))); this.mark(q);
-        const runs = {}; let big = false; let from = []; // where a store still as it starts keeps the request back (nobody signed in yet), it is taken as the request found it
-        const met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch && start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given];
+        turn = null; const runs = {}; let big = false; let from = []; // where a store still as it starts keeps the request back (nobody signed in yet), it is taken as the request found it
+        let met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch) { if (start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given]; else if (!q.write) for (const t of this.turns(r)) { turn = t; const g = start({ key: q.key, how: 'fail' }, true); if (g.hit) { met = g; break; } turn = null; } }
         for (const [n, mode] of [['error', 'fail'], ['pending', 'pause'], ['none', 'none'], ['full', 'full']]) { const g = n === 'error' && !from.length ? met : start({ key: q.key, how: mode }, true, ...from); if (g.tooMuch || !g.value) { big = true; break; } runs[n] = g; }
         if (big) { this.unsureOf('a component too large to work through', q); continue; }
         runs.error = this.together({ key: q.key, how: 'fail' }, (x) => start(x, true, ...from), q, runs.full, runs.error); if (runs.error.tooMuch || !runs.error.value) { this.unsureOf('a component too large to work through', q); continue; }
@@ -457,14 +458,34 @@ export class Scan {
           if (!q.aside && s.error.text === s.full.text && ![...good].some(([slot, v]) => slot.state && this.m.ser(v) !== this.m.ser(bad.get(slot) ?? slot.init ?? UNDEF) && draws(slot))) this.addPress({ node: e.node, fn: e.fn, attr: 'effect' }, r, q, 'fail', runs.error, runs.full, null, heard);
           continue;
         }
-        const over = this.fills(r, { id: `answer@${spot(q.node)}*`, path: q.path, names: q.stack.map((n) => called(n)), run: (how, m) => { m.mode = { key: q.key, how, mark: true }; } });
+        const over = this.fills(r, { id: `answer@${spot(q.node)}*`, path: q.path, names: q.stack.map((n) => called(n)), run: (how, m) => { turned(m); m.mode = { key: q.key, how, mark: true }; } });
         if (over) { this.addFill(over, thing({ node: where(q), options: UNDEF, url: q.url || q.path, what: q.of || q.what }, this.m), r, { node: where(q), asks: where(q), key: spot(where(q)) }); continue; }
         const v = judge(s, spot(q.node));
         if (v.kind === 'before') this.unsureOf(GRANTED, q);
         if (v.kind === 'same' || v.kind === 'before' || v.kind === 'told' || v.kind === 'flash') continue;
-        this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url || q.path, what: q.of || q.what }, verdict: v, r }, this.reach.screens(r.node));
+        this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url || q.path, what: q.of || q.what }, verdict: v, r, turn: turn?.h }, this.reach.screens(r.node));
       }
     }
+  }
+
+  // The presses of a screen that has just opened, each with what it sets: a panel that loads its list once it is opened
+  // asks nothing before that. One press is tried, never one after another; none that also leaves, writes a store that other
+  // screens share, or says itself that something is wrong.
+  turns(r) {
+    if (r.turns) return r.turns; const out = r.turns = []; const seen = new Set();
+    this.ask((m) => {
+      const off = nodes(r.draw(m), (n) => n.name === 'fieldset' && m.truth(n.props.get('disabled') ?? FALSE) === true);
+      for (const h of m.handlers.slice().sort((a, b) => first(a) - first(b))) {
+        if (out.length > 11) return; if (!PRESSED.test(h.attr) || (h.disabled || []).some((d) => m.truth(d) === true) || off.some((f) => anyNode(f.kids, (n) => n === h.el))) continue;
+        const from = m.log.length; const was = m.assume; m.assume = new Map(h.assume); m.open();
+        try { m.callValue(h.fn, [sym('event', { t: true })], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; }
+        const all = [...m.close()].filter(([slot]) => slot.state); m.assume = was;
+        if (all.some(([slot, v]) => slot.shared || (v.k === 'lit' && typeof v.v === 'string' && SORRY.test(v.v))) || m.log.slice(from).some((e) => e.type === 'go' || (e.type === 'tell' && (/error|fail/i.test(e.name) || (e.args || []).some((a) => SORRY.test(m.ser(a))))))) continue;
+        const writes = new Map(all.filter(([slot, v]) => m.ser(v) !== m.ser(slot.init ?? UNDEF)));
+        const id = [...writes].map(([slot, v]) => `${slot.key}=${m.ser(v)}`).join(); if (writes.size && !seen.has(id)) { seen.add(id); out.push({ h, writes }); }
+      }
+    }, { initial: true });
+    return out;
   }
 
   // ---------- requests made by a person ----------
@@ -516,7 +537,7 @@ export class Scan {
         this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, several: asked.length > 1, ...(how === 'fail' && q.http && this.served(call, h, r, q, fine)) });
         break;
       }
-      if (r && q.theirs !== true && q === asked.find((x) => x.write)) this.twice(h, r, q);
+      if (r && q.theirs !== true && q.what !== 'chat' && q === asked.find((x) => x.write)) this.twice(h, r, q);
     }
     return good.handlers;
   }
@@ -539,12 +560,32 @@ export class Scan {
   }
   // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
   // changes the answer, and drawing is the dear part, so each screen is asked once.
-  drawsError(r, slot) {
-    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); if (r.asked && !r.tooMuch && !r.asked.has(slot)) return 'none';
-    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask((x) => r.draw(x)); slot.v = was; return g.tooMuch ? null : { tree: g.value || [] }; };
-    const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
+  drawsError(r, slot) { return this.failing(r, slot).drawn; }
+  failing(r, slot) {
+    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); const { m } = this; const out = { drawn: 'none', before: null, starts: null }; r.errors.set(slot, out);
+    if (r.asked && !r.tooMuch && !r.asked.has(slot)) { // not while it is drawn: perhaps by an effect that waits for the whole mutation, or for nothing
+      if (!r.late) { m.asked = r.late = new Set(); for (const e of r.effects || []) if (e.deps) m.ser(e.deps); else r.late.all = true; m.asked = null; }
+      if (!r.late.all && !r.late.has(slot)) return out;
+    }
+    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask(() => ({ tree: r.draw(m), waits: m.effects.map((e) => [spot(e.node), this.waits(e)]) })); slot.v = was; return g.tooMuch ? null : g.value || { tree: [], waits: [] }; };
+    const [x, y] = [show('error'), show('unseen')]; out.drawn = x && y ? looked(x, y) : null; if (!x || !y) return out;
+    out.before = new Set(y.waits.map(([, w]) => w)); out.starts = new Set(x.waits.filter(([, w]) => !w || !out.before.has(w)).map(([at]) => at));
+    // A chat also tells by its last message, still a question when nothing is on its way: what hangs on the messages then, and not while it waits, may be that.
+    if (slot.chat && out.drawn !== 'all') { const z = show('pending'); const hang = (t) => { const all = new Set(); anyNode(t, (n) => { if (n.t === 'if' && n.c.key.includes(slot.chat)) for (const [side, k] of [['a', n.a], ['b', n.b]]) { const text = treeText(k); if (text.trim()) all.add(`${n.c.key} ${side} ${text}`); } return false; }); return all; }; const known = z && hang(z.tree); if (!z || [...hang(x.tree)].some((w) => !known.has(w))) out.drawn = null; }
+    return out;
   }
-
+  // What an effect waits for, as it is now. Nothing for one that runs each time.
+  waits(e) { return e.deps ? `${spot(e.node)} ${this.m.ser(e.deps)}` : ''; }
+  // What the effects do that a failure starts, and those that a success does (what they wait for is another value then).
+  // They come after the press like a callback of its own, and `heard` judges them so: what the same effect does without a
+  // failure too is no news. Null when it is too large to say.
+  started(r, slot) {
+    const f = this.failing(r, slot); if (f.started !== undefined) return f.started; if (!f.before) return (f.started = f.drawn === null ? null : { bad: [], good: [] }); if (!f.starts.size) return (f.started = { bad: [], good: [] }); const { m } = this;
+    const run = (v) => { const was = slot.v; slot.v = v;
+      const g = this.ask(() => { r.draw(m); m.log.length = 0; for (const e of m.effects.slice()) { const w = this.waits(e); if (w && f.before.has(w) && (v === 'error' || !f.starts.has(spot(e.node)))) continue; const had = m.assume; m.assume = new Map(e.assume); m.later(v === 'error', () => m.callValue(e.fn, [], e.node, null)); m.assume = had; } });
+      slot.v = was; return g.tooMuch ? null : g.log; };
+    const bad = run('error'); const good = bad && run('success'); return (f.started = good ? { bad, good } : null);
+  }
   // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
   // the error, something put back, or the same tried another way. No name tells which. So both fail: whoever looks at the
   // second answer tells the person then. Where the second answer is kept, it is another way to the first, and stays a doubt; a list read again is no way to save.
@@ -595,7 +636,15 @@ export class Scan {
       if (kept.length ? kept.some((e) => states.has(e.slot)) : others.some((e) => !e.write)) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer, unless what is kept of it belongs somewhere else
     if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, and a client made with a function that may tell keeps them there: both may well show them
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
-    const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it?
+    const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it, or an effect that waits for it tell?
+    if (r && !r.effect && slots.length && !bad.started) {
+      const all = slots.map((s) => this.started(r, s)); bad.started = true;
+      if (all.includes(null)) unsure = true;
+      else if (all.some((x) => x.bad.length)) {
+        for (const [run, side] of [[bad, 'bad'], [good, 'good']]) for (const e of all.flatMap((x) => x[side])) if (e.type === 'state' && !e.may && !e.when.length) run.writes.set(e.slot, e.val); // it may free what the press left busy
+        return this.heard({ ...bad, log: [...bad.log, ...all.flatMap((x) => x.bad)] }, { ...good, log: [...good.log, ...all.flatMap((x) => x.good)] }, r, h, q);
+      }
+    }
     for (const s of slots) if (r && !r.effect) {
       const drawn = this.drawsError(r, s);
       if (drawn === null) unsure = true; else if (drawn === 'all') { out.told = out.says = true; return out; } else if (drawn === 'some') out.part = true;
@@ -873,6 +922,7 @@ function judge(s, key) {
   if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), sure: E.text === P.text };
   return { kind: 'blank', lost: lost?.s, sure: E.text === Z.text };
 }
+const PRESSED = /^on(?!Error|Load)\w*(?:click|press|submit|select|change|input|toggle|action|key|pointer(?:down|up)|mouse(?:down|up)|touch)/i; // what a person does to a control
 const EMPTY = /\b(?:no|none|nothing|not|never|empty|yet|0|zero|nobody|ningún|sin|aún)\b|n.t\b|\b(?:add|create|connect|start)\b.*\b(?:your|first)\b/i;
 
 // ---------- words for a finding ----------
