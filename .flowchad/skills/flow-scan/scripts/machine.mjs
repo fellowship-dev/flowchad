@@ -533,7 +533,7 @@ export class Machine {
       case 'FunctionDeclaration': if (!env.vars.has(node.id.name)) env.vars.set(node.id.name, { v: this.define(node, env) }); return null;
       case 'ClassDeclaration': env.vars.set(node.id.name, { v: this.define(node, env) }); return null;
       case 'ReturnStatement': return { t: 'return', v: node.argument ? this.eval(node.argument, env) : UNDEF };
-      case 'BlockStatement': { const e = this.env(env); this.hoist(node.body, e); return this.block(node.body, e); }
+      case 'BlockStatement': if ((node.plain ??= !node.body.some((s) => /Declaration$/.test(s.type))) && !env.top) return this.block(node.body, env); /* it names nothing of its own */ { const e = this.env(env); this.hoist(node.body, e); return this.block(node.body, e); }
       case 'IfStatement': {
         if (this.fillsUnset(node, env)) return this.stmt(node.consequent, env);
         const t = this.truth(this.eval(node.test, env));
