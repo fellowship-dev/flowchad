@@ -2224,6 +2224,16 @@ test('a press that fills a shared list is heard by the presses after it', ({ app
   const tell = "(e) => toast.error('Could not pay')"; assert.match(pay('const bus = new Map();', "bus.get('fail')?.(e);", `bus.set('fail', ${tell});`), /“Pay”/); assert.equal(pay('const subs = new Set();', 'subs.forEach((f) => f(e));', `subs.add(${tell});`), '');
 });
 
+// A screen is drawn before the presses of others, and once more where one of them has filled a list of the whole app since.
+test('what a press puts in a shared list is seen by a screen that was drawn before it', ({ app }) => {
+  const said = (code) => app(`import { toast } from 'sonner';\nimport { useMutation } from '@tanstack/react-query';\nconst queue = [];\n${code}`, { react: '19', sonner: '1', '@tanstack/react-query': '5' }).map((f) => `${f.kind} ${f.says}`).join();
+  // A button that is there only when something waits.
+  const again = said("export function One() { return <main><button onClick={() => { queue.push(1); }}>Add</button></main>; }\nexport function Two() { return <main><button onClick={async () => { try { await fetch('/pay', { method: 'POST' }); } catch { toast.error('Could not pay'); } }}>Pay</button>{queue.length > 0 && <button onClick={async () => { try { await fetch('/flush', { method: 'POST' }); } catch {} }}>Send again</button>}</main>; }");
+  assert.match(again, /quiet [^,]*“Send again”/); assert.match(again, /twice [^,]*“Send again”/);
+  // The press itself fills the list: what is drawn then has nothing to do with the failure.
+  assert.match(said("export function One() { const m = useMutation({ mutationFn: async () => { const r = await fetch('/m', { method: 'POST' }); if (!r.ok) throw new Error('x'); }, onMutate: () => { queue.push(1); } }); return <main><button onClick={() => m.mutate()}>Save</button>{queue.length > 0 && <p>Something is waiting</p>}{m.error ? null : null}</main>; }"), /quiet [^,]*“Save”/);
+});
+
 test('an address that is a number does not stop the scan', ({ app }) => {
   const said = kinds(app("export const Pay = () => <button onClick={async () => { await fetch(1, { method: 'POST' }); }}>Pay</button>;", { react: '19' })); assert.ok(said.includes('quiet'), said.join());
 });

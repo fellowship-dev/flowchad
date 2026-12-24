@@ -151,7 +151,7 @@ export class Scan {
       if (r.idle && r.idle.sure === m.lessons && !this.toldSince(r.idle)) { this.passed(r.idle.ids); this.went.pressed++; continue; }
       this.crowded();
       this.laid.delete(r);
-      if (r.tree) this.now = r.node; else this.look(r);
+      if (this.fresh(r)) this.now = r.node; else { drop(r); this.look(r); }
       this.loadsOf(r);
       this.handlersOf(r);
       drop(r);
@@ -263,8 +263,10 @@ export class Scan {
     }
     return out;
   }
+  // Is what was drawn of this screen what would be drawn now? Not once anything was learnt, by the drawing itself or since.
+  fresh(r) { return !!r.tree && r.sure === this.m.lessons; }
   look(r) {
-    this.now = r.node; r.asked = this.m.asked = new Set(); const got = this.ask((m) => r.draw(m)); this.m.asked = null; // the mutations whose error the screen asks after
+    r.sure = this.m.lessons; this.now = r.node; r.asked = this.m.asked = new Set(); const got = this.ask((m) => r.draw(m)); this.m.asked = null; // the mutations whose error the screen asks after
     r.steps = FUEL - this.m.fuel; r.tooMuch = got.tooMuch; r.tree = got.value || []; r.handlers = got.handlers; r.effects = got.effects; r.touched = got.touched;
     if (got.tooMuch) this.doubt('a component too large to work through', r.node);
   }
@@ -283,16 +285,17 @@ export class Scan {
       const swallowed = this.swallows(t, inside);
       const asked = new Set(); const quiet = !r.tooMuch && !r.effects.some((e) => e.frames.length <= 1);
       const show = (how, keep) => {
-        if (how === 'full' && quiet) return { tree: r.tree, said: [], text: treeText(r.tree) }; // as it was first drawn
+        if (how === 'full' && quiet && this.fresh(r)) return { tree: r.tree, said: [], text: treeText(r.tree) }; // as it was first drawn
         this.m.asked = how === 'error' ? asked : null; this.m.queries.set(key, how); this.m.swallowed = swallowed?.value;
         const got = this.ask((m) => { const tree = r.draw(m); const fx = m.effects.filter((e) => e.frames.length <= 1); const n = m.log.length; for (const e of fx) { try { m.callValue(e.fn, [], e.node, null); } catch (x) { if (!(x instanceof Thrown || x instanceof Paused)) throw x; } } return { tree, said: m.log.slice(n).filter((e) => /^(?:tell|go|state|dom)$/.test(e.type)).map((e) => ({ when: e.when, text: `${e.type} ${e.key ?? e.slot?.key ?? e.node?.start} ${e.val ? m.ser(e.val) : ''}` })) }; });
         this.m.queries.delete(key); this.m.asked = null; keep?.(got.handlers);
         const s = { tree: got.value?.tree || [], said: got.value?.said || [] }; return got.tooMuch ? null : { ...s, text: treeText(s.tree) + s.said.map((e) => e.text).join('\n') };
       };
-      let held = []; const s = { error: show(swallowed ? 'swallowed' : 'error', (h) => { held = h; }), unseen: null }; // each state is drawn only while the ones before it leave the question open
+      let held = []; const sure = this.m.lessons; const s = { error: show(swallowed ? 'swallowed' : 'error', (h) => { held = h; }), unseen: null }; // each state is drawn only while the ones before it leave the question open
+      const learns = sure !== this.m.lessons; if (learns) for (const how of ['pending', 'none', 'full']) s[how] = show(how); // each drawing leaves something for the next one: then all are drawn
       if (!swallowed && s.error) s.unseen = asked.has(key) ? show('unseen') : s.error;
-      const heard = swallowed ? 'none' : s.unseen && looked(s.error, s.unseen); const open = s.error && heard && heard !== 'all'; if (open) for (const how of ['pending', 'none', 'full']) if (!(s[how] = show(how))) break;
-      if (!s.error || !heard || (open && !s.full)) { this.doubt('a component too large to work through', t.node); continue; }
+      const heard = swallowed ? 'none' : s.unseen && looked(s.error, s.unseen); const open = s.error && heard && heard !== 'all'; if (open && !learns) for (const how of ['pending', 'none', 'full']) if (!(s[how] = show(how))) break;
+      if (!s.error || !heard || (open && !(s.pending && s.none && s.full))) { this.doubt('a component too large to work through', t.node); continue; }
       if (heard === 'all') { r.told.add(key); this.seen.told++; continue; }
       if (heard === 'some' || this.global.query === 'some') { this.doubt(HINGES, t.node); continue; }
       const verdict = judge(s, key);
@@ -464,15 +467,16 @@ export class Scan {
       for (const q of asked) {
         if (this.late()) return; this.seen.requests.add(spot(where(q))); this.mark(q);
         turn = null; const runs = {}; let from = []; // where a store still as it starts keeps the request back (nobody signed in yet), it is taken as the request found it
-        let met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch) { if (start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given]; else if (!q.write) for (const t of this.turns(r)) { turn = t; const g = start({ key: q.key, how: 'fail' }, true); if (g.hit) { met = g; break; } turn = null; } }
+        const sure = this.m.lessons; let met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch) { if (start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given]; else if (!q.write) for (const t of this.turns(r)) { turn = t; const g = start({ key: q.key, how: 'fail' }, true); if (g.hit) { met = g; break; } turn = null; } }
         const big = (states) => states.some(([n, mode]) => { const g = n === 'error' && !from.length ? met : start({ key: q.key, how: mode }, true, ...from); runs[n] = g; return g.tooMuch || !g.value; });
-        if (big([['error', 'fail'], ['full', 'full']])) { this.unsureOf('a component too large to work through', q); continue; }
+        const later = [['pending', 'pause'], ['none', 'none']]; const learns = sure !== this.m.lessons; // as above
+        if (big([['error', 'fail'], ...(learns ? later : []), ['full', 'full']])) { this.unsureOf('a component too large to work through', q); continue; }
         runs.error = this.together({ key: q.key, how: 'fail' }, (x) => start(x, true, ...from), q, runs.full, runs.error); if (runs.error.tooMuch || !runs.error.value) { this.unsureOf('a component too large to work through', q); continue; }
         if (this.lost(runs.error, q)) continue;
         const heard = this.heard(runs.error, runs.full, r);
         if (heard.told) { this.seen.told++; continue; }
         if (heard.part || heard.unsure) { this.unsureOf(heard.part ? HINGES : heard.alike ? ALIKE : heard.stored ? STORED : HANDED, q); continue; }
-        if (big([['pending', 'pause'], ['none', 'none']])) { this.unsureOf('a component too large to work through', q); continue; } // drawn only where the failure is not told
+        if (!learns && big(later)) { this.unsureOf('a component too large to work through', q); continue; } // drawn only where the failure is not told
         const s = Object.fromEntries(Object.entries(runs).map(([n, g]) => [n, { tree: g.value.after, text: treeText(g.value.after) }]));
         if (/^(?:PUT|PATCH|DELETE)$/.test(q.verb)) { // it changes a thing (a POST may only ask): silent when the screen is as it is after it went well, and draws nothing that only success sets
           const draws = (slot) => { const g = this.ask((m) => { m.write(slot, sym('set by success')); return treeText(r.draw(m)); }); return g.tooMuch || g.value !== s.full.text; };
@@ -558,11 +562,12 @@ export class Scan {
     const call = (mode, more) => {
       const key = [mode.how, mode.key, ...mode.also || []].join(' ');
       let k = was?.runs.get(key) || mine.runs.get(key);
-      if (!k) {
+      if (!k || k.sure !== this.m.lessons) {
+        const sure = this.m.lessons;
         const got = run(mode, more);
         got.handlers = got.effects = got.touched = got.reads = null;
         for (const e of got.log) if (e.given) e.given = e.frames = null;
-        k = { got, during: mode.during };
+        k = { got, during: mode.during, sure };
         if (this.crowded()) { mine.runs.clear(); mine.leaned = true; } else mine.runs.set(key, k);
       }
       mode.during = k.during;
@@ -630,7 +635,7 @@ export class Scan {
     for (const undo of left.reverse()) undo();
     dropped.length = tooLarge;
     for (const [all, size] of idle ? sizes : [...sizes, ...calls]) if (all.size > size) for (const x of [...all.keys()].slice(size)) all.delete(x);
-    if (idle) r.idle = { ...kept, sure: this.m.lessons, ids: [...ids] };
+    if (idle) r.idle = { ...kept, sure: r.sure, ids: [...ids] };
   }
   // The handler is called once. `more`: what to take from the machine before all is put back.
   tap(h, mode = null, more = null, watch = null, listen = false) {
@@ -698,7 +703,7 @@ export class Scan {
     // Without the error a mutation is as it was before the press, but for its variables: where nobody reads those, that is the
     // screen as it was first drawn. What its effects wait for must then be spelled the same at any time: no object or list.
     const plain = (d) => !d || isLit(d, undefined) || (d.k === 'arr' && !d.open && d.items.every((v) => v.k === 'lit' || v.k === 'sym'));
-    const known = r.tree && r.asked && !r.tooMuch && !r.asked.has(`variables of ${slot.key}`) && r.effects.every((e) => plain(e.deps));
+    const known = this.fresh(r) && r.asked && !r.tooMuch && !r.asked.has(`variables of ${slot.key}`) && r.effects.every((e) => plain(e.deps));
     const [x, y] = [show('error'), known ? { tree: r.tree, waits: r.effects.map((e) => [spot(e.node), this.waits(e)]) } : show('unseen')]; out.drawn = x && y ? looked(x, y) : null; if (!x || !y) return out;
     out.before = new Set(y.waits.map(([, w]) => w)); out.starts = new Set(x.waits.filter(([, w]) => !w || !out.before.has(w)).map(([at]) => at));
     // A chat also tells by its last message, still a question when nothing is on its way: what hangs on the messages then, and not while it waits, may be that.
