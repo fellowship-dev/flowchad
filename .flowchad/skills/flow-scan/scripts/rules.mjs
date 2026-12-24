@@ -99,11 +99,11 @@ export class Scan {
     places.set(id, { at: node ? at(node) : '?', writes: writes || !!places.get(id)?.writes });
   }
   unsureOf(why, q) { this.doubt(why, where(q), q.write); }
-  mark(q, by = where(q)) {
+  mark(q, by = where(q), hand = q?.by) { // `hand`: where the app calls the generated hook that asked
     const id = spot(by); if (!this.met.has(id)) this.met.set(id, new Set());
-    for (const n of q ? [...q.stack, q.node, q.by] : [by]) if (n?.mod) { this.tried.add(spot(n)); this.met.get(id).add(spot(n)); }
+    for (const n of q ? [...q.stack, q.node, hand] : [by]) if (n?.mod) { this.tried.add(spot(n)); this.met.get(id).add(spot(n)); }
     if (!q) return; const way = [...q.stack, q.node].filter((n) => n?.mod); const to = way.findIndex((n) => n.mod.made);
-    if (to > 0 || (to === 0 && q.by)) this.into.set(spot(q.by || way[to - 1]), { mods: way.filter((n) => n.mod.made).map((n) => n.mod), writes: q.write });
+    if (to > 0 || (to === 0 && hand)) this.into.set(spot(hand || way[to - 1]), { mods: way.filter((n) => n.mod.made).map((n) => n.mod), writes: q.write });
     for (const n of to < 0 ? way : way.slice(to + 1)) if (!n.mod.made) (to < 0 ? this.direct : this.behind).add(spot(n));
   }
 
@@ -218,7 +218,7 @@ export class Scan {
       this.seen.queries++;
       const flag = (n) => (t.options.k === 'obj' ? t.options.props.get(n)?.v : undefined);
       if (flag('enabled') && isLit(flag('enabled'), false)) continue;
-      const inside = this.inside(t); this.mark(null, t.node); for (const q of inside.asked) this.mark(q, t.node);
+      const inside = this.inside(t); const hand = t.node.mod?.made ? byHand(t.stack) : null; this.mark(null, t.node); for (const q of inside.asked) this.mark(q, t.node, hand);
       if (this.global.query === 'all' || this.global.boundary || (flag('throwOnError') && !isLit(flag('throwOnError'), false)) || isLit(flag('suspense') ?? UNDEF, true)) { r.told.add(key); continue; }
       const swallowed = this.swallows(t, inside);
       const show = (how, keep) => {
