@@ -499,7 +499,7 @@ function authCall(m, name, a, node, c) {
 }
 export function settleClient(m, c, node) {
   const full = sym(m.answerId(node), { t: true, full: true });
-  return m.request({ node, what: c.path, write: c.write, value: obj({ data: full, error: NULL }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: NULL, error: ERROR }) });
+  return m.request({ node, what: c.path, write: c.write, value: obj({ data: full, error: NULL }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: /\.auth\.(?!admin)/.test(c.path) ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) }); // its sign-in calls give `data` with nothing in it, so that it can be taken apart
 }
 
 // ---------- the browser ----------
@@ -702,7 +702,7 @@ function translate(m, part = UNDEF, prefix = UNDEF) {
 // ---------- calls to what nobody here knows ----------
 
 // Packages that work on this device: storage, databases in the browser, translations, files. No server is asked.
-export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util|webextension-polyfill|expo-(?!auth|updates|notifications)[a-z-]+)(?:[/-][^:]*)?:/;
+export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|browser-image-compression|compressorjs|heic2any|pica|qrcode|html2canvas|html-to-image|dom-to-image|papaparse|tesseract\.js|pdfjs-dist|exceljs|xlsx|ffmpeg|util|webextension-polyfill|expo-(?!auth|updates|notifications)[a-z-]+)(?:[/-][^:]*)?:/;
 const NODE = /^(?:node:)?(?:fs|fs\/promises|path|os|zlib|crypto):/; // part of Node: a file, a path, a digest; never a screen, nor handed one
 export const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {
