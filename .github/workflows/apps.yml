@@ -28,14 +28,14 @@ concurrency:
 jobs:
   apps:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       SET: ${{ inputs.set || 'open' }}
-      PART: ${{ matrix.part }}/6
+      PART: ${{ matrix.part }}/10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,7 +81,7 @@ jobs:
           merge-multiple: true
       - run: |
           set -o pipefail
-          { echo '```'; node tests/apps/summary.mjs "$RUNNER_TEMP/out" 6 | tee "$RUNNER_TEMP/out/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; node tests/apps/summary.mjs "$RUNNER_TEMP/out" 10 | tee "$RUNNER_TEMP/out/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/out/summary.txt"
       - uses: actions/upload-artifact@v7
         with:
