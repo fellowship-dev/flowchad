@@ -83,7 +83,7 @@ export class Machine {
     this.states = new Map(); this.heap = new Map(); this.boxes = new Map();
     this.effects = []; this.handlers = []; this.roots = [];
     this.queries = new Map(); this.mutations = new Map(); // what each is told to be, by place
-    this.clients = []; this.telling = new Set(); /* what a package made with a function that may show a failure */ this.touched = null; this.frames = [];
+    this.clients = []; this.telling = new Set(); /* what a package made with a function that may show a failure */ this.tellers = new Map(); /* function -> may it */ this.touched = null; this.frames = [];
     this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
     this.dropped = []; // statements of a file given up as too large, and where a conditional that held code was
