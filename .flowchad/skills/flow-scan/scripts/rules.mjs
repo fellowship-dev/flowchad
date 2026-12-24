@@ -541,31 +541,31 @@ export class Scan {
     return { shown, frees: !this.stays(mode.during, bad, fine, r, h, q, true) };
   }
   // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
-  // changes the answer, and drawing is the dear part, so each screen is asked once. The effects that the failure starts (what
-  // they wait for is another value then) are run too: one may say it in a toast, or set a state that the screen draws. One
-  // that hands it on to code that is not here, or sets a state whose use is not seen at once, is a doubt (null).
-  drawsError(r, slot) {
-    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); const keep = (x) => { r.errors.set(slot, x); return x; }; const { m } = this;
+  // changes the answer, and drawing is the dear part, so each screen is asked once.
+  drawsError(r, slot) { return this.failing(r, slot).drawn; }
+  failing(r, slot) {
+    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); const { m } = this; const out = { drawn: 'none', before: null, starts: false }; r.errors.set(slot, out);
     if (r.asked && !r.tooMuch && !r.asked.has(slot)) { // not while it is drawn: perhaps by an effect that waits for the whole mutation, or for nothing
       if (!r.late) { m.asked = r.late = new Set(); for (const e of r.effects || []) if (e.deps) m.ser(e.deps); else r.late.all = true; m.asked = null; }
-      if (!r.late.all && !r.late.has(slot)) return keep('none');
+      if (!r.late.all && !r.late.has(slot)) return out;
     }
-    const id = (e) => `${spot(e.node)} ${m.ser(e.deps)}`;
-    const show = (v, places) => {
-      const was = slot.v; slot.v = v;
-      const g = this.ask(() => {
-        const tree = r.draw(m); if (!places) return { tree, waits: m.effects.map((e) => [spot(e.node), e.deps && id(e)]) };
-        const from = m.log.length;
-        for (const e of m.effects.filter((x) => places.has(spot(x.node)))) { const had = m.assume; m.assume = new Map(e.assume); try { m.callValue(e.fn, [], e.node, null); } catch (x) { if (!(x instanceof Thrown || x instanceof Paused)) throw x; } m.assume = had; }
-        const log = m.log.slice(from); const all = (test, say) => log.filter((e) => test.test(e.type)).map(say); const vals = (e) => (e.args || [e.val]).map((a) => (a ? m.ser(a) : '')).join();
-        return { tree: log.some((e) => e.type === 'state') ? r.draw(m) : tree, said: all(/^(?:tell|go|dom)$/, (e) => ({ when: e.when, text: `${e.type} ${e.key ?? e.node?.start} ${vals(e)}` })), on: all(/^(?:unknown|cache|state)$/, (e) => `${e.type} ${e.node ? spot(e.node) : ''} ${e.slot?.key ?? ''} ${vals(e)}`) };
-      }); slot.v = was; return g.tooMuch ? null : g.value || { tree: [], waits: [] };
-    };
-    let [x, y] = [show('error'), show('unseen')]; if (!x || !y) return keep(null);
-    const drawn = looked(x, y); if (drawn === 'all') return keep(drawn);
-    const before = new Set(y.waits.map(([, w]) => w)); const places = new Set(x.waits.filter(([, w]) => !w || !before.has(w)).map(([at]) => at)); if (!places.size) return keep(drawn);
-    [x, y] = [show('error', places), show('unseen', places)]; if (!x || !y) return keep(null);
-    const said = looked(x, y); return keep(said === 'none' && x.on.some((e) => !y.on.includes(e)) ? null : said);
+    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask(() => ({ tree: r.draw(m), waits: m.effects.map((e) => this.waits(e)) })); slot.v = was; return g.tooMuch ? null : g.value || { tree: [], waits: [] }; };
+    const [x, y] = [show('error'), show('unseen')]; out.drawn = x && y ? looked(x, y) : null; if (!x || !y) return out;
+    out.before = new Set(y.waits); out.starts = x.waits.some((w) => !w || !out.before.has(w));
+    // A chat also tells by its last message, still a question when nothing is on its way: what hangs on the messages then, and not while it waits, may be that.
+    if (slot.chat && out.drawn !== 'all') { const z = show('pending'); const hang = (t) => { const all = new Set(); anyNode(t, (n) => { if (n.t === 'if' && n.c.key.includes(slot.chat)) for (const [side, k] of [['a', n.a], ['b', n.b]]) { const text = treeText(k); if (text.trim()) all.add(`${n.c.key} ${side} ${text}`); } return false; }); return all; }; const known = z && hang(z.tree); if (!z || [...hang(x.tree)].some((w) => !known.has(w))) out.drawn = null; }
+    return out;
+  }
+  // What an effect waits for, as it is now. Nothing for one that runs each time.
+  waits(e) { return e.deps ? `${spot(e.node)} ${this.m.ser(e.deps)}` : ''; }
+  // What the effects do that a failure starts, and those that a success does (what they wait for is another value then).
+  // They come after the press like a callback of its own, and `heard` judges them so. Null when it is too large to say.
+  started(r, slot) {
+    const f = this.failing(r, slot); if (f.started !== undefined) return f.started; if (!f.before) return (f.started = f.drawn === null ? null : { bad: [], good: [] }); if (!f.starts) return (f.started = { bad: [], good: [] }); const { m } = this;
+    const run = (v) => { const was = slot.v; slot.v = v;
+      const g = this.ask(() => { r.draw(m); m.log.length = 0; for (const e of m.effects.slice()) { const w = this.waits(e); if (w && f.before.has(w)) continue; const had = m.assume; m.assume = new Map(e.assume); m.later(v === 'error', () => m.callValue(e.fn, [], e.node, null)); m.assume = had; } });
+      slot.v = was; return g.tooMuch ? null : g.log; };
+    const bad = run('error'); const good = bad && run('success'); return (f.started = good ? { bad, good } : null);
   }
   // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
   // the error, something put back, or the same tried another way. No name tells which. So both fail: whoever looks at the
@@ -617,7 +617,15 @@ export class Scan {
       if (kept.length ? kept.some((e) => states.has(e.slot)) : others.some((e) => !e.write)) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer, unless what is kept of it belongs somewhere else
     if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, and a client made with a function that may tell keeps them there: both may well show them
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
-    const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it?
+    const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it, or an effect that waits for it tell?
+    if (r && !r.effect && slots.length && !bad.started) {
+      const all = slots.map((s) => this.started(r, s)); bad.started = true;
+      if (all.includes(null)) unsure = true;
+      else if (all.some((x) => x.bad.length)) {
+        for (const e of all.flatMap((x) => x.bad)) if (e.type === 'state' && !e.may && !e.when.length) bad.writes.set(e.slot, e.val); // it may free what the press left busy
+        return this.heard({ ...bad, log: [...bad.log, ...all.flatMap((x) => x.bad)] }, { ...good, log: [...good.log, ...all.flatMap((x) => x.good)] }, r, h, q);
+      }
+    }
     for (const s of slots) if (r && !r.effect) {
       const drawn = this.drawsError(r, s);
       if (drawn === null) unsure = true; else if (drawn === 'all') { out.told = out.says = true; return out; } else if (drawn === 'some') out.part = true;

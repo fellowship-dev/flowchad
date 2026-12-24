@@ -382,7 +382,7 @@ const plainName = (n) => { while (n && /^TS(?:As|Satisfies|NonNull)|^Parenthesiz
 function handedDown(m, c) {
   if (!m.provided) return null;
   if (c.handed === undefined) { // settled once, whatever is judged first
-    const all = [...c.given?.values() || []]; const v = all.length === 1 && providers(m, c.id) === 1 ? m.settle(all[0]) : null; c.handed = null;
+    const all = [...c.given?.values() || []]; const v = all.length === 1 && providers(m, c.id) === 1 && inParts(m, c.id) ? m.settle(all[0]) : null; c.handed = null;
     if (v?.k === 'obj') { const got = [...v.props].map(([n, s]) => [n, s.v && m.settle(s.v)]).filter(([n, x]) => x?.again && onlySent(m, n, x.mutation.node)); if (got.length) c.handed = got; }
   }
   if (!c.handed) return null; const out = obj({}, { open: true, id: `context ${c.id}` });
@@ -403,6 +403,34 @@ function providers(m, name) {
     return true;
   });
   return n;
+}
+// Is what the context gives only ever taken apart by name (`const { saveCup } = useCup()`, `useCup().cup`), wherever it is
+// read? Used whole (spread, listed, looked up by a key, given to a part), nobody knows who else gets the mutation.
+function inParts(m, name) {
+  const mods = [...m.repo.modules.values()].map(({ ast }) => { const above = new Map(); visit(ast.program, (n, up) => { above.set(n, up); return true; }); return above; }); const hooks = new Set(); const mine = (n) => n?.type === 'Identifier' && n.name === name;
+  const home = (n, above) => { while (n && !/Function|Method/.test(n.type)) n = above.get(n); return n; };
+  const fine = (n, above) => {
+    let up = above.get(n); while (/^TS(?:As|Satisfies|NonNull)|^Parenthesized|^Logical/.test(up.type)) { n = up; up = above.get(n); }
+    if (/Member/.test(up.type)) return up.object === n && !up.computed;
+    if (up.type === 'UnaryExpression' || up.type === 'BinaryExpression' || (up.type === 'IfStatement' && up.test === n) || (up.type === 'ConditionalExpression' && up.test === n)) return true;
+    if (up.type === 'VariableDeclarator' && up.init === n) {
+      if (up.id.type === 'ObjectPattern') return up.id.properties.every((p) => p.type === 'ObjectProperty' && !p.computed); if (up.id.type !== 'Identifier') return false;
+      let yes = true; const at = home(up, above); if (!at) return false;
+      visit(at, (x, over) => { if (x.type === 'Identifier' && x.name === up.id.name && x !== up.id && !(/Member/.test(over.type) && over.property === x && !over.computed) && !(over.type === 'ObjectProperty' && over.key === x && !over.computed) && !fine(x, above)) yes = false; return yes; }); return yes;
+    }
+    const at = up.type === 'ReturnStatement' ? home(up, above) : up.type === 'ArrowFunctionExpression' && up.body === n ? up : null; if (!at) return false;
+    const over = above.get(at); const called = at.id?.name ?? (over?.type === 'VariableDeclarator' ? over.id.name : null); if (!called) return false; hooks.add(called); return true; // a hook of its own
+  };
+  for (let size = -1; size !== hooks.size;) {
+    size = hooks.size;
+    for (const above of mods) for (const [n, up] of above) {
+      if (/CallExpression$/.test(n.type)) { const reads = /^(?:React\.)?use(?:Context)?$/.test(called(n)) && mine(n.arguments[0]); if ((reads || hooks.has(called(n))) && !fine(n, above)) return false; if (!reads && n.arguments.some(mine)) return false; }
+      else if (n.type === 'JSXMemberExpression' && n.object.name === name && n.property.name === 'Consumer') return false;
+      else if (n.type === 'ImportSpecifier' && hooks.has(n.imported.name) && n.local.name !== n.imported.name) return false;
+      else if (n.type === 'Identifier' && hooks.has(n.name) && !/^(?:Import|Export|Function|VariableDeclarator)/.test(up.type) && !(/CallExpression$/.test(up.type) && up.callee === n)) return false;
+    }
+  }
+  return true;
 }
 // Is the mutation that goes by this name used in no file but to send it? A name it has only in one file (where it is made,
 // `value={{ saveCup: save }}`) is looked for there too. Any use not known to be harmless hands it on: a hook that gives it
@@ -453,7 +481,7 @@ function chat(m, o, node) {
   const read = (n) => { const f = opt(m, o, n); return isLit(f, undefined) || isFn(f); };
   const vague = o.k !== 'obj' || o.open || !read('onError') || !read('onFinish') || (o.props.has('id') && !alone) || [...o.props].some(([n, s]) => !/^on(?:Error|Finish)$/.test(n) && !noFn(m, m.readSlot(s), CHAT_DATA.test(n)));
   const key = site(m, node); let slot = m.mutations.get(key); if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); }
-  const bad = slot.v === 'error'; const id = `chat@${spot(node)}`;
+  const bad = slot.v === 'error'; const id = `chat@${spot(node)}`; slot.chat = `${id}.messages`;
   const send = (name) => native(name, (a, at) => {
     m.rpc.add(spot(at)); m.note('mutate', { slot, node: at }); const p = m.request({ node: at, what: 'chat', write: true, data: arr(a), theirs: vague && 'made' });
     if (p.s === 'pending') { m.write(slot, 'pending'); return p; }
@@ -470,7 +498,7 @@ function chat(m, o, node) {
   for (const n of ['stop', 'resumeStream', 'setInput', 'handleInputChange']) c.props.set(n, { v: nothing(n) });
   c.props.set('clearError', { v: nothing('clearError', () => m.write(slot, 'idle')) });
   c.props.set('setMessages', { v: native('setMessages', (a, at) => { m.note('unknown', { name: 'setMessages', args: a, node: at }); return UNDEF; }) }); // a message put in by hand may be the word of the failure
-  for (const n of ['error', 'status']) m.watch(c, n, slot);
+  for (const n of ['error', 'status', 'isLoading']) m.watch(c, n, slot);
   return c;
 }
 function apolloMutation(m, o, node) { const r = mutation(m, o, node); const run = r.props.get('mutateAsync').v; return arr([native('mutate', (a, at) => { const p = run.call(a, at); return p.s === 'fail' && isFn(opt(m, o, 'onError')) ? ok(obj({ errors: ERROR }), true) : p; }), r]); }

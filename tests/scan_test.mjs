@@ -1874,7 +1874,7 @@ test('a mutation handed down through a context with one provider is judged where
   none(page({ view: '{save.error && <p>Could not save it.</p>}' })); none(page({ beside: '{saveCup.isError && <p>Could not save it.</p>}' })); // drawn by the one, or by the other
   // Any use but to send it, in whatever file, may be where it is told.
   const used = (code) => page({ more: `\nimport { useCup } from './ctx';\n${code}` });
-  for (const code of ['export const useSaveCup = () => useCup().saveCup;', 'export const useSaveCup = () => { const { saveCup } = useCup(); return saveCup; };', 'export const Note = ({ on }) => { const c = useCup(); const s = on ? c.saveCup : null; return <p>{s?.failureCount}</p>; };', 'export const Note = () => { const { saveCup } = useCup(); return [saveCup].map((s) => <p>{s.status}</p>); };', 'export const Note = () => { const { saveCup } = useCup(); return saveCup.isIdle ? null : <p>Hm</p>; };', 'export const Note = () => { const { saveCup: s } = useCup(); return <p>{s.failureCount}</p>; };', "import { Bar } from '@vendor/bar'; export const Note = () => { const { saveCup } = useCup(); return <Bar of={saveCup} />; };"]) none(used(code));
+  for (const code of ['export const useSaveCup = () => useCup().saveCup;', 'export const useSaveCup = () => { const { saveCup } = useCup(); return saveCup; };', 'export const Note = ({ on }) => { const c = useCup(); const s = on ? c.saveCup : null; return <p>{s?.failureCount}</p>; };', 'export const Note = () => { const { saveCup } = useCup(); return [saveCup].map((s) => <p>{s.status}</p>); };', 'export const Note = () => { const { saveCup } = useCup(); return saveCup.isIdle ? null : <p>Hm</p>; };', 'export const Note = () => { const { saveCup: s } = useCup(); return <p>{s.failureCount}</p>; };', "import { Bar } from '@vendor/bar'; export const Note = () => { const { saveCup } = useCup(); return <Bar of={saveCup} />; };", 'export const Note = () => Object.values(useCup()).map((s) => <p>{s.status}</p>);', "import { Bar } from '@vendor/bar'; export const Note = () => <Bar {...useCup()} />;", 'export const Note = ({ k }) => { const c = useCup(); return <p>{c[k].status}</p>; };']) none(used(code));
   only(used('export const Other = () => { const { saveCup } = useCup(); const { mutate, isPending } = saveCup; return isPending ? <p>Saving</p> : <p>Cup</p>; };'), 'quiet');
   none(page({ own: " }); useEffect(() => { if (save.isError) toast.error('Could not save it.'); }, [save.isError]); void ({" }).filter((x) => x.kind !== 'never')); // said by an effect beside it
   none(page({ more: '\nexport const Other = ({ children }) => <CupProvider value={{}}>{children}</CupProvider>;' })); // which of the two is around it, nobody knows
@@ -1890,7 +1890,7 @@ export function Talk({ id }) { const [text, setText] = useState(''); const { mes
   none(app(page('status', '', 'id', '\nexport const Beside = ({ id }) => { const { error } = useChat({ id }); return error && <p>That did not go through.</p>; };'), deps)); // the same chat, shown in another place
 });
 test('a failure that an effect tells is told: of a mutation, and of a chat', ({ app, scan }) => {
-  const deps = { react: '19', '@ai-sdk/react': '2', '@tanstack/react-query': '5', sonner: '2' }; const head = `import { useEffect, useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { useMutation } from '@tanstack/react-query'; import { toast } from 'sonner';\n${TELLS}\n`;
+  const deps = { react: '19', '@ai-sdk/react': '2', '@tanstack/react-query': '5', sonner: '2' }; const head = `import { useEffect, useLayoutEffect, useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { useMutation } from '@tanstack/react-query'; import { toast } from 'sonner';\n${TELLS}\n`;
   const chat = (body, view = '', o = '') => app(`${head}export function Talk() { const { sendMessage, error, status } = useChat({ ${o} }); const [bad, setBad] = useState(''); ${body} return <div>${view}<button onClick={() => { sendMessage({ text: 'a' }); }}>Send</button></div>; }`, deps);
   const save = (body, view = '') => app(`${head}export function Cup() { const save = useMutation({ mutationFn: async (v) => { const r = await fetch('/api/cup', { method: 'PATCH', body: v }); if (!r.ok) throw new Error('no'); } }); const [bad, setBad] = useState(''); ${body} return <div>${view}<button disabled={save.isPending} onClick={() => save.mutate('a')}>Save</button></div>; }`, deps);
   only(chat("useEffect(() => { if (error) console.error(error); document.title = 'Talk'; }, [error]);"), 'quiet'); only(save("useEffect(() => { if (save.isError) console.error(save.error); }, [save.isError]);"), 'quiet');
@@ -1898,6 +1898,17 @@ test('a failure that an effect tells is told: of a mutation, and of a chat', ({ 
   none(chat("useEffect(() => { if (error) setBad('That failed.'); }, [error]);", '{bad && <p>{bad}</p>}'));
   for (const body of ["useEffect(() => { if (save.isError) toast.error('That failed.'); }, [save.isError]);", "useEffect(() => { if (save.error) toast.error(save.error.message); }, [save.error]);"]) none(save(body));
   none(save("useEffect(() => { if (save.isError) setBad('That failed.'); }, [save.isError]);", '{bad && <p>{bad}</p>}'));
+  none(save("useLayoutEffect(() => { if (save.isError) window.alert('That failed.'); }, [save.isError]);").filter((f) => f.kind !== 'never'));
+  none(app(`${head}const Told = ({ bad }) => { useEffect(() => { if (bad) toast.error('That failed.'); }, [bad]); return null; };\nexport function Cup() { const save = useMutation({ mutationFn: async (v) => { const r = await fetch('/api/cup', { method: 'PATCH', body: v }); if (!r.ok) throw new Error('no'); } }); return <div><Told bad={save.isError} /><button disabled={save.isPending} onClick={() => save.mutate('a')}>Save</button></div>; }`, deps));
+  // What an effect puts back, leaves after a success too, or keeps where nobody reads it, tells nobody: as in `onError`.
+  const quiet = (state, effect, view = '') => { const list = save(`${state} ${effect}`, view); assert.equal(list.length, 1, `${effect}: ${JSON.stringify(kinds(list))} ${JSON.stringify(scan().unsure)}`); };
+  quiet('const [busy, setBusy] = useState(false);', 'useEffect(() => { if (save.isError || save.isSuccess) setBusy(false); }, [save.isError, save.isSuccess]);', "<b>{busy ? 'Saving…' : 'Save'}</b>");
+  quiet('const [step, setStep] = useState(1);', 'useEffect(() => { if (save.isError) setStep(1); }, [save.isError]);', '<b>{step === 1 ? "One" : "Two"}</b>');
+  quiet('const [open, setOpen] = useState(true);', 'useEffect(() => { if (save.isSuccess || save.isError) setOpen(false); }, [save.isSuccess, save.isError]);', '{open && <p>Open</p>}');
+  quiet('', "useEffect(() => { if (save.status !== 'idle' && save.status !== 'pending') toast.success('Saved'); }, [save.status]);");
+  quiet('const [done, setDone] = useState(false);', "useEffect(() => { if (save.status !== 'idle' && save.status !== 'pending') setDone(true); }, [save.status]);", '{done && <p>Saved</p>}');
+  quiet('const [tries, setTries] = useState(0);', 'useEffect(() => { if (save.error) setTries((n) => n + 1); }, [save.error]);');
+  quiet('const [, setLast] = useState(null);', 'useEffect(() => { if (save.error) setLast(save.error); }, [save.error]);');
   // One that an effect sends as the screen opens is heard the same way, where the screen draws its error.
   const claim = (view) => app(`${head}export function Cup() { const claim = useMutation({ mutationFn: async () => { const r = await fetch('/api/claim', { method: 'POST' }); if (!r.ok) throw new Error('no'); return r.json(); } }); useEffect(() => { claim.mutate(); }, []); return <div><h1>Your cup</h1>${view}{claim.data ? <p>Yours: {claim.data.name}</p> : null}</div>; }`, deps);
   none(claim('{claim.error && <p>That failed.</p>}'));
@@ -1913,6 +1924,10 @@ test('a chat whose failure may be told out of sight is a doubt', ({ app, scan })
   const two = (head, hook) => app(`${head}\n${TELLS}\n${hook}\nexport function Talk() { const { sendMessage } = useAssistant(); return <div>${press}</div>; }\nexport function Note() { const { error } = useAssistant(); return error ? <p>That failed.</p> : null; }`, deps);
   doubt(two("import { useChat } from '@ai-sdk/react';", "const useAssistant = () => useChat({ id: 'assistant' });"), 'a hook of two');
   doubt(two("import { useChat as useTalk } from '@ai-sdk/react';", "const useAssistant = () => useTalk({ id: 'assistant' });"), 'another name');
+  // Told by the last message, still a question when nothing is on its way.
+  const last = (view, take = 'status') => app(`import { useChat } from '@ai-sdk/react';\n${TELLS}\nexport function Talk() { const { messages, sendMessage, ${take} } = useChat(); const last = messages.at(-1); return <div>{messages.map((m) => <p key={m.id}>{m.text}</p>)}${view}${press}</div>; }`, deps);
+  doubt(last("{last?.role === 'user' && status !== 'submitted' && status !== 'streaming' && <p>No answer came…</p>}"), 'last message'); doubt(last("{last?.role === 'user' && !isLoading && <p>No answer came…</p>}", 'isLoading'), 'last message, before');
+  only(last("{last?.role === 'user' && status === 'submitted' && <p>Thinking…</p>}"), 'quiet');
   // What `onFinish` says after a failure is a doubt, whatever it says.
   doubt(talk("{ onFinish: () => toast('Done') }"), 'onFinish');
 });
