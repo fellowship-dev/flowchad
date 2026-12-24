@@ -519,7 +519,7 @@ export class Scan {
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
         // Nobody looks at what a read answered (a token that comes as a cookie), so an error in it stops nothing: the write after it is sent all the same, and judged by itself.
-        if (how === 'http' && !q.write && !looked && asked.some((x) => x.write) && !bad.log.some((e) => [e.val, e.data, ...(e.args || [])].some((v) => v?.k && /\bresponse\b/.test(this.m.ser(v))))) { this.unsureOf('a read before a write, whose answer the code does not look at', q); continue; }
+        if (how === 'http' && !q.write && !looked && asked.some((x) => x.write) && !bad.log.some((e) => [e.val, e.data, ...(e.args || [])].some((v) => v?.k && /\bresponse\b/.test(this.m.ser(v))))) { this.doubt('a read before a write, whose answer the code does not look at', q.node); continue; }
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         const heard = this.heard(bad, fine, r, h, q);
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
