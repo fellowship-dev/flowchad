@@ -235,7 +235,7 @@ function react(m, name) {
     case 'createElement': case 'h': case 'cloneElement': return native(name, ([type = UNDEF, p, ...kids], node) => {
       if (name === 'cloneElement') return type;
       const props = new Map(); if (p?.k === 'obj') for (const [n, s] of p.props) props.set(n, m.readSlot(s));
-      return { k: 'jsx', node, type, name: type.k === 'lit' ? type.v : type.name || last(m.ser(type)), props, children: kids.length ? kids : props.has('children') ? [props.get('children')] : [] };
+      return { k: 'jsx', node, by: m.maker, type, name: type.k === 'lit' ? type.v : type.name || last(m.ser(type)), props, children: kids.length ? kids : props.has('children') ? [props.get('children')] : [] };
     });
     case 'useId': return native(name, (a, node) => sym(`id@${spot(node)}`, { t: true }));
     case 'useSyncExternalStore': return native(name, (a, node) => sym(`outside store@${spot(node)}`));
@@ -246,6 +246,7 @@ function react(m, name) {
     case 'useImperativeHandle': case 'useDebugValue': return native(name, () => UNDEF);
     case 'flushSync': case 'unstable_batchedUpdates': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));
     case 'createPortal': return native(name, ([x = NULL]) => x);
+    case 'preconnect': case 'prefetchDNS': case 'preload': case 'preloadModule': case 'preinit': case 'preinitModule': return native(name, () => UNDEF); // a hint to the browser: nothing is asked, and nothing can fail
     case 'render': case 'hydrate': return native(name, ([x = NULL], node) => { m.mount(x, node); return UNDEF; });
     case 'createRoot': case 'hydrateRoot': return native(name, (a, node) => { if (a[1]) m.mount(a[1], node); return obj({ render: native('render', ([x = NULL], at) => { m.mount(x, at); return UNDEF; }), unmount: native('unmount', () => UNDEF) }); });
     case 'isValidElement': return native(name, ([x]) => bool(x?.k === 'jsx'));
