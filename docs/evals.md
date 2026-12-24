@@ -83,3 +83,29 @@ A wrong call someone flags becomes a case: the smallest input that shows it, the
 right verdict and why. Add a twin that differs in one place when the fault is real
 somewhere close. Fix the tool in the smallest way, then run the scorer: the new case
 must pass and no other may change. Update the score above with the lines it prints.
+
+## On apps it has never seen
+
+The replay set says whether an answer is still right. It cannot say what the scan
+misses in code nobody here has read. `tests/apps/` measures that, on 26 public React
+apps, each pinned to a commit in `apps.json`:
+
+- **13 `open` apps**, to read, debug and improve the scan on.
+- **13 `held` apps**, split off by a hash of their name before any was opened. A run
+  prints their counts and never their findings. They are for one blind reading; an app
+  that has been read moves to `open`.
+
+```bash
+node tests/apps/run.mjs --set open --base <another checkout>   # what is followed, and what differs, finding by finding
+node tests/apps/plant.mjs --set open                           # how many planted faults it notices
+```
+
+`plant.mjs` blanks one line that tells a person of a failure, in memory, and scans the
+app again: the scan should now say something it did not say before. It counts `found`,
+`doubt` (it says that it could not tell) and `silent`. A planted fault is a silence
+where the developers thought a word was needed, so a miss there is a real miss.
+
+The `apps` workflow runs both on every pull request that touches the scan, beside the
+build it would replace, and writes one table to the run's summary. It never blocks a
+merge: read what is new before you trust it, since more findings are not better ones.
+Nothing of an app is installed or run.

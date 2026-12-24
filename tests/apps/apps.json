@@ -32,7 +32,8 @@
  {
   "repo": "connorgallopo/Tracearr",
   "sha": "431ea5cf91bba2b194d1c2fa10e83330e702941c",
-  "set": "open"
+  "set": "open",
+  "slow": true
  },
  {
   "repo": "dittofeed/dittofeed",
@@ -52,7 +53,8 @@
  {
   "repo": "superloglabs/superlog",
   "sha": "2b762abcfd0c59eec353b1ccd1c405f41d76b7ba",
-  "set": "open"
+  "set": "open",
+  "slow": true
  },
  {
   "repo": "denho/faved",
@@ -122,7 +124,8 @@
  {
   "repo": "stumpapp/stump",
   "sha": "5e0d290efc60504e6c5f76d68713e601b1739fda",
-  "set": "open"
+  "set": "open",
+  "slow": true
  },
  {
   "repo": "drivebase/drivebase",
