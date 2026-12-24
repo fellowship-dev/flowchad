@@ -65,6 +65,12 @@ function fromLib(m, spec, name) {
     if (name === 'useSetAtom') return native(name, ([a]) => set(a));
   }
   if (TOAST_LIBS.test(spec) && name !== 'Toaster' && !/^[A-Z]/.test(name)) return sym(`${spec}:toast.${name}`, { t: true, toast: true });
+  if (/^(?:react-i18next|next-i18next|next-intl|i18next|use-intl)(?:\/|$)/.test(spec)) {
+    if (name === 'useTranslation') return native(name, ([part, o]) => { const t = translate(m, part, o?.k === 'obj' ? m.get(o, 'keyPrefix') : UNDEF); return obj({ t, i18n: sym('i18next:i18n', { t: true }), ready: TRUE, 0: t, 1: sym('i18next:i18n', { t: true }) }); });
+    if (name === 'useTranslations') return native(name, ([part]) => translate(m, UNDEF, part));
+    if (name === 'getTranslations') return native(name, ([o]) => ok(translate(m, UNDEF, o?.k === 'obj' ? m.get(o, 'namespace') : o)));
+    if (name === 't') return translate(m);
+  }
   if (/^react-hook-form$/.test(spec) && name === 'useForm') return native(name, (a, node) => hookForm(m, a[0], node));
   if (/^@tanstack\/react-form/.test(spec) && name === 'useForm') return native(name, ([o], node) => { const f = obj({}, { open: true, id: `form@${spot(node)}` }); f.props.set('handleSubmit', { v: native('handleSubmit', (a, at) => submitting(m, () => { const s = o?.k === 'obj' ? m.get(o, 'onSubmit') : UNDEF; const seed = m.fresh && o.props.has('defaultValues') ? opt(m, o, 'defaultValues') : null; if (seed) m.seeds.push(seed); return isFn(s) ? m.callValue(s, [obj({ value: seed || sym('the form', { t: true }), formApi: f })], at, null) : UNDEF; })) }); return f; });
   if (spec === 'formik' && name === 'useFormik') return native(name, ([o], node) => formik(m, o, node));
@@ -628,6 +634,24 @@ function list(m, v, n, node) {
       default: return v.k === 'sym' ? same() : items.length || open ? arr(items, true) : arr([]);
     }
   });
+}
+
+// ---------- translated texts ----------
+
+// `t('users.delete')` is what the app's own file of texts says there. A name that is worked out, or that no file holds,
+// stays unknown, unless the call brings a text of its own.
+function translate(m, part = UNDEF, prefix = UNDEF) {
+  const parts = (part.k === 'arr' ? part.items : [part]).filter((x) => x.k === 'lit' && typeof x.v === 'string').map((x) => x.v); const first = prefix.k === 'lit' && prefix.v ? `${prefix.v}.` : '';
+  const t = native('t', ([key = UNDEF, ...more], node) => {
+    key = m.settle(key); if (key.k === 'cond') return m.choose(key.c, () => m.callValue(t, [key.a, ...more], node, null), () => m.callValue(t, [key.b, ...more], node, null));
+    const given = more.map((x) => m.settle(x)); const own = given.find((x) => x.k === 'lit' && typeof x.v === 'string') || (given[0]?.k === 'obj' && m.get(given[0], 'defaultValue'));
+    const text = key.k === 'lit' && typeof key.v === 'string' ? m.repo.words(first + key.v, parts, node?.mod) ?? own?.v : null;
+    if (typeof text !== 'string') return sym(`t(${[key, ...given].map((x) => m.ser(x, 2)).join()})`, { t: true });
+    const values = given.find((x) => x.k === 'obj'); const pieces = text.replace(/<\/?\w+\s*\/?>/g, '').split(/\{\{?\s*([\w.]+)[^{}]*\}\}?/);
+    return pieces.length < 2 ? lit(pieces[0]) : m.joinText(pieces.map((s, i) => (i % 2 ? (values ? m.get(values, s) : sym(`t.${s}`)) : lit(s))));
+  });
+  for (const [n, f] of [['rich', t], ['markup', t]]) t.props = (t.props || new Map()).set(n, { v: f });
+  return t;
 }
 
 // ---------- calls to what nobody here knows ----------
