@@ -2030,6 +2030,34 @@ test('a button without words is named by what it asks for', ({ app, scan }) => {
   assert.match(only(scan().findings, 'quiet').says, /^Pressing a button in Cup \(“drop cup”\)/);
 });
 
+test('Supabase: a sign-in call that fails gives data with nothing in it, a table is named, what is told is told', ({ app, scan }) => {
+  const db = { 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');" }; const deps = { react: '19', '@supabase/supabase-js': '2', sonner: '1' };
+  const page = (work, view = '') => app({ ...db, 'src/Cups.tsx': `import { useEffect, useState } from 'react'; import { toast } from 'sonner'; import { supabase } from './db';\nexport function Cups() { const [cups, setCups] = useState([]); const [busy, setBusy] = useState(false); ${work} return <main>${view}{cups.map((c) => <p key={c.id}>{c.name}</p>)}</main>; }` }, deps);
+  const save = (rest) => page(`const save = async () => { setBusy(true); const { data: { session } } = await supabase.auth.getSession(); if (!session) { toast.error('Not signed in'); setBusy(false); return; } ${rest} setBusy(false); };`, '<button disabled={busy} onClick={save}>Save cup</button>');
+  save("const { error } = await supabase.from('cups').insert({ a: 1 }); if (error) toast.error('No');"); assert.deepEqual(made(scan()).faults, []); // it is taken apart, and nothing breaks
+  save("await supabase.from('cups').insert({ a: 1 }); toast.success('Saved');"); assert.match(only(scan().findings, 'done').says, /still says it worked/); // the client throws nothing: only who looks at `error` knows
+  page("useEffect(() => { supabase.from('cups').select('*').order('name').then(({ data }) => setCups(data ?? [])); }, []);", '{cups.length === 0 && <p>No cups yet.</p>}');
+  assert.match(only(scan().findings, 'none').says, /^If “cups” cannot be loaded, the screen says “No cups yet\.”/);
+});
+
+test('a read that failed and is then asked another way is a doubt; one that is let go is not', ({ app, scan }) => {
+  const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{found && <p>{found.name}</p>}</>; }`);
+  press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { try { x = await probe('/b'); } catch {} } setFound(x);"); assert.equal(scan().findings.filter((f) => /cannot be loaded|nothing on the screen/.test(f.says) && f.line === 3 && /\/a/.test(f.says)).length, 0); assert.ok(scan().unsure.length > 0);
+  press("try { setFound(await probe('/a')); } catch {}"); assert.equal(only(scan().findings, 'quiet-read').kind, 'quiet-read');
+});
+
+test('a picture made smaller on the device asks no server', ({ app, scan }) => {
+  app("import shrink from 'browser-image-compression';\nexport const Photo = ({ onPick }) => <input type=\"file\" onChange={async (e) => { try { const f = await shrink(e.target.files[0], {}); onPick(await shrink.getDataUrlFromFile(f)); } catch (x) { console.error(x); } }} />;", { react: '19', 'browser-image-compression': '2' });
+  assert.deepEqual(made(scan()), { asks: 0, followed: 0, faults: [], unsure: [] });
+});
+
+test('the page of findings says where it is written, and the feature stands before the shared button', ({ app, run, put }) => {
+  put('src/ui/Button.tsx', 'export const Button = ({ onClick, children }) => <button onClick={async () => { await onClick(); }}>{children}</button>;');
+  app({ 'src/Cup.tsx': "import { Button } from './ui/Button';\nexport const Cup = () => <Button onClick={() => fetch('/api/cup', { method: 'DELETE' })}>Delete cup</Button>;" });
+  const said = run('--html', 'out.html'); assert.match(said.stderr, /The page is in out\.html/); assert.equal(run().stderr, '');
+  const used = said.stdout.indexOf('Used at'); if (used > 0) assert.ok(used < said.stdout.indexOf('src/', said.stdout.indexOf('\n', used)));
+});
+
 test('a service client called where no screen leads is counted, and named as not followed', ({ app, scan }) => {
   app({ 'src/rpc.ts': "import { createClient } from '@connectrpc/connect'; import { CupService } from './gen/cup_pb'; export const cups = createClient(CupService, {});", 'src/Cup.tsx': `import { useState } from 'react'; import { cups } from './rpc';
 export const forget = async () => { await cups.deleteCup({ id: 1 }); };

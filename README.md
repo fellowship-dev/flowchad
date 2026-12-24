@@ -31,7 +31,7 @@ Not sure yet? Try it on any React app with nothing to install:
 npx github:Fellowship-dev/flowchad path/to/your/app
 ```
 
-It needs Node 18 or later, reads the source and runs nothing of yours. A small app takes seconds, a very large one about two minutes. What you get looks like this, each with the lines of code:
+It needs Node 18 or later, reads the source and runs nothing of yours. A small app takes seconds, a large one a minute or two, and longer on a slow machine. It stops after 10 minutes and says how far it got (`--minutes 2` for less). What you get looks like this, each with the lines of code:
 
 ```
 1. Pressing “Delete order”: if the request fails, nothing on the screen says so.
@@ -61,6 +61,8 @@ node "$(ls -dt ~/.claude/plugins/cache/*/flowchad/*/.flowchad/skills | head -1)/
 ## Getting Started
 
 Drop-in AI QA for any web project: walk user flows like a first-time user, judge them against opinionated rules with sources, measure the path to value, and gate them before a human tests. Install with one of the two lines above, then follow the [Quick Start](#quick-start); details on each install are under [Install](#install).
+
+Three words used below: a **walk** is an agent going through a flow in a real browser, step by step; the **value moment** is the step where the person first has what they came for; a **gate** is the pass or fail before a human tests.
 
 ---
 
@@ -181,16 +183,20 @@ Or skip manual YAML and let AI create it:
 
 **4. Walk it:**
 
+The file's name is the flow's id:
+
 ```
-/flow-walk sign-up
+/flow-walk new-user-signs-up-with-email-and-password
 ```
 
 **5. Gate it, then get the report:**
 
 ```
-/flow-gate sign-up --target https://staging.example.com
-/flow-report sign-up
+/flow-gate new-user-signs-up-with-email-and-password --target https://staging.example.com
+/flow-report new-user-signs-up-with-email-and-password
 ```
+
+Installed as a plugin, the commands start with its name: `/flowchad:flow-walk`, `/flowchad:flow-gate`.
 
 ## Opinionated Rules With Sources
 

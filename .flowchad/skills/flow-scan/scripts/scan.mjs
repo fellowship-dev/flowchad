@@ -135,7 +135,7 @@ function report(r, top, doubts) {
   out.push('');
   const all = alike(r.findings);
   all.slice(0, top).forEach(({ first: f, more }, i) => {
-    out.push(`${i + 1}. ${f.says}`, `   ${f.file}:${f.line}${f.component ? `  <${f.component}>` : ''}`, ...(usedAt(f) ? [`   ${usedAt(f)}`] : []));
+    out.push(`${i + 1}. ${f.says}`, ...(usedAt(f) ? [`   ${usedAt(f)}`] : []), `   ${f.file}:${f.line}${f.component ? `  <${f.component}>` : ''}`);
     for (const l of f.code.slice(0, 3)) out.push(`   ${String(l.n).padStart(5)} | ${l.s}`);
     out.push(`   Screens: ${f.screens.length ? f.screens.slice(0, 4).join(', ') + (f.screens.length > 4 ? ` and ${f.screens.length - 4} more` : '') : 'none named'}. How sure: ${f.sure}. Rule ${f.rule}. Score ${f.score}.`, `   ${f.why}${f.note ? ` ${f.note[0].toUpperCase()}${f.note.slice(1)}.` : ''}`);
     if (more.length) out.push(`   The same ${more.length === 1 ? 'in 1 more place' : `in ${more.length} more places`}:`, ...more.slice(0, SAME).map((x) => `     ${short(x)}: ${place(x)}`), ...(more.length > SAME ? [`     and ${more.length - SAME} more: use --json or --html.`] : []));
@@ -161,7 +161,7 @@ function main(argv) {
   // A large app takes a minute or two: a person at a terminal sees how far it is, and a pipe sees nothing of it.
   const { stderr } = process; let last = 0; const say = stderr.isTTY ? (text) => { if (Date.now() - last > 200) { last = Date.now(); stderr.write(`\r\x1b[K${text}`); } } : undefined;
   const r = scan(o.repo, o.minutes, say); if (last) stderr.write('\r\x1b[K');
-  if (o.html) fs.writeFileSync(o.html, page(r, o.doubts));
+  if (o.html) { fs.writeFileSync(o.html, page(r, o.doubts)); stderr.write(`The page is in ${o.html}\n`); }
   process.stdout.write(`${o.json ? JSON.stringify(r, null, 2).replace(/[\u007f-\uffff]/g, (c) => (plain(c) === c ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)) : report(r, o.top, o.doubts)}\n`);
   process.exitCode = r.trouble ? 1 : r.headline.partial ? 4 : 0;
 }

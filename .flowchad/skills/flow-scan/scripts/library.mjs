@@ -475,7 +475,7 @@ function fetchCall(m, a, node) {
 const isKind = (m, name, x) => { const is = /^is(?:AxiosError|Error|\w*(?:Abort|Cancel)\w*)$/.test(name) && x ? kindOf(m, x, name.slice(2)) : undefined; return is === undefined ? null : bool(is); };
 function clientCall(m, c, a, node) {
   const name = c.path.split('.').pop();
-  if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, path: `${c.path}()`, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
+  if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, path: `${c.path}()`, of: /^(?:from|rpc|invoke)$/.test(name) && a[0]?.k === 'lit' && typeof a[0].v === 'string' ? a[0].v : c.of, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
   if (name === 'create' || name === 'extend') return client(c.kind, c.path.replace(/\.\w+$/, ''), c.made.v || mayTell(m, a)); // it can be called itself, as axios can
   if (name === 'use' && mayTell(m, a)) c.made.v = true;
   if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
@@ -499,7 +499,7 @@ function authCall(m, name, a, node, c) {
 }
 export function settleClient(m, c, node) {
   const full = sym(m.answerId(node), { t: true, full: true });
-  return m.request({ node, what: c.path, write: c.write, value: obj({ data: full, error: NULL }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: /\.auth\.(?!admin)/.test(c.path) ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) }); // its sign-in calls give `data` with nothing in it, so that it can be taken apart
+  return m.request({ node, what: c.of || c.path, write: c.write, value: obj({ data: full, error: NULL }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: /\.auth\.(?!admin)/.test(c.path) ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) }); // its sign-in calls give `data` with nothing in it, so that it can be taken apart
 }
 
 // ---------- the browser ----------
