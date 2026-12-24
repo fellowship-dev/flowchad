@@ -70,12 +70,14 @@ export function kindOf(m, v, name, cls) {
   if (CALLED_OFF.test(name)) return false;
   return v.from ? name === ({ fetch: 'TypeError', axios: 'AxiosError' }[v.from] ?? v.from) : undefined;
 }
+const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id.split('(')[0]; }; // what a value was reached through, without what was given on the way
 const SHORT = Symbol('optional chain stopped');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
 export class Machine {
   constructor(repo) {
     this.repo = repo;
+    this.by = null; // where the app calls the generated hook whose mutation is running
     this.rpc = new Set(); // calls of a service client: nothing in their own text says that they ask a server
     this.journals = []; this.assume = new Map(); this.log = []; this.stack = []; this.contexts = []; this.active = new Map();
     this.failed = { v: false }; this.hit = { v: false };
@@ -573,7 +575,7 @@ export class Machine {
         const path = called(node.argument); const name = path.split('.').pop(); const from = v.id.replace(/^new /, '');
         const handed = CLIENTS.test(path.slice(0, -name.length)) && !/^props of [^.]*\.[^.]*$/.test(v.id);
         if (this.initial || this.inner || !(handed || OUTSIDE.test(from)) || LOCAL.test(from) || !REMOTE.test(name)) return this.wait(v);
-        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /^[^(:]*:use[A-Z]/.test(from) }));
+        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /[:.]use[A-Z]/.test(way(from)) }));
       }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;
       case 'NewExpression': return this.make(node, env);
@@ -738,11 +740,11 @@ export class Machine {
   }
   // An object filled under names nobody knows is open from then on, until what the run did is put back.
   fill(o, node) {
-    if (!o.filled) { o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), enumerable: true }); }
+    if (!o.filled) { o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), set: (v) => this.write(o.filled, v ? TRUE : FALSE), enumerable: true }); }
     this.write(o.filled, TRUE);
   }
   put(o, name, v, node) {
-    o = this.settle(o);
+    o = this.settle(o); if (o.k === 'sym' && o.id === 'console') return; // whoever takes the console over (a server's log file) shows nobody anything
     if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') { if (!o.dom && !o.open) this.fill(o, node); this.note('var', { name: '[]', val: v, node }); } return; } // something is in it from here on, and nobody can say what
     if (o.k === 'signal') { if (name === 'value' && o.slot) this.setState(o.slot, v, node); return; }
     if (o.k === 'cond') { this.put(o.a, name, v, node); this.put(o.b, name, v, node); return; }
@@ -887,7 +889,7 @@ export class Machine {
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
   request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
-    this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, frames: this.frames.slice(), given: this.assume });
+    this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, by: this.by, frames: this.frames.slice(), given: this.assume });
     const full = sym(this.answerId(node), { t: true, full: true });
     if (this.mode?.key !== key) return ok(value ?? full);
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);
