@@ -279,7 +279,8 @@ export class Machine {
       case 'cond': {
         const side = this.assume.get(v.c.key);
         if (side !== undefined) return this.truth(side ? v.a : v.b);
-        const a = this.truth(v.a); const b = this.truth(v.b);
+        const on = (t, yes) => (t.key === v.c.key ? yes !== !!t.neg : t); // each side knows which one it is
+        const a = on(this.truth(v.a), true); const b = on(this.truth(v.b), false);
         if (a === b && typeof a === 'boolean') return a;
         if (typeof a === 'boolean' && typeof b === 'boolean') return a ? v.c : { ...v.c, neg: !v.c.neg };
         // `a && b` holds only where both do, and `a || b` fails only where both do: either side of it, each half is known too.
@@ -373,7 +374,8 @@ export class Machine {
   taking() { return (this.assume.snap ||= new Map(this.assume)); }
   given(c, yes) { // this side of one more condition is taken for granted too
     const side = yes !== !!c.neg; const when = this.hinges(); const out = this.assume; this.taken(c.key, side);
-    if (c.halves?.side === side) for (const [half, holds] of c.halves.of) if (!out.has(half.key)) this.taken(half.key, holds !== !!half.neg);
+    const halves = (x, is) => { if (x.halves?.side === is) for (const [half, holds] of x.halves.of) { const so = holds !== !!half.neg; if (out.has(half.key)) continue; this.taken(half.key, so); if (half.eq && so) this.taken(`=${half.eq.id}`, half.eq.v); halves(half, so); } };
+    halves(c, side);
     out.when = (c.hinge ??= HINGE.test(c.key)) ? [...when.filter((w) => w[0] !== c.key), [c.key, side]] : when;
   }
 
@@ -997,11 +999,12 @@ export class Machine {
   }
   answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
-  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false, of = null }) {
+  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false, of = null, chain = false }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
-    this.note('request', { key, node, what, of, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, by: this.by, frames: this.frames.slice(), given: this.taking() });
+    const also = !!this.mode?.also?.has(key);
+    this.note('request', { key, node, what, of, chain, also, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, by: this.by, frames: this.frames.slice(), given: this.taking() });
     const full = sym(this.answerId(node), { t: true, full: true });
-    if (this.mode?.key !== key) return this.mode?.rest && this.hit.v ? PENDING : ok(value ?? full); // sent beside the one that waits, it waits too
+    if (this.mode?.key !== key && !also) return this.mode?.rest && this.hit.v ? PENDING : ok(value ?? full); // sent beside the one that waits, it waits too
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);
     if (!this.hit.v) { this.write(this.hit, true); this.mode.seen?.(this); }
     switch (this.mode.how) {

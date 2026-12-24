@@ -196,24 +196,36 @@ export class Scan {
   // ---------- the pieces that draw ----------
 
   // The functions that every place of this app that draws a component writes out for it: drawn alone, it has them too, so
-  // `if (onSend) { onSend(x); return; }` is no fork. By name, and only where one component has that name.
-  handed() {
-    const uses = new Map(); const made = new Map();
-    for (const mod of this.repo.modules.values()) { for (const [name, s] of mod.env?.vars || []) if (!s.from && s.v?.k === 'fn' && /^[A-Z]/.test(name)) made.set(name, (made.get(name) || 0) + 1);
-      visit(mod.ast.program, (n) => { if (n.type !== 'JSXOpeningElement' || n.name.type !== 'JSXIdentifier' || !/^[A-Z]/.test(n.name.name)) return true;
-        const here = new Set(n.attributes.filter((a) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(a.name.name) && /^(?:ArrowFunction|Function)Expression$/.test(a.value?.expression?.type)).map((a) => a.name.name)); const was = uses.get(n.name.name);
-        uses.set(n.name.name, was ? new Set([...was].filter((x) => here.has(x))) : here); return true; }); }
-    return (label) => Object.fromEntries(made.get(label) === 1 ? [...uses.get(label) || []].map((n) => [n, sym(`props of ${label}.${n}`, { t: true })]) : []);
+  // `if (onSend) { onSend(x); return; }` is no fork. None for a component that is used in any other way than as a tag:
+  // who draws it then, and with what, is not to be seen.
+  alwaysGiven() {
+    const uses = new Map(); const loose = new Set(); const names = new Set(); const files = new Set(); const { modules } = this.repo;
+    const mark = (v) => { if (v?.k === 'fn') loose.add(v.node); else if (v?.k === 'ns') whole(v.mod); };
+    const whole = (mod) => { if (files.has(mod)) return; files.add(mod); this.m.load(mod); for (const n of ['default', ...mod.out.keys()]) mark(this.m.exported(mod, n)); mod.stars.forEach(whole); }; // all a file exports, its own or another's
+    const tops = (mod) => mod.env?.vars || new Map(); const means = (mod, name) => { const s = tops(mod).get(name); return s && (s.from ? this.m.read(s, name) : s.v); };
+    for (const x of this.found.routes) if (x.node === x.mod?.ast.program || x.refs.includes(x.mod?.ast.program)) whole(x.mod); // a page that is one by where its file stands
+    for (const mod of modules.values()) visit(mod.ast.program, (n, up) => {
+      if (n.type === 'JSXOpeningElement') {
+        if (n.name.type === 'JSXMemberExpression') { names.add(n.name.property.name); return true; }
+        const { k, node: f } = (/^[A-Z]/.test(n.name.name || '') && means(mod, n.name.name)) || {}; if (k !== 'fn') return true;
+        const here = new Set(n.attributes.filter((a) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(a.name.name) && /^(?:ArrowFunction|Function)Expression$/.test(a.value?.expression?.type)).map((a) => a.name.name)); const was = uses.get(f);
+        uses.set(f, was ? new Set([...was].filter((x) => here.has(x))) : here);
+      } else if (n.type === 'ImportExpression' || (n.type === 'CallExpression' && n.callee.type === 'Import')) { const from = this.repo.resolve(mod, (n.source || n.arguments[0])?.value || ''); if (from) whole(from); } else if (/^(?:Import|Export)\w*Specifier$/.test(n.type)) {
+        return false; // under another name it is still the same function
+      } else if (n.type === 'MemberExpression' && !n.computed && /^[A-Z]/.test(n.property.name || '')) names.add(n.property.name); else if (n.type === 'Identifier' && /^[A-Z]/.test(n.name) && !(up?.id === n || up?.type === 'ExportDefaultDeclaration' || /^TS(?:TypeQuery|TypeReference|QualifiedName)$/.test(up?.type) || (/MemberExpression$/.test(up?.type) && !up.computed) || (up?.type === 'ObjectProperty' && up.key === n && !up.shorthand && !up.computed))) mark(means(mod, n.name));
+      return true;
+    });
+    return (f, label) => Object.fromEntries(loose.has(f.node) || names.has(label) ? [] : [...uses.get(f.node) || []].map((n) => [n, sym(`props of ${label}.${n}`, { t: true })]));
   }
 
   roots() {
-    const out = []; const done = new Set(); const given = this.handed();
+    const out = []; const done = new Set(); const always = this.alwaysGiven();
     for (const mod of this.repo.modules.values()) for (const [name, s] of mod.env?.vars || []) {
       const f = s.v; if (s.from || f?.k !== 'fn' || f.lazy || done.has(f.node) || f.node.mod !== mod) continue;
       const label = f.node.id?.name || f.name || (name === '*default*' ? mod.file.split('/').pop().replace(/\.\w+$/, '') : name);
       if (!/^[A-Z]/.test(name === '*default*' ? 'D' : name) || !draws(f)) continue;
       done.add(f.node);
-      out.push({ name: label, node: f.node, f, draw: (m) => m.drawComponent(f, obj(given(label), { open: true, id: `props of ${label}` }), f.node) });
+      out.push({ name: label, node: f.node, f, draw: (m) => m.drawComponent(f, obj(always(f, label), { open: true, id: `props of ${label}` }), f.node) });
     }
     const n = new Map();
     for (const r of this.m.roots) { // effects that draw by hand
@@ -425,6 +437,7 @@ export class Scan {
         const met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch && start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given];
         const big = (states) => states.some(([n, mode]) => { const g = n === 'error' && !from.length ? met : start({ key: q.key, how: mode }, true, ...from); runs[n] = g; return g.tooMuch || !g.value; });
         if (big([['error', 'fail'], ['full', 'full']])) { this.unsureOf('a component too large to work through', q); continue; }
+        runs.error = this.together({ key: q.key, how: 'fail' }, (x) => start(x, true, ...from), q, runs.full, runs.error); if (runs.error.tooMuch || !runs.error.value) { this.unsureOf('a component too large to work through', q); continue; }
         if (this.lost(runs.error, q)) continue;
         const heard = this.heard(runs.error, runs.full, r);
         if (heard.told) { this.seen.told++; continue; }
@@ -478,7 +491,7 @@ export class Scan {
     let good = run(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads }); const { handlers } = good; mine.sure = this.learnt(); mine.told = this.m.telling.size;
     const was = id && this.runs.get(id)?.find((k) => this.again(k, h, good)); if (was) good = { ...was.good, handlers }; else mine.good = { ...good, handlers: null, effects: null, touched: null, reads: null };
     // One request that ends one way is run once: a press asks for the good end twice, and other screens ask for all of it.
-    const call = (mode, more) => { const key = `${mode.how} ${mode.key}`; let k = was?.runs.get(key) || mine.runs.get(key); if (!k) { const got = run(mode, more); got.handlers = got.effects = got.touched = got.reads = null; for (const e of got.log) if (e.given) e.given = e.frames = null; k = { got, during: mode.during }; mine.runs.set(key, k); } mode.during = k.during; return k.got; };
+    const call = (mode, more) => { const key = [mode.how, mode.key, ...mode.also || []].join(' '); let k = was?.runs.get(key) || mine.runs.get(key); if (!k) { const got = run(mode, more); got.handlers = got.effects = got.touched = got.reads = null; for (const e of got.log) if (e.given) e.given = e.frames = null; k = { got, during: mode.during }; mine.runs.set(key, k); } mode.during = k.during; return k.got; };
     try { return this.follow(h, r, good, call, was); } finally { this.keep(id, due, was ? null : mine); }
   }
   // What is remembered beside a function and may change what a later run finds.
@@ -533,7 +546,7 @@ export class Scan {
       if (measures(q)) { this.unsureOf('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', q); continue; }
       let noticed = false; for (const how of q.http ? ['fail', 'http'] : ['fail']) {
         const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
-        const bad = call(mode, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
+        const bad = this.together(mode, (x) => call(x, (m) => [...m.mutations.values()].filter((s) => s.v === 'error')), q, good);
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
@@ -567,6 +580,20 @@ export class Scan {
     const [x, y] = [show('error'), r.tree && r.asked && !r.tooMuch && !r.asked.has(`variables of ${slot.key}`) ? { tree: r.tree } : show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
   }
 
+  // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
+  // the error, something put back, or the same tried another way. No name tells which. So both fail: whoever looks at the
+  // second answer tells the person then. Where the second answer is kept, it is another way to the first, and stays a doubt; a list read again is no way to save.
+  together(mode, run, q, good, bad = run(mode)) {
+    if (!q.chain) return bad;
+    const sent = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const also = new Set();
+    for (let n = 0; n < 3 && !bad.tooMuch; n++) { // the second may be followed by a third
+      const after = bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1); const more = after.filter((e) => e.type === 'request' && e.chain && !sent.has(e.key) && !also.has(e.key));
+      if (!more.length || more.some((o) => (o.write || !q.write) && after.some((e) => e.type === 'state' && ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))))) break;
+      for (const e of more) also.add(e.key); bad = run({ ...mode, also });
+    }
+    return bad;
+  }
+
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
   heard(bad, good, r, h = null, q = null) {
     const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map(); const always = new Map(); // by slot: every value a run that worked can leave there, and those it leaves whichever way it goes
@@ -593,13 +620,14 @@ export class Scan {
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
         case 'cache': out.reverts = true; break;
         case 'catch': if (h && ok.has(id(e))) unsure = true; break; // the run in which all is well ends in the same `catch`: something else in it could not be worked out, and there is nothing to compare with
-        case 'unknown': case 'request': if (e.handed || fresh(e)) { unsure = true; if (e.stored) out.stored = true; } break;
+        case 'unknown': case 'request': if (e.handed || (fresh(e) && !e.also)) { unsure = true; if (e.stored) out.stored = true; } break;
         default:
       }
       if (tells.length > n && !(e.val && (/\.hidden$/.test(e.key) || leaves(e.val).every((v) => isLit(v, false) || isLit(v, null))))) out.says = true; // not when it only shows or hides a part of the page
     }
-    if (q && !q.write) { const all = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const from = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); const rest = bad.log.slice(from + 1); const kept = rest.filter((e) => e.type === 'state' && leaves(e.val).some((v) => v.k !== 'lit'));
-      if (rest.some((e) => e.type === 'request' && !e.aside && !measures(e) && !all.has(e.key)) && (kept.length ? kept.some((e) => states.has(e.slot)) : rest.some((e) => e.type === 'request' && !e.write && !all.has(e.key)))) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer, unless what is kept of it belongs somewhere else
+    if (q && !q.write) { const all = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const from = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); const rest = bad.log.slice(from + 1);
+      const others = rest.filter((e) => e.type === 'request' && !e.aside && !measures(e) && !all.has(e.key)); const kept = rest.filter((e) => e.type === 'state' && others.some((o) => ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))));
+      if (kept.length ? kept.some((e) => states.has(e.slot)) : others.some((e) => !e.write)) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer, unless what is kept of it belongs somewhere else
     if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, and a client made with a function that may tell keeps them there: both may well show them
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
     const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it?
@@ -747,7 +775,7 @@ export class Scan {
     const net = heard.shown; const also = net === true ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
     const own = heard.several && split(q.of || called(here).split('.').pop()).toLowerCase(); const which = own && !PLAIN.test(own) ? `“${own}”` : ''; // which of the requests the press sends
     const server = how === 'http' ? `the server answers ${which ? `${which} ` : ''}with an error` : /clipboard/.test(q.what) ? 'the browser refuses' : `${which || 'the request'} fails`; const cut = `the connection fails${which ? ` during ${which}` : ''}`; const quiet = net ? cut : server; // where a server's error is told, or does no harm, only the connection is named
-    const label = labelOf(h, q); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL_CALL.test(split(inner || h.fn.name || '')));
+    const label = labelOf(h, q); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL.test(split(labelOf(h))) || FINAL_CALL.test(split(inner || h.fn.name || '')));
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), usedAt: feature(q, h), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
     const reads = !q.write; const clip = /clipboard/.test(q.what); const home = homeOf(base.node) || (h.fn.node?.mod ? h.fn.node : base.node);
     if (heard.bad) { this.add({ ...base, rule: 1, kind: 'body', harm: 3, says: `${what}: when ${server}, the error is kept as if it were the answer.`, node: here, sure: 'medium', key: `body ${spot(here)}` }); return; }
@@ -927,7 +955,7 @@ const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = fals
 // What is drawn when the request is sent: a button that says “Update” or “Activate” by the state that also decides what it does.
 const drawnAt = (tree, given) => tree.flatMap((n) => (n.t === 'if' && typeof given.get(n.c?.key) === 'boolean' ? drawnAt(given.get(n.c.key) !== !!n.c.neg ? n.a : n.b, given) : n.kids ? [{ ...n, kids: drawnAt(n.kids, given) }] : [n]));
 function labelOf(h, q) {
-  if (!h.label && h.el?.t === 'el' && q?.given?.size) h = { ...h, el: { ...h.el, kids: drawnAt(h.el.kids, q.given) } };
+  if (!h.label && h.el?.t === 'el' && q?.given?.size) { const then = labelOf({ ...h, el: { ...h.el, kids: drawnAt(h.el.kids, q.given) } }); if (then) return then; } // a picture then: it goes by its other words
   if (h.label) return h.label;
   if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = nodes(h.el.kids, (n) => /button|submit/i.test(n.name)).filter((n) => !/^(?:button|reset)$/.test(n.props?.get('type')?.v)).pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } const all = words(h.el.kids).filter((w) => !BUSY_WORD.test(w.s)); if (/change|select|value/i.test(h.attr) && all.length > 1) return v('aria-label') || v('label') || v('placeholder') || ''; /* the choices of a list are not its name */ return (all.find((w) => !DONE.test(w.s)) || all[0])?.s /* “Copy”, not the “Copied” it turns into */ || v('aria-label') || v('label') || v('title') || ''; }
   return '';
@@ -936,8 +964,8 @@ function press(h, q) {
   const said = q && split(q.of || called(where(q, h)).split('.').pop()).toLowerCase(); const does = said && !PLAIN.test(said) && !h.fn.name ? ` (“${said}”)` : ''; // no words on it: what it asks for tells it from its neighbours
   const s = labelOf(h, q); const short = s.length > 48 ? `${s.slice(0, 45)}…` : s;
   if (h.attr === 'onSubmit' || h.attr === 'onsubmit') return short ? `Sending the form with “${short}”` : 'Sending this form';
-  const kind = h.el?.t === 'el' && !h.el.host && !/input|field|select|picker|combo|radio|check|switch|toggle|slider|area|editor|form|control/i.test(h.el.name || '') ? h.el.name : ''; // a menu item is chosen and a whiteboard is used: neither is a field
-  if (h.attr === 'onSelect' && /item|option|command/i.test(h.el?.name || '')) return short ? `Choosing “${short}”` : `Choosing an item${does}`;
+  const kind = h.el?.t === 'el' && !h.el.host && !/input|field|select|picker|combo|radio|check|switch|toggle|slider|area|editor|form|control|complete|listbox|rating|calendar|\b(?:date|time)\b/i.test(split(h.el.name || '')) ? (h.el.name || '').replace(/Primitive(?=\.|$)/, '').replace(/\.Root$/, '') : ''; // a menu item is chosen and a whiteboard is used: neither is a field
+  if (h.attr === 'onSelect' && /(?:item|option|command)$/i.test(h.el?.name || '')) return short ? `Choosing “${short}”` : `Choosing an item${does}`;
   if (/change|select|toggle|value/i.test(h.attr)) return short ? `Changing “${short}”` : kind ? `Using <${kind}>${does}` : `Changing this field${does}`;
   if (h.attr === 'effect') return 'What this screen sends without a button';
   if (/key/i.test(h.attr)) return 'Pressing a key here';

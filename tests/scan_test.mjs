@@ -2046,10 +2046,11 @@ test('Supabase: a sign-in call that fails gives data with nothing in it, a table
 });
 
 test('a read that failed and is then asked another way is a doubt; one that is let go is not', ({ app, scan }) => {
-  const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u, o) => { const r = await fetch(u, o); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); const [me, setMe] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{me && <i>{me.name}</i>}{found && <p>{found.name}</p>}</>; }`);
+  const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u, o) => { const r = await fetch(u, o); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); const [me, setMe] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{found && <p>{found.name}</p>}</>; }`);
   press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { try { x = await probe('/b'); } catch {} } setFound(x);"); assert.equal(scan().findings.filter((f) => /cannot be loaded|nothing on the screen/.test(f.says) && f.line === 3 && /\/a/.test(f.says)).length, 0);
   press("try { setFound(await probe('/a')); } catch {}"); assert.equal(only(scan().findings, 'quiet-read').kind, 'quiet-read');
   press("try { setFound(await probe('/a')); } catch { await probe('/errors', { method: 'POST' }); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // a report of the failure is no second way
+  press("try { setFound(await probe('/a')); } catch { await probe('/audit', { method: 'POST' }); setFound([]); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // an emptied list is not its answer
   press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { setMe(await probe('/me')); return; } setFound(x);"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // nor is what is asked for something else
  
   press("try { await fetch('/cup', { method: 'POST' }).then((r) => { if (!r.ok) throw 1; }); setFound(await probe('/cups')); } catch { setFound(await probe('/cups')); }"); only(scan().findings, 'quiet'); // the list is read again: the save that failed is still untold
@@ -2058,6 +2059,12 @@ test('a read that failed and is then asked another way is a doubt; one that is l
 test('a table called analytics or clipboard is a table, and a chain told to throw throws', ({ app, scan }) => {
   const press = (work) => app({ 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');", 'src/Page.tsx': `import { toast } from 'sonner'; import { supabase } from './db';\nexport const Page = () => <button onClick={async () => { ${work} }}>Remove</button>;` }, { react: '19', '@supabase/supabase-js': '2', sonner: '1' });
   for (const name of ['analytics', 'track', 'clipboard']) { press(`await supabase.from('${name}').delete().eq('id', 1);`); const [f, ...more] = scan().findings.filter((x) => x.kind === 'quiet'); assert.ok(f, name); assert.equal(more.length, 0); assert.doesNotMatch(f.says, /browser refuses/); }
+  const quiet = (work) => { press(work); return scan().findings.filter((x) => /quiet|done/.test(x.kind)).length; }; const save = "const { error } = await supabase.from('cups').insert({ a: 1 }); if (error) ";
+  for (const after of ["supabase.from('audit_logs').insert({ a: 1 })", "supabase.from('orders').update({ status: 'failed' }).eq('id', 1)", "supabase.storage.from('pics').remove(['a'])", 'supabase.auth.signOut()']) assert.equal(quiet(`${save}{ await ${after}; return; }`), 1, after); // written down or put back, and nobody is told
+  assert.equal(quiet(`${save}{ await supabase.storage.from('pics').remove(['a']); const { error: two } = await supabase.from('cups').delete().eq('id', 1); if (two) await supabase.from('notes').insert({ a: 1 }); }`), 1); // and so on
+  app({ 'src/Page.tsx': "import { useState } from 'react'; import { supabase } from './db';\nexport function Page() { const [cups, setCups] = useState([]); return <main>{cups.map((c) => <button key={c.id} onClick={async () => { const { error } = await supabase.from('cups').delete().eq('id', c.id); if (error) { const { data } = await supabase.from('cups').select(); setCups(data ?? []); } }}>Remove</button>)}</main>; }", 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');" }, { react: '19', '@supabase/supabase-js': '2', sonner: '1' });
+  assert.equal(scan().findings.filter((x) => x.kind === 'quiet').length, 1); // the list is read again, and nobody hears that nothing was removed
+  assert.equal(quiet("const { error } = await supabase.rpc('delete_cup', { id: 1 }); if (error) { const { error: again } = await supabase.from('cups').delete().eq('id', 1); if (again) { toast.error('No'); return; } } toast.success('Deleted');"), 0); // a second way, and whoever fails there says so
   press("try { await supabase.from('cups').delete().eq('id', 1).throwOnError(); } catch { toast.error('No'); }"); assert.deepEqual(scan().findings.filter((x) => x.kind === 'quiet'), []);
 });
 
@@ -2078,16 +2085,39 @@ test('one button on two screens is judged on each: here its failure is told, the
   on(tells, ''); assert.equal(quiet(), 1); on('', tells); assert.equal(quiet(), 1); on(tells, tells); assert.equal(quiet(), 0);
 });
 test('what is drawn only where two things hold is pressed with each of them known', ({ app, scan }) => {
-  const page = (shown) => app({ 'src/P.tsx': `import { useParams } from 'react-router-dom'; export function P() { const { id } = useParams(); const send = async () => { if (id === 'new') { await fetch('/api/create', { method: 'POST' }); return; } try { const r = await fetch('/api/send', { method: 'POST' }); if (!r.ok) throw 1; } catch { alert('No'); } }; return ${shown}; }` });
+  const page = (shown) => app({ 'src/P.tsx': `import { useParams } from 'react-router-dom'; export function P() { const { id, ok } = useParams(); const send = async () => { if (id === 'new') { await fetch('/api/create', { method: 'POST' }); return; } try { const r = await fetch('/api/send', { method: 'POST' }); if (!r.ok) throw 1; } catch { alert('No'); } }; return ${shown}; }` });
   page("id && id !== 'new' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
   page("!id || id === 'new' ? <p>Empty</p> : <button onClick={send}>Send</button>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
+  page("<>{ok && id && id !== 'new' && <button onClick={send}>Send</button>}</>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
+  page("!ok || !id || id === 'new' ? <p>Empty</p> : <button onClick={send}>Send</button>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
+  page("ok && id === 'edit' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
   page("id && id !== 'old' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.equal(scan().findings.filter((f) => f.kind === 'quiet').length, 1);
+});
+
+test('a button that shows only a picture when it sends goes by its other words, and still cannot be undone', ({ app, scan }) => {
+  app("import { useState } from 'react'; import { Check } from 'kit'; export function L() { const [sure, setSure] = useState(false); return <button onClick={async () => { if (!sure) { setSure(true); return; } await fetch('/api/cup', { method: 'DELETE' }); }}>{sure ? <Check /> : 'Delete cup'}</button>; }", { react: '19', kit: '1' });
+  const f = scan().findings.find((x) => x.kind === 'quiet'); assert.match(f.says, /^Pressing “Delete cup”/); assert.equal(f.final, true);
+});
+
+test('a menu item is chosen and a whiteboard is used; a calendar and a search box are fields', ({ app, scan }) => {
+  const says = (tag) => { app(`import * as Kit from 'kit'; import { MenuItem, Board, Calendar, CommandInput, BoxPrimitive } from 'kit';\nexport const L = () => <main>${tag.replace('!', "={async (v) => { await fetch('/api/x', { method: 'PUT', body: v }); }}")}</main>;`, { react: '19', kit: '1' }); return scan().findings.find((x) => x.kind === 'quiet').says; };
+  assert.match(says('<MenuItem onSelect!>Leave</MenuItem>'), /^Choosing “Leave”/); assert.match(says('<Board onChange! />'), /^Using <Board>/); assert.match(says('<Calendar onChange! />'), /^Changing this field/); assert.match(says('<CommandInput onSelect! />'), /^Changing this field/); assert.match(says('<BoxPrimitive.Root onValueChange! />'), /^Using <Box>/);
+});
+
+test('a link to a place on the page is no page', ({ app, scan }) => {
+  const dead = (router, use) => { app({ 'src/App.tsx': `import { ${router} as Router, Routes, Route, Link } from 'react-router-dom';\nexport const App = () => <Router><Link to="/a">A</Link><button onClick={() => fetch('/api/x', { method: 'POST' }).catch(() => alert('No'))}>Go</button>${use}<Routes><Route path="/a" element={<p>a</p>} /><Route path="/b" element={<p>b</p>} /><Route path="/c" element={<p>c</p>} /></Routes></Router>;` }, { react: '19', 'react-router-dom': '6' }); return scan().findings.filter((f) => f.kind === 'link').length; };
+  assert.equal(dead('BrowserRouter', '<a href="#/a/zed">Z</a>'), 0); assert.equal(dead('HashRouter', '<a href="#/a/zed">Z</a>'), 1); assert.equal(dead('BrowserRouter', '<Link to="/zed">Z</Link>'), 1);
 });
 
 test('a component drawn alone has the functions that every place gives it', ({ app, scan }) => {
   const rail = "export function Rail({ onSend }) { const go = async () => { if (onSend) { onSend('x'); return; } try { await fetch('/api/x', { method: 'POST' }); } catch {} }; return <button onClick={go}>Send</button>; }";
-  const page = (two = '') => app({ 'src/Rail.tsx': rail, 'src/Page.tsx': `import { Rail } from './Rail';\nexport const Page = () => <main><Rail onSend={async (p) => { try { const r = await fetch('/api/p', { method: 'POST', body: p }); if (!r.ok) throw 1; } catch { alert('No'); } }} />${two}</main>;` });
-  page(); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []); page('<Rail />'); assert.equal(scan().findings.find((f) => f.kind === 'quiet')?.line, 1);
+  const silent = (other = '', use = '', page = '') => { app({ 'src/Rail.tsx': rail, 'src/Page.tsx': `import { Rail } from './Rail';\nexport const Page = () => <main><Rail onSend={async (p) => { try { const r = await fetch('/api/p', { method: 'POST', body: p }); if (!r.ok) throw 1; } catch { alert('No'); } }} />${page}</main>;`, 'src/Other.tsx': `import { Rail } from './Rail'; ${use}\nexport const Other = () => <main><p>Other</p>${other}</main>;` }, { react: '19', kit: '1' }); return scan().findings.some((f) => f.kind === 'quiet' && f.file === 'src/Rail.tsx'); };
+  assert.equal(silent(), false);
+  assert.equal(silent('<Rail />'), true); assert.equal(silent('<Side />', "import { Rail as Side } from './Rail';"), true); assert.equal(silent('<Kit.Rail />', "import * as Kit from './Rail';"), true); // drawn without it
+  const paged = (files, deps) => { app({ 'src/Rail.tsx': rail, 'src/Page.tsx': "import { Rail } from './Rail';\nexport const Page = () => <Rail onSend={(p) => console.log(p)} />;", ...files }, { react: '19', ...deps }); return scan().findings.some((f) => f.kind === 'quiet' && f.file === 'src/Rail.tsx'); };
+  assert.equal(paged({ 'src/kit/index.ts': "export { Rail as default } from '../Rail';", 'src/Late.tsx': "import { lazy } from 'react'; const Late = lazy(() => import('./kit')); export const App = () => <Late />;" }), true); // a router draws it, through a file that only passes it on
+  assert.equal(paged({ 'app/s/page.tsx': "export { Rail as default } from '../../src/Rail';" }, { next: '15' }), true);
+  for (const use of ["import * as Kit from './Rail'; import { show } from 'kit'; show(Kit);", "import * as Kit from './Rail'; import { show } from 'kit'; show(Kit.Rail);", "import { show } from 'kit'; export const open = () => show(Rail);", "import { withAuth } from 'kit'; export default withAuth(Rail);", 'export const steps = [Rail];', 'export const kinds = { rail: Rail as any };', 'const Again = Rail;', "const Late = lazy(() => import('./Rail'));"]) assert.equal(silent('', use), true, use); // handed on: who draws it, and with what, is not to be seen
 });
 
 test('a button is named as it is drawn when it sends', ({ app, scan }) => {
