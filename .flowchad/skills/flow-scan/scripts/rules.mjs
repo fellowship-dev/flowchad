@@ -21,9 +21,6 @@ const FINAL_CALL = /\b(?:delete|destroy|erase|wipe|purge|pay|purchase|buy|publis
 // Never one that changes or removes a thing (PUT, PATCH, DELETE). What this sets aside is counted as a doubt.
 const ASIDE = /^(?:(?:send|post|report|log) )?(?:track|analytics|telemetry|heartbeat|ping|beacon|web ?vitals)(?: (?:event|page|view|click)\w*)*$|^log (?:event|error)$|^(?:prefetch|preload|warm ?up)\b/i;
 const measures = (q) => !/^(?:PUT|PATCH|DELETE)$/.test(q.verb || '') && [...(q.url || '').split(/[/?#]/), ...[q.what || '', ...q.stack.map((n) => called(n))].map((s) => s.replace(/\(\)$/, '').split('.').pop())].some((s) => ASIDE.test(split(s)));
-// Sent because something failed, and no second way to do it: it reports the error, or clears away what was half made.
-const REPORT = /^(?:(?:send|post|report|log|save|client|app) )*(?:errors?|logs?|crash(?:es)?|exceptions?)(?: (?:logs?|reports?|events?))?$/i; const clears = (q) => q.verb === 'DELETE' || /\.(?:delete|remove)\(\)/.test(q.what || '');
-const cleansUp = (e, q) => e.type === 'request' && e.write && ((clears(e) && !clears(q)) || [e.of || '', ...(e.url || '').split(/[/?#]/), ...e.stack.map((n) => called(n).split('.').pop())].some((s) => REPORT.test(split(s))));
 
 const GRANTED = 'an answer the screen takes for granted, so something has to load it first';
 const HINGES = 'a failure the screen tells of only on a condition, and the scan could not work out when that holds';
@@ -427,6 +424,7 @@ export class Scan {
         const met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch && start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given];
         for (const [n, mode] of [['error', 'fail'], ['pending', 'pause'], ['none', 'none'], ['full', 'full']]) { const g = n === 'error' && !from.length ? met : start({ key: q.key, how: mode }, true, ...from); if (g.tooMuch || !g.value) { big = true; break; } runs[n] = g; }
         if (big) { this.unsureOf('a component too large to work through', q); continue; }
+        runs.error = this.together({ key: q.key, how: 'fail' }, (x) => start(x, true, ...from), q, runs.full, runs.error); if (runs.error.tooMuch || !runs.error.value) { this.unsureOf('a component too large to work through', q); continue; }
         if (this.lost(runs.error, q)) continue;
         const heard = this.heard(runs.error, runs.full, r);
         if (heard.told) { this.seen.told++; continue; }
@@ -485,7 +483,7 @@ export class Scan {
       if (measures(q)) { this.unsureOf('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', q); continue; }
       let noticed = false; for (const how of q.http ? ['fail', 'http'] : ['fail']) {
         const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
-        const bad = call(mode, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
+        const bad = this.together(mode, (x) => call(x, (m) => [...m.mutations.values()].filter((s) => s.v === 'error')), q, good);
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
@@ -518,6 +516,17 @@ export class Scan {
     const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
   }
 
+  // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
+  // the error, something put back, or the same tried another way. No name tells which. So both fail: whoever looks at the
+  // second answer tells the person then. Where the second answer is kept, it is another way to the first, and stays a doubt.
+  together(mode, run, q, good, bad = run(mode)) {
+    if (!q.chain || bad.tooMuch) return bad;
+    const sent = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const after = bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1);
+    const more = after.filter((e) => e.type === 'request' && e.chain && !sent.has(e.key));
+    if (!more.length || more.some((o) => after.some((e) => e.type === 'state' && ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))))) return bad;
+    return run({ ...mode, also: new Set(more.map((e) => e.key)) });
+  }
+
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
   heard(bad, good, r, h = null, q = null) {
     const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map(); const always = new Map(); // by slot: every value a run that worked can leave there, and those it leaves whichever way it goes
@@ -544,13 +553,13 @@ export class Scan {
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
         case 'cache': out.reverts = true; break;
         case 'catch': if (h && ok.has(id(e))) unsure = true; break; // the run in which all is well ends in the same `catch`: something else in it could not be worked out, and there is nothing to compare with
-        case 'unknown': case 'request': if (e.handed || (fresh(e) && !(q && cleansUp(e, q)))) { unsure = true; if (e.stored) out.stored = true; } break;
+        case 'unknown': case 'request': if (e.handed || (fresh(e) && !e.also)) { unsure = true; if (e.stored) out.stored = true; } break;
         default:
       }
       if (tells.length > n && !(e.val && (/\.hidden$/.test(e.key) || leaves(e.val).every((v) => isLit(v, false) || isLit(v, null))))) out.says = true; // not when it only shows or hides a part of the page
     }
     if (q && !q.write) { const all = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const from = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); const rest = bad.log.slice(from + 1);
-      const others = rest.filter((e) => e.type === 'request' && !e.aside && !measures(e) && !cleansUp(e, q) && !all.has(e.key)); const kept = rest.filter((e) => e.type === 'state' && others.some((o) => ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))));
+      const others = rest.filter((e) => e.type === 'request' && !e.aside && !measures(e) && !all.has(e.key)); const kept = rest.filter((e) => e.type === 'state' && others.some((o) => ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))));
       if (kept.length ? kept.some((e) => states.has(e.slot)) : others.some((e) => !e.write)) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer, unless what is kept of it belongs somewhere else
     if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, and a client made with a function that may tell keeps them there: both may well show them
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
