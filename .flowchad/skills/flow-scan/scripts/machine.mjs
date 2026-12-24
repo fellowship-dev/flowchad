@@ -950,11 +950,12 @@ export class Machine {
   }
   answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
-  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false, of = null }) {
+  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false, of = null, chain = false }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
-    this.note('request', { key, node, what, of, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, by: this.by, frames: this.frames.slice(), given: this.assume });
+    const also = !!this.mode?.also?.has(key);
+    this.note('request', { key, node, what, of, chain, also, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, by: this.by, frames: this.frames.slice(), given: this.assume });
     const full = sym(this.answerId(node), { t: true, full: true });
-    if (this.mode?.key !== key) return this.mode?.rest && this.hit.v ? PENDING : ok(value ?? full); // sent beside the one that waits, it waits too
+    if (this.mode?.key !== key && !also) return this.mode?.rest && this.hit.v ? PENDING : ok(value ?? full); // sent beside the one that waits, it waits too
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);
     if (!this.hit.v) { this.write(this.hit, true); this.mode.seen?.(this); }
     switch (this.mode.how) {
