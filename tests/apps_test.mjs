@@ -70,8 +70,8 @@ await test('a build that takes much longer on an app is named, a second or two i
 });
 await test('planted faults: the places nothing was said of are named for an open app, never for a held one', () => {
   const kept = (set, end) => ({ repo: 'x/y', set, of: 9, end, file: 'src/a.tsx', line: 7, name: 'alert', how: 'catch' });
-  assert.match(planted([row('open', 'silent'), row('open', 'found')]).join('\n'), /silent src\/a\.tsx:7 alert[\s\S]*2 planted: found 1 \(50%\)/); assert.doesNotMatch(planted([row('held', 'silent')]).join('\n'), /a\.tsx/);
-  assert.match(planted([row('open', 'none'), row('open', 'known')]).join('\n'), /NOT TRIED 1[\s\S]*1 planted: .*known 1 \(100%\).* 1 more NOT TRIED/);
+  assert.match(planted([kept('open', 'silent'), kept('open', 'found')]).join('\n'), /silent src\/a\.tsx:7 alert[\s\S]*2 planted: found 1 \(50%\)/); assert.doesNotMatch(planted([kept('held', 'silent')]).join('\n'), /a\.tsx/);
+  assert.match(planted([kept('open', 'none'), kept('open', 'known')]).join('\n'), /NOT TRIED 1[\s\S]*1 planted: .*known 1 \(100%\).* 1 more NOT TRIED/);
 });
 await test('what is kept of a planted fault is how it ended, with its place for an open app only; an end nobody knows stops the report', () => {
   const [t] = tells("const f = () => go().catch((e) => { setError('no'); });", 'src/a.tsx'); const made = (set, end) => row({ a: { repo: 'x/y', set }, of: 3, t, end, fresh: [] });
