@@ -29,8 +29,13 @@ jobs:
   apps:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     env:
       SET: ${{ inputs.set || 'open' }}
+      PART: ${{ matrix.part }}/6
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,16 +51,39 @@ jobs:
       - uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/apps
-          key: apps-${{ hashFiles('tests/apps/apps.json') }}
-      - name: scan every app with both builds
-        run: |
-          set -o pipefail
-          node tests/apps/run.mjs --set "$SET" --base base --cache "$RUNNER_TEMP/apps" --out "$RUNNER_TEMP/apps.json" | tee "$RUNNER_TEMP/apps.txt"
-          { echo '```'; cat "$RUNNER_TEMP/apps.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          key: apps-${{ inputs.set || 'open' }}-${{ matrix.part }}-${{ hashFiles('tests/apps/apps.json') }}
+      - name: scan each app with both builds
+        run: node tests/apps/run.mjs --set "$SET" --part "$PART" --base base --cache "$RUNNER_TEMP/apps" --out "$RUNNER_TEMP/out/apps-${{ matrix.part }}.json"
+      - name: plant silent failures and scan again
+        run: node tests/apps/plant.mjs --set "$SET" --part "$PART" --cache "$RUNNER_TEMP/apps" --out "$RUNNER_TEMP/out/plant-${{ matrix.part }}.json"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
+          name: part-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
+
+  summary:
+    needs: apps
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: part-*
+          path: ${{ runner.temp }}/out
+          merge-multiple: true
+      - run: |
+          set -o pipefail
+          { echo '```'; node tests/apps/summary.mjs "$RUNNER_TEMP/out" | tee "$RUNNER_TEMP/out/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/out/summary.txt"
+      - uses: actions/upload-artifact@v7
+        with:
           name: apps
-          path: |
-            ${{ runner.temp }}/apps.json
-            ${{ runner.temp }}/apps.txt
+          path: ${{ runner.temp }}/out
