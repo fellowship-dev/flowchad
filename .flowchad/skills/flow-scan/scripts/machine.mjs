@@ -6,7 +6,7 @@
 // A condition on a symbol takes both sides and keeps both answers. One request
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
-import { spot } from './source.mjs';
+import { spot, visit } from './source.mjs';
 import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, madeSo, member, settleClient, tableCells } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
@@ -75,6 +75,26 @@ export function kindOf(m, v, name, cls) {
 export const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id; }; // what a value was reached through, without what was given on the way; a lone bracket in a text leaves some of that in
 const SHORT = Symbol('optional chain stopped');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
+
+// What a server action hands back when its work failed: `return { error }` or `{ ok: false }` from a `catch`, or behind a
+// question about something it waited for. Only a lost connection, or an action that broke, is thrown at the caller.
+function refusal(f) {
+  if (f.refusal !== undefined) return f.refusal; const awaited = new Set(); let found = null;
+  const names = (p) => { if (p?.type === 'Identifier') awaited.add(p.name); else for (const c of p?.properties || p?.elements || []) names(c?.value || c?.argument || c); };
+  const asks = (test) => { let yes = false; visit(test, (n) => { if (n.type === 'Identifier' && awaited.has(n.name)) yes = true; return !yes; }); return yes; };
+  const walk = (node, late) => visit(node, (n) => {
+    if (n !== node && /Function|Method/.test(n.type)) return false;
+    if (n.type === 'VariableDeclarator' && n.init?.type === 'AwaitExpression' && !/parse|validate|session|^auth|currentUser|getUser/i.test(called(n.init.argument) || '')) names(n.id);
+    if (n !== node && n.type === 'CatchClause') { walk(n.body, true); return false; }
+    if (n !== node && n.type === 'IfStatement' && !late && asks(n.test)) { walk(n.consequent, true); if (n.alternate) walk(n.alternate, true); return false; }
+    if (n.type === 'ReturnStatement' && late && !found && n.argument?.type === 'ObjectExpression') {
+      const props = {}; for (const p of n.argument.properties) { const k = p.key?.name; if (/^errors?$/.test(k || '') && !/^(?:null|undefined)$/.test(p.value?.name || (p.value?.type === 'NullLiteral' ? 'null' : ''))) props[k] = ERROR; else if (/^(?:ok|success)$/.test(k || '') && p.value?.type === 'BooleanLiteral' && !p.value.value) props[k] = FALSE; }
+      if (Object.keys(props).length) found = obj(props);
+    }
+    return true;
+  });
+  walk(f.node.body, false); return (f.refusal = f.node.refusal = found);
+}
 
 export class Machine {
   constructor(repo) {
@@ -802,7 +822,7 @@ export class Machine {
     if (f.bound) { self = f.bound; }
     const name = f.name || '';
     if (TOAST.test(name) || TOAST.test(called(node).split('.').pop())) { this.note('tell', { name, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
-    if (f.remote) { this.stack.push(node); try { return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true }); } finally { this.stack.pop(); } }
+    if (f.remote) { this.stack.push(node); try { const no = refusal(f); return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true, ...(no && { http: no, value: obj(Object.fromEntries([...no.props].map(([n, s]) => [n, s.v === ERROR ? UNDEF : bool(!s.v.v)])), { open: true, id: this.answerId(node) }) }) }); } finally { this.stack.pop(); } }
     if (f.cls) return this.instance(f, args, node);
     const n = f.node; const busy = this.active.get(n) || 0;
     if (busy > 1 || this.depth > 40 || n.generator) return n.async ? ok(sym(`${name}()@${spot(n)}`)) : sym(`${name}()@${spot(n)}`);

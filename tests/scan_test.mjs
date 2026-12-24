@@ -1984,6 +1984,31 @@ export const ask = (props) => { const root = createRoot(document.createElement('
 export function Cup() { return <button onClick={() => ask({ title: 'Delete cup?', onConfirm: async () => { const r = await fetch('/api/cup/1', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } })}>Delete</button>; }` }, { react: '19', 'react-dom': '19' });
   assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
 });
+test('a server action that hands its failure back as a value: what the server refuses is one thing, a lost connection another', ({ app, scan }) => {
+  const act = (body, page) => app({ 'src/act.ts': `'use server';\nimport { db } from './db';\nexport async function dropCup(id) { ${body} }`, 'src/Cup.tsx': `'use client'; import { useState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\nexport function Cup() { return <button onClick={async () => { ${page} }}>Delete cup</button>; }` }, { next: '15', react: '19', sonner: '1' });
+  const caught = 'try { await db.drop(id); return { success: true }; } catch (e) { return { success: false, error: "no" }; }';
+  const says = (body, page) => { act(body, page); return only(scan().findings, 'quiet').says; };
+  const shown = "const r = await dropCup(1); if (r.error) toast.error(r.error);";
+  assert.match(says(caught, shown), /the connection fails, nothing on the screen says so; the server's own errors are shown/);
+  assert.match(says('const { error } = await db.drop(id); if (error) return { error: error.message }; return { success: true };', shown), /server's own errors are shown/);
+  assert.match(says(caught, "const r = await dropCup(1); if (!r.success) { toast.error('No'); return; } toast.success('Gone');"), /server's own errors are shown/);
+  assert.doesNotMatch(says(caught, 'await dropCup(1);'), /server's own/); // nobody reads what came back
+  assert.doesNotMatch(says('const { error } = schema.safeParse(id); if (error) return { error: "bad" }; await db.drop(id);', shown), /server's own/); // what is wrong with the form is no word on the work
+  act(caught, `try { ${shown} } catch { toast.error('No'); }`); assert.deepEqual(made(scan()).faults, []);
+  act(caught, `try { await dropCup(1); } catch { toast.error('No'); }`); const f = only(scan().findings, 'quiet'); assert.match(f.says, /the server answers .*with an error, nothing/); // the catch never sees it
+});
+
+test('words: a query that asks again, a load after a save, a list by its choices, a button without words', ({ app, scan }) => {
+  const q = (more) => { app(`import { useQuery } from '@tanstack/react-query';\nexport function Cups() { const { data } = useQuery({ queryKey: ['cups'], queryFn: async () => { const r = await fetch('/api/cups'); if (!r.ok) throw new Error('no'); return r.json(); }${more} }); if (!data) return <p>Loading…</p>; return <p>{data.name}</p>; }`, { react: '19', '@tanstack/react-query': '5' }); return only(scan().findings, 'stuck').says; };
+  assert.match(q(''), /for good/); assert.match(q(', refetchInterval: false'), /for good/); assert.match(q(', refetchInterval: 5000'), /while it keeps asking\. Nothing says it failed/); assert.doesNotMatch(q(', refetchInterval: (x) => (x ? false : 900)'), /for good/);
+  app(`import { useState } from 'react'; import { toast } from 'sonner';\nexport function Cup() { const [all, setAll] = useState([]); return <><button onClick={async () => { try { const s = await fetch('/api/cup', { method: 'PUT' }); if (!s.ok) throw new Error('no'); } catch { toast.error('Not saved'); return; } const r = await fetch('/api/cups'); if (r.ok) setAll(await r.json()); }}>Save</button>{all.map((x) => <p key={x.id}>{x.name}</p>)}</>; }`, { react: '19', sonner: '1' });
+  assert.match(only(scan().findings, 'quiet-read').says, /^Pressing “Save” saves, and then loads .*: if that fails.* the page keeps what it had and nothing says so/);
+  const list = (attrs) => { app(`import { Pick, Item } from 'some-kit'; import { saveSize } from './api';\nexport const Size = () => <Pick ${attrs} onValueChange={async (v) => { await saveSize(v); }}><Item>None</Item><Item>Large</Item></Pick>;`.replace("import { saveSize } from './api';", "const saveSize = (v) => fetch('/api/size', { method: 'PUT', body: v });"), { react: '19', 'some-kit': '1' }); return only(scan().findings, 'quiet').says; };
+  assert.match(list(''), /^Changing this field/); assert.doesNotMatch(list(''), /None|Large/); assert.match(list('aria-label="Cup size"'), /^Changing “Cup size”/);
+  app(`import { Bin } from 'some-icons'; const api = { dropCup: () => fetch('/api/cup', { method: 'DELETE' }) };\nexport function Cup() { return <button onClick={async () => { await api.dropCup(); }}><Bin /></button>; }`, { react: '19', 'some-icons': '1' });
+  assert.match(only(scan().findings, 'quiet').says, /^Pressing a button in Cup \(“drop cup”\)/);
+});
+
 test('a service client called where no screen leads is counted, and named as not followed', ({ app, scan }) => {
   app({ 'src/rpc.ts': "import { createClient } from '@connectrpc/connect'; import { CupService } from './gen/cup_pb'; export const cups = createClient(CupService, {});", 'src/Cup.tsx': `import { useState } from 'react'; import { cups } from './rpc';
 export const forget = async () => { await cups.deleteCup({ id: 1 }); };
