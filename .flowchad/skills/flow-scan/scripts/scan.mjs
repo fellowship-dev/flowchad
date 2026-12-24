@@ -67,7 +67,7 @@ export function scan(root, minutes = MINUTES, say = undefined) {
 
 // One fault in many places is one thing to read: the worst of them in full, the others as a line each. They are the
 // same when they say the same of other things. Of what cannot be taken back, “Delete order” and “Delete account” are two.
-const pattern = (f) => [f.rule, f.kind, f.final, f.final ? f.says : f.says.replace(/ It runs after .*$/, '').replace(/“[^”]*”/g, '“”').replace(/ \([\w$.]+\)/g, '')].join('|');
+const pattern = (f) => [f.rule, f.kind, f.final, f.final ? f.says : f.says.replace(/ It runs after .*$/, '').replace(/“[^”]*”/g, '“”').replace('if “” fails', 'if the request fails').replace('answers “” with', 'answers with').replace(/ \([\w$.]+\)/g, '')].join('|');
 export function alike(findings) {
   const out = new Map(); for (const f of findings) { const k = pattern(f); if (out.has(k)) out.get(k).more.push(f); else out.set(k, { first: f, more: [] }); }
   return [...out.values()];

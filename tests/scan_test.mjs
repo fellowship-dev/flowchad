@@ -89,7 +89,7 @@ test('a line whose fixed words stay is not called missing: only its value is', (
 test('3: a busy flag that a store holds stays on when this part of the screen is closed', ({ app }) => {
   const page = (held) => `import { useState } from 'react'; import { create } from 'zustand'; const useCup = create((set) => ({ busy: false, setBusy: (busy) => set({ busy }) }));\nexport function Cup() { ${held} return <button disabled={busy} onClick={async () => { setBusy(true); const r = await fetch('/api/cup', { method: 'POST' }); if (r.ok) setBusy(false); }}>Save cup</button>; }`;
   assert.match(only(app(page('const { busy, setBusy } = useCup();'), { react: '19', zustand: '4' }), 'stuck').says, /switched off until the page is reloaded, and/);
-  assert.match(only(app(page('const [busy, setBusy] = useState(false);'), { react: '19', zustand: '4' }), 'stuck').says, /switched off until this part of the screen is closed or the page is reloaded, and/);
+  assert.match(only(app(page('const [busy, setBusy] = useState(false);'), { react: '19', zustand: '4' }), 'stuck').says, /switched off until the part of the screen that keeps it so is closed or the page is reloaded, and/);
 });
 
 test('2: an empty state shown after a failure fires, and one behind an error check does not', ({ app }) => {
@@ -222,7 +222,7 @@ const ZUSTAND = { react: '19', zustand: '4' };
 test('a button left busy by a lost connection alone says so, and one left busy by any failure names the request', ({ app }) => {
   const page = (body) => `import { useState } from 'react'; import { toast } from 'sonner'; export function Cup() { const [busy, setBusy] = useState(false); return <button disabled={busy} onClick={async () => { setBusy(true); ${body} }}>{busy ? 'Saving…' : 'Save cup'}</button>; }`;
   const send = "const r = await fetch('/api/cup', { method: 'POST' });"; const deps = { react: '19', sonner: '2' };
-  assert.match(only(app(page(`${send} setBusy(false); if (!r.ok) toast.error('Could not save it.');`), deps), 'stuck').says, /: if the connection fails, the button stays switched off.* until this part of the screen is closed or the page is reloaded, and nothing says why; the server's own errors are shown\.$/);
+  assert.match(only(app(page(`${send} setBusy(false); if (!r.ok) toast.error('Could not save it.');`), deps), 'stuck').says, /: if the connection fails, the button stays switched off.* until the part of the screen that keeps it so is closed or the page is reloaded, and nothing says why; the server's own errors are shown\.$/);
   assert.match(only(app(page(`${send} setBusy(false);`), deps), 'stuck').says, /: if the connection fails, .* and nothing says why\.$/);
   assert.match(only(app(page(`${send} if (r.ok) setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and nothing says why\.$/);
   assert.match(only(app(page(`${send} if (!r.ok) { toast.error('Could not save it.'); return; } setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and over a lost connection nothing says why\.$/);
@@ -894,6 +894,7 @@ test('3: a busy flag left on when the request throws fires, and one put back in 
 test('3: the same with Preact signals kept in a module', ({ app }) => {
   const page = (body) => `import { signal } from '@preact/signals';\nconst busy = signal(false); const said = signal('');\nasync function enter() { ${body} }\nexport const Door = () => <div><p>{said}</p><button disabled={busy.value} onClick={enter}>Enter</button></div>;\n`;
   const deps = { preact: '10', '@preact/signals': '2' };
+  assert.match(app(page("busy.value = true; const r = await fetch('/api/door', { method: 'POST' }); if (r.ok) busy.value = false;"), deps).find((f) => f.kind === 'stuck').says, /switched off until the page is reloaded, and/); // no part that closes frees it
   only(app(page("busy.value = true; await fetch('/api/enter', { method: 'POST' }); busy.value = false;"), deps), 'stuck');
   none(app(page("busy.value = true; try { const r = await fetch('/api/enter', { method: 'POST' }); if (!r.ok) throw new Error('x'); } catch (e) { said.value = e.message; } busy.value = false;"), deps));
 });
@@ -920,7 +921,7 @@ test('3: a busy flag turned on by setIsLoading(!isLoading) and left on after the
   assert.equal(f.rule, 3); assert.equal(f.harm, 5); assert.match(f.says, /if the request fails, the (?:screen stays busy|button stays switched off).* nothing says why\.$/); // a lost connection: no toast
   assert.ok(!app(BILLING('false', PLAIN)).some((x) => /if the server answers with an error, .*nothing (?:on the screen says so|says why)/.test(x.says))); // the toast is shown there
   const told = only(app(BILLING('false', CAUGHT)), 'stuck'); // the toast is shown, and the button still spins
-  assert.match(told.says, /until this part of the screen is closed or the page is reloaded\.$/); assert.doesNotMatch(told.says, /nothing says why/);
+  assert.match(told.says, /until the part of the screen that keeps it so is closed or the page is reloaded\.$/); assert.doesNotMatch(told.says, /nothing says why/);
 });
 
 test('3: the same flag put back before the toast, or a toggle that starts on, is not left busy', ({ app }) => {
