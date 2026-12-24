@@ -1,0 +1,61 @@
+name: apps
+
+# The scan on real React apps, each pinned to a commit (tests/apps/). On a pull request that
+# touches the scan: the pull request's build beside main's, finding by finding. Nothing of an
+# app is installed or run; it reports, and never blocks a merge.
+on:
+  pull_request:
+    paths:
+      - .flowchad/skills/flow-scan/scripts/**
+      - tests/apps/**
+      - .github/workflows/apps.yml
+  workflow_dispatch:
+    inputs:
+      set:
+        description: open, held or all
+        default: open
+      base:
+        description: The commit or branch to compare with
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SET: ${{ inputs.set || 'open' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.base || github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/apps
+          key: apps-${{ hashFiles('tests/apps/apps.json') }}
+      - name: scan every app with both builds
+        run: |
+          set -o pipefail
+          node tests/apps/run.mjs --set "$SET" --base base --cache "$RUNNER_TEMP/apps" --out "$RUNNER_TEMP/apps.json" | tee "$RUNNER_TEMP/apps.txt"
+          { echo '```'; cat "$RUNNER_TEMP/apps.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: apps
+          path: |
+            ${{ runner.temp }}/apps.json
+            ${{ runner.temp }}/apps.txt
