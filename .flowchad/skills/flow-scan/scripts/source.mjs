@@ -189,6 +189,14 @@ export class Repo {
     try { this.add(p, text, parseCode(text, path.extname(p))); } catch (e) { this.unread.push({ file: this.rel(p), why: reason(e) }); }
   }
 
+  // A file of settings, opened for what it says about the app. It is no part of the app: nothing in it is judged.
+  settings(p) {
+    try { if (!p.startsWith(this.root + path.sep) || !fs.lstatSync(p).isFile()) return null; } catch { return null; }
+    const text = this.text(p); if (text === null) return null; const json = p.endsWith('.json');
+    try { this.add(p, text, json ? parseCode(`export default ${text}`, '.js') : parseCode(text, path.extname(p))); } catch { return null; }
+    const mod = this.modules.get(p); this.modules.delete(p); return mod;
+  }
+
   // The scripts written in a page are code too, at the page's own line numbers. Read from front to back once: a
   // script that is never closed runs to the end of the page, as it does in a browser.
   readPage(p) {

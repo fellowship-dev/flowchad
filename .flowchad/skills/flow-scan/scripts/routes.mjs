@@ -205,6 +205,98 @@ export class Reach {
   }
 }
 
+// ---------- where an app's settings send an address ----------
+
+const UNREAD = '\0'; // a part of an address that is worked out as the app runs
+const bare = (n) => { while (n && /^(?:TS\w+|Parenthesized|Await)Expression$/.test(n.type)) n = n.expression ?? n.argument; return n; };
+const isFn = (n) => /Function|ObjectMethod/.test(n?.type || '');
+// An address as Next writes it (`/a/:id`, `/a/:path*`, `/a/(\\d+)`), as a regular expression.
+function pattern(s) {
+  let out = ''; let i = 0; const next = (re) => { re.lastIndex = i; const m = re.exec(s); if (m) i = re.lastIndex; return m; };
+  const plain = (c) => (c === UNREAD ? '.*' : c.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
+  while (i < s.length) {
+    if (s[i] === '\\') { out += plain(s[i + 1] || ''); i += 2; continue; }
+    if (s[i] === '{') { const end = s.indexOf('}', i); if (end < 0) throw new Error('open'); const inside = pattern(s.slice(i + 1, end)); i = end + 1; out += `(?:${inside})${next(/[*+?]/y)?.[0] || ''}`; continue; }
+    const m = next(/([/.]?)(?::(\w+)|(?=\())/y); if (!m) { out += plain(s[i++]); continue; }
+    let one = '[^/]+?';
+    if (s[i] === '(') { const from = i; let deep = 0; do { if (s[i] === '\\') i++; else if (s[i] === '(') deep++; else if (s[i] === ')') deep--; i++; } while (deep && i < s.length); one = s.slice(from + 1, i - 1); if (deep || /[*+}][^()]*\)[*+{]/.test(one)) throw new Error('open'); }
+    const many = next(/[*+?]/y)?.[0]; const step = `${plain(m[1])}(?:${one})`;
+    out += !many ? step : many === '?' ? `(?:${step})?` : `(?:${step})${many}`;
+  }
+  return out;
+}
+// What `redirects` and `rewrites` hold in the settings of the app in this folder. What cannot be read there may be any address.
+function settingsOf(repo, dir) {
+  const s = { rules: [], base: '', locales: [] }; const seen = new Set();
+  const open = (mod, spec) => repo.resolve(mod, spec) || (spec.startsWith('.') ? ['', '.ts', '.js', '.mjs', '.cjs', '.json'].reduce((got, x) => got || repo.settings(path.resolve(path.dirname(mod.path), spec + x)), null) : null);
+  const main = (mod) => { let out = null; for (const x of mod?.ast.program.body || []) if (x.type === 'ExportDefaultDeclaration') out = x.declaration; else if (x.expression?.type === 'AssignmentExpression' && x.expression.left.object?.name === 'module') out = x.expression.right; return out; };
+  const required = (n) => (n?.type === 'CallExpression' && n.callee.name === 'require' && text(n.arguments[0]) ? open(n.mod, text(n.arguments[0])) : null);
+  // The one value a name is given, here or in another file of the repository.
+  const named = (name, mod) => {
+    const all = [];
+    visit(mod.ast.program, (n) => {
+      if (isFn(n)) for (const p of n.params) visit(p, (x) => { if (x.type === 'Identifier' && x.name === name) all.push(null); return true; });
+      if (n.type === 'FunctionDeclaration' && n.id?.name === name) all.push(n);
+      if (n.type === 'VariableDeclarator' && n.id.name === name) all.push(n.init);
+      if (n.type === 'VariableDeclarator' && n.id.type === 'ObjectPattern' && n.id.properties.some((x) => x.value?.name === name)) { const to = required(n.init); const key = keyName(n.id.properties.find((x) => x.value?.name === name)); all.push(to ? prop(bare(main(to)), key)?.value ?? named(key, to) : null); }
+      if (n.type === 'ImportDeclaration') for (const x of n.specifiers) if (x.local.name === name) { const to = open(mod, n.source.value); all.push(!to ? null : x.type === 'ImportDefaultSpecifier' ? main(to) : x.imported ? named(x.imported.name, to) : null); }
+      return true;
+    });
+    return all.length === 1 ? bare(all[0]) : null;
+  };
+  const value = (n) => { n = bare(n); for (let i = 0; n?.type === 'Identifier' && i < 9; i++) n = named(n.name, n.mod); return n; };
+  const string = (n, deep = 0) => { n = value(n); return !n || deep > 9 ? UNREAD : n.type === 'StringLiteral' ? n.value : n.type === 'TemplateLiteral' ? n.quasis.map((q, i) => q.value.cooked + (i < n.expressions.length ? string(n.expressions[i], deep + 1) : '')).join('') : n.type === 'BinaryExpression' && n.operator === '+' ? string(n.left, deep + 1) + string(n.right, deep + 1) : UNREAD; };
+  const add = (kind, o, maybe, vercel) => {
+    const source = o ? string(prop(o, 'source').value) : UNREAD; const to = o && prop(o, 'destination') ? string(prop(o, 'destination').value) : UNREAD; const off = (k) => prop(o, k)?.value?.value === false; const when = !!(prop(o, 'has') || prop(o, 'missing'));
+    const names = (x) => x.replace(/(:\w+)(?:\(.*\))?[*+?]?/g, '$1'); if (when && names(to.replace(/^https?:\/\/[^/]+/, '')) === names(source)) return; // the same address on another host
+    if (vercel && kind === 'rewrites' && /^\/(?:.*\/)?(?:index\.html)?$/.test(to)) return; // the one page of an app that finds its own way from there
+    let re = /^/; let sure = !maybe && !when && !source.includes(UNREAD); if (source !== UNREAD) try { re = new RegExp(`^${pattern(source)}/?$`, 'i'); } catch { sure = false; }
+    s.rules.push({ kind, source, to, re, sure, whole: vercel || off('basePath'), spoken: off('locale') });
+  };
+  const take = (kind, n, maybe = false, vercel = false, deep = 0) => {
+    n = bare(n); const more = (x, m = maybe) => take(kind, x, m, vercel, deep + 1); const lost = () => add(kind, null, true, vercel);
+    if (!n || /^(?:Null|Boolean)Literal$/.test(n.type) || n.name === 'undefined') return;
+    if (deep > 40) lost();
+    else if (n.type === 'ArrayExpression') for (const e of n.elements) more(e?.type === 'SpreadElement' ? e.argument : e);
+    else if (n.type === 'ObjectExpression') {
+      if (prop(n, 'source')) { add(kind, n, maybe, vercel); return; }
+      for (const p of n.properties) if (/^(?:beforeFiles|afterFiles|fallback)$/.test(p.type === 'SpreadElement' ? '' : keyName(p))) more(p.value); else lost();
+    } else if (isFn(n)) {
+      if (n.body.type !== 'BlockStatement') { more(n.body); return; }
+      const back = []; visit(n.body, (x) => { if (x.type === 'ReturnStatement') back.push(x.argument); return !isFn(x); }); for (const x of back) more(x, maybe || back.length > 1);
+    } else if (n.type === 'ConditionalExpression') { more(n.consequent, true); more(n.alternate, true); } else if (n.type === 'LogicalExpression') { if (n.operator !== '&&') more(n.left, true); more(n.right, true); } else if (n.type === 'Identifier') {
+      const id = `${kind} ${n.mod.key}#${n.name}`; if (seen.has(id)) return; seen.add(id);
+      const v = named(n.name, n.mod); if (v) more(v); else lost();
+      visit(n.mod.ast.program, (x) => { if (x.type === 'CallExpression' && x.callee.object?.name === n.name && /^(?:push|unshift)$/.test(x.callee.property.name)) for (const a of x.arguments) more(a.type === 'SpreadElement' ? a.argument : a, true); else if (x.type === 'AssignmentExpression' && x.left.name === n.name) more(x.right, true); return true; });
+    } else if (n.type === 'CallExpression') {
+      const how = n.callee.property?.name; const f = n.callee.type === 'Identifier' && n.callee.name !== 'require' ? value(n.callee) : null; const to = required(n);
+      if (/^(?:concat|filter|flat)$/.test(how)) { more(n.callee.object, maybe || how === 'filter' && n.arguments[0]?.name !== 'Boolean'); if (how === 'concat') n.arguments.forEach((a) => more(a.type === 'SpreadElement' ? a.argument : a)); } else if (/^(?:map|flatMap)$/.test(how) && isFn(n.arguments[0])) more(n.arguments[0]); else if (isFn(f)) more(f); else if (to && main(to)) more(main(to)); else lost();
+    } else lost();
+  };
+  const look = (mod, vercel, deep = 0) => {
+    if (!mod) return;
+    visit(mod.ast.program, (n) => {
+      const set = n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression'; const key = set ? n.left.property.name : /^Object(?:Property|Method)$/.test(n.type) ? keyName(n) : null; const v = set ? n.right : n.value ?? n;
+      if (key === 'redirects' || key === 'rewrites') { take(key, v, false, vercel); return false; }
+      if (key === 'basePath' && !vercel) { const b = string(v); if (/^\/[^\0]+$/.test(b)) s.base = b; }
+      if (key === 'i18n' && !vercel) s.locales = (value(prop(value(v), 'locales')?.value)?.elements || []).map((x) => string(x)).filter((x) => !x.includes(UNREAD));
+      const from = n.type === 'ImportDeclaration' ? n.source.value : n.type === 'CallExpression' && n.callee.name === 'require' ? text(n.arguments[0]) : null;
+      if (from?.startsWith('.') && !deep) look(open(mod, from), vercel, 1); // settings shared between apps
+      return true;
+    });
+  };
+  look(['js', 'mjs', 'ts', 'cjs'].reduce((got, x) => got || repo.settings(path.join(dir, `next.config.${x}`)), null), false); look(repo.settings(path.join(dir, 'vercel.json')), true);
+  s.rules.sort((a, b) => (a.kind > b.kind) - (a.kind < b.kind)); return s; // redirects are tried first
+}
+// Does this rule take the address? 'yes', 'perhaps' or null.
+function takes(s, r, p, how) {
+  let q = how === 'link' ? s.base + p : p;
+  if (!r.whole) { if (s.base && !`${q}/`.startsWith(`${s.base}/`)) return null; q = q.slice(s.base.length) || '/'; }
+  const spoken = s.locales.includes(split(q)[0]); if (spoken && !r.spoken) q = `/${split(q).slice(1).join('/')}`;
+  const fit = (x) => ['x', '1'].some((y) => r.re.test(x.replace(/\0/g, y))) || (x.includes(UNREAD) && fits(x, r.source)); const all = r.spoken && !spoken && s.locales.length ? s.locales.map((l) => fit(`/${l}${q}`)) : [fit(q)];
+  return !all.includes(true) ? null : r.sure && !all.includes(false) ? 'yes' : 'perhaps';
+}
+
 // ---------- links to nowhere ----------
 
 const split = (p) => p.split('/').filter(Boolean);
@@ -240,13 +332,28 @@ export function deadLinks(repo, found, late = () => false) {
   const said = new Set(); // every other text that names an address: a server's routes, a rewrite
   for (const mod of repo.modules.values()) visit(mod.ast.program, (n) => { if (linkNodes.has(n)) return true; const s = n.type === 'StringLiteral' ? n.value : n.type === 'TemplateElement' ? n.value.cooked : n.type === 'RegExpLiteral' ? n.pattern.replace(/\\\//g, '/').replace(/^\^/, '') : null; if (s && s.includes('/')) for (const x of s.split(/[\s|()]+/)) if (x.startsWith('/')) said.add(tidy(x.replace(/[?#$].*$/, ''))); return true; });
   const onDisk = (p) => [...repo.modules.values()].length && ['public', 'static', 'web/public', 'docs'].some((d) => [p, `${p}.html`, `${p}/index.html`, `${p}.md`, `${p}.mdx`].some((x) => fs.existsSync(path.join(repo.root, d, x))));
+  // The app a file belongs to, by its folder; a part shared between apps belongs to each of them.
+  const has = (d, ...names) => names.some((x) => fs.existsSync(path.join(d, x))); const kept = new Map(); const settings = (d) => { if (!kept.has(d)) kept.set(d, settingsOf(repo, d)); return kept.get(d); };
+  const isApp = (d) => has(d, 'next.config.js', 'next.config.mjs', 'next.config.ts', 'next.config.cjs') || (has(d, 'package.json') && has(d, 'app', 'pages', 'src/app', 'src/pages', 'index.html'));
+  const appsOf = (mod) => { for (let d = path.dirname(mod.path); d.startsWith(repo.root); d = path.dirname(d)) { if (isApp(d)) return [settings(d)]; if (d === repo.root) break; } return [...new Set([repo.root, ...repo.parts.map((x) => path.resolve(x.dir))])].map(settings); };
+  // Does something answer this address? 'yes', 'perhaps', or null.
+  const answers = (p, how, apps, deep = 0) => {
+    if (paths.some((r) => fits(p, r))) return 'yes';
+    const start = p.replace(/\0.*$/, ''); const first = `/${split(start)[0] || ''}`;
+    if (said.has(tidy(start)) || onDisk(start)) return 'yes';
+    if (/\.\w{2,5}$/.test(p) || /^\/(?:api|auth|docs|blog|cdn|static|assets|_next|rss|feed|sitemap)\b/.test(p) || (how === 'a' && !paths.some((r) => `/${split(r)[0] || ''}` === first))) return 'yes'; // something else may answer
+    let best = null;
+    for (const s of apps()) for (const r of s.rules) {
+      const by = takes(s, r, p, how); if (!by) continue;
+      let to = r.to.split(/[?#]/)[0]; if (s.locales.includes(split(to)[0])) to = `/${split(to).slice(1).join('/')}`; to = to.replace(/:\w+(?![\w(*+?])/g, '\0');
+      const there = deep > 4 || r.whole || r.to.includes('\0') || !/^\/(?![/\0]|$)[^:*+(){}$]*$/.test(to) ? 'yes' : answers(to, 'link', () => [s], deep + 1); // only an address of the app's own can be looked up
+      if (there === 'yes' && by === 'yes') return 'yes'; if (there) best = 'perhaps'; else if (by === 'yes' && r.kind === 'redirects') break;
+    }
+    return best;
+  };
   for (const l of links) {
     if (late()) break; checked++;
-    if (paths.some((r) => fits(l.p, r))) continue;
-    const first = `/${split(l.p.replace(/\0.*$/, ''))[0] || ''}`;
-    if (said.has(tidy(l.p.replace(/\0.*$/, ''))) || onDisk(l.p.replace(/\0.*$/, ''))) continue;
-    if (/\.\w{2,5}$/.test(l.p) || /^\/(?:api|auth|docs|blog|cdn|static|assets|_next|rss|feed|sitemap)\b/.test(l.p) || (l.how === 'a' && !paths.some((r) => `/${split(r)[0] || ''}` === first))) continue; // something else may answer
-    out.push({ path: l.p.replace(/\0/g, '…'), node: l.node, at: at(l.node) });
+    const got = answers(l.p, l.how, () => appsOf(l.node.mod)); if (got !== 'yes') out.push({ path: l.p.replace(/\0/g, '…'), node: l.node, at: at(l.node), perhaps: !!got });
   }
   return { out, checked };
 }
