@@ -1458,6 +1458,48 @@ test('a place it cannot follow is counted, never passed', ({ put, scan }) => {
   assert.deepEqual(scan().unsure.map((u) => [u.why, u.where]), [['a request the scan did not follow from a screen to its failure', ['src/hidden.ts:2']]]);
 });
 
+// A reply checked for being a plain object before it is read. A good reply was always taken for a list, so the check
+// threw it away, a run that worked ended where a lost connection does, and a form that tells was called silent.
+const TEAPOT = (check, lost = '<p role="status">We could not tell whether the tea was poured.</p>') => ({
+  'lib/tea.ts': `export async function pour() {
+  let res: Response;
+  try { res = await fetch("/api/tea", { method: "POST" }); } catch { return { kind: "lost" }; }
+  const body: any = await res.json().catch(() => null);
+  const b = ${check};
+  if (res.ok && b.result === "poured") return { kind: "poured" };
+  return { kind: "lost" };
+}
+`,
+  'app/page.tsx': `"use client";
+import { useState } from "react";
+import { pour } from "../lib/tea";
+export default function Page() {
+  const [state, setState] = useState("idle");
+  async function onSubmit(e: any) { e.preventDefault(); setState("busy"); const out = await pour(); setState(out.kind); }
+  if (state === "lost") return ${lost};
+  if (state === "poured") return <p role="status">Tea is ready.</p>;
+  return <form onSubmit={onSubmit}><input name="cup" /><button type="submit" disabled={state === "busy"}>Pour tea</button></form>;
+}
+`,
+});
+const PLAIN_OBJECT = ['typeof body === "object" && body !== null && !Array.isArray(body) ? body : {}', '!Array.isArray(body) ? body : {}', 'Array.isArray(body) ? {} : body', 'body && !Array.isArray(body) ? body : {}'];
+for (const check of PLAIN_OBJECT) {
+  test(`a reply checked for being a plain object, told on screen: ${check}`, ({ app, scan }) => {
+    app(TEAPOT(check), { react: '19', next: '15' }); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+  });
+  test(`the same reply, with nothing drawn when it is lost: ${check}`, ({ app }) => {
+    only(app(TEAPOT(check, '<p role="status" />'), { react: '19', next: '15' }), 'quiet');
+  });
+}
+test('a list taken only when it is one: a failed read that says there is nothing is still found', ({ app }) => {
+  only(app(`import { useEffect, useState } from 'react';
+export function Cups() {
+  const [cups, setCups] = useState([]);
+  useEffect(() => { fetch('/api/cups').then((r) => r.json()).then((d) => setCups(Array.isArray(d) ? d : [])).catch(() => setCups([])); }, []);
+  return cups.length ? <ul>{cups.map((c) => <li key={c.id}>{c.name}</li>)}</ul> : <p>No cups yet</p>;
+}`, { react: '19' }), 'none');
+});
+
 test('bad input: no folder, an unknown option', ({ run }) => {
   for (const args of [['--nope'], ['--html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
   assert.equal(spawnSync('node', [SCRIPT, '/no/such/folder']).status, 2);
