@@ -235,7 +235,7 @@ function react(m, name) {
     case 'createElement': case 'h': case 'cloneElement': return native(name, ([type = UNDEF, p, ...kids], node) => {
       if (name === 'cloneElement') return type;
       const props = new Map(); if (p?.k === 'obj') for (const [n, s] of p.props) props.set(n, m.readSlot(s));
-      return { k: 'jsx', node, by: m.frames.at(-1), type, name: type.k === 'lit' ? type.v : type.name || last(m.ser(type)), props, children: kids.length ? kids : props.has('children') ? [props.get('children')] : [] };
+      return { k: 'jsx', node, by: m.maker, type, name: type.k === 'lit' ? type.v : type.name || last(m.ser(type)), props, children: kids.length ? kids : props.has('children') ? [props.get('children')] : [] };
     });
     case 'useId': return native(name, (a, node) => sym(`id@${spot(node)}`, { t: true }));
     case 'useSyncExternalStore': return native(name, (a, node) => sym(`outside store@${spot(node)}`));

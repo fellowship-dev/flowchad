@@ -86,7 +86,7 @@ export class Machine {
     this.states = new Map(); this.heap = new Map(); this.boxes = new Map();
     this.effects = []; this.handlers = []; this.roots = [];
     this.queries = new Map(); this.mutations = new Map(); // what each is told to be, by place
-    this.clients = []; this.telling = new Set(); /* what a package made with a function that may show a failure */ this.tellers = new Map(); /* function -> may it */ this.touched = null; this.frames = [];
+    this.clients = []; this.telling = new Set(); /* what a package made with a function that may show a failure */ this.tellers = new Map(); /* function -> may it */ this.touched = null; this.frames = []; this.maker = null; /* the frame of the component whose code is running: what it makes is its own, whoever calls or draws it */
     this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
     this.dropped = []; // statements of a file given up as too large, and where a conditional that held code was
@@ -315,8 +315,8 @@ export class Machine {
         for (const d of s.declaration?.declarations || []) for (const n of bound(d.id)) mod.out.set(n, { local: n });
       } else if (s.type === 'ExportAllDeclaration') { const from = this.repo.resolve(mod, s.source.value); if (from) mod.stars.push(from); }
     }
-    const keep = [this.mode, this.initial, this.fuel, this.assume, this.stack, this.frames, this.contexts, this.journals, this.log, this.failed.v, this.hit.v, this.depth, this.active];
-    Object.assign(this, { mode: null, initial: true, fuel: 150_000, assume: new Map(), stack: [], frames: [], contexts: [], journals: [], log: [], depth: 0, active: new Map() });
+    const keep = [this.mode, this.initial, this.fuel, this.assume, this.stack, this.frames, this.contexts, this.journals, this.log, this.failed.v, this.hit.v, this.depth, this.active, this.maker];
+    Object.assign(this, { maker: null, mode: null, initial: true, fuel: 150_000, assume: new Map(), stack: [], frames: [], contexts: [], journals: [], log: [], depth: 0, active: new Map() });
     this.failed.v = false; this.hit.v = false;
     this.hoist(mod.ast.program.body, env);
     const above = this.top;
@@ -329,7 +329,7 @@ export class Machine {
         else this.stmt(d, env);
       } catch (e) { if (e instanceof Thrown || e instanceof Paused) continue; if (!(e instanceof TooMuch || e instanceof RangeError)) throw e; this.dropped.push(s); if (e instanceof TooMuch) this.fuel = 20_000; }
     }
-    [this.mode, this.initial, this.fuel, this.assume, this.stack, this.frames, this.contexts, this.journals, this.log, this.failed.v, this.hit.v, this.depth, this.active] = keep; this.top = above;
+    [this.mode, this.initial, this.fuel, this.assume, this.stack, this.frames, this.contexts, this.journals, this.log, this.failed.v, this.hit.v, this.depth, this.active, this.maker] = keep; this.top = above;
     return env;
   }
   exported(mod, name, asker = null, seen = new Set()) {
@@ -353,8 +353,8 @@ export class Machine {
     }
   }
   define(node, env) {
-    if (/^Class/.test(node.type)) return { k: 'fn', node, env, cls: true, name: node.id?.name, props: new Map() };
-    return { k: 'fn', node, env, name: node.id?.name, props: new Map(), remote: node.body?.directives?.some((d) => d.value.value === 'use server') || (env.top && env.mod.ast.program.directives.some((d) => d.value.value === 'use server')) };
+    if (/^Class/.test(node.type)) return { k: 'fn', node, env, by: this.maker, cls: true, name: node.id?.name, props: new Map() };
+    return { k: 'fn', node, env, by: this.maker, name: node.id?.name, props: new Map(), remote: node.body?.directives?.some((d) => d.value.value === 'use server') || (env.top && env.mod.ast.program.directives.some((d) => d.value.value === 'use server')) };
   }
 
   bind(p, v, env, kind) {
@@ -808,7 +808,7 @@ export class Machine {
     if (busy > 1 || this.depth > 40 || n.generator) return n.async ? ok(sym(`${name}()@${spot(n)}`)) : sym(`${name}()@${spot(n)}`);
     const env = this.env(f.env); env.fn = env;
     if (n.type !== 'ArrowFunctionExpression') env.self = self || f.env.self || UNDEF;
-    const was = this.failed.v;
+    const was = this.failed.v; const maker = this.maker; if (f.by) this.maker = f.by;
     this.active.set(n, busy + 1); this.stack.push(node); this.depth++;
     const run = () => {
       n.params.forEach((p, i) => { if (p.type === 'RestElement') this.bind(p.argument, arr(args.slice(i)), env); else this.bind(p, args[i] ?? UNDEF, env); });
@@ -825,7 +825,7 @@ export class Machine {
       }
       this.write(this.failed, was);
       return p;
-    } finally { this.active.set(n, busy); this.stack.pop(); this.depth--; }
+    } finally { this.active.set(n, busy); this.stack.pop(); this.depth--; this.maker = maker; }
   }
   flat(p) { while (p.k === 'promise' && p.v.k === 'promise') p = { ...p.v, f: p.f || p.v.f }; return p; }
 
@@ -929,7 +929,7 @@ export class Machine {
       } else props.set(a.name.type === 'JSXNamespacedName' ? `${a.name.namespace.name}:${a.name.name.name}` : a.name.name, a.value ? this.eval(a.value, env) : TRUE);
     }
     const kids = this.kids(node, env);
-    return { k: 'jsx', node, by: this.frames.at(-1), type, name, props, children: kids.length ? kids : props.has('children') ? [props.get('children')] : [] };
+    return { k: 'jsx', node, by: this.maker, type, name, props, children: kids.length ? kids : props.has('children') ? [props.get('children')] : [] };
   }
 
   // Values to a tree of what a person gets: text, elements, and forks nobody can settle.
@@ -999,10 +999,11 @@ export class Machine {
     if (f.lazy) { const t = this.settle(f.type); return t.k === 'fn' && !t.lazy ? this.drawComponent(t, props, node, by) : [{ t: 'val', id: `lazy@${spot(f.node)}` }]; }
     // A tree draws itself for its children (a menu, a thread, a folder): one level more says what there is to say, and
     // nobody knows how deep it goes. It is known by who made the element: a row that makes the next row comes back to one
-    // place in the code. A stack handed into a stack comes back there too, and was made outside.
+    // place in the code. A stack handed into a stack comes back there too, and was made outside; so was what a function makes
+    // that was handed in.
     for (let x = by; x; x = x.by) if (x.f.node === f.node && x.node === node) return [{ t: 'val', id: `${f.name} again` }];
     if (this.depth > 34 || this.frames.length > 80) return [{ t: 'val', id: `${f.name} again` }];
-    this.frames.push({ f, node, by, from: this.stack.length });
+    const frame = { f, node, by, from: this.stack.length }; this.frames.push(frame);
     try {
       let v;
       if (f.cls) {
@@ -1012,8 +1013,8 @@ export class Machine {
         self.props.set('state', { v: state });
         self.props.set('setState', { v: native('setState', ([x], at) => { const v2 = x?.k === 'fn' ? this.callValue(x, [state, props], at, null) : x; if (v2?.k === 'obj') for (const [n, s] of v2.props) { if (!state.props.has(n)) state.props.set(n, this.stateSlot(`${spot(f.node)}.${n}`, n, UNDEF)); this.setState(state.props.get(n), this.readSlot(s), at); } return UNDEF; }) });
         const mount = self.props.get('componentDidMount')?.v; if (mount?.k === 'fn') this.effects.push({ fn: mount, node: mount.node, frames: this.frames.slice(), contexts: this.contexts.slice(), assume: new Map(this.assume) });
-        const render = self.props.get('render')?.v; v = render ? this.callFn(render, [], node, self) : UNDEF;
-      } else v = this.callFn({ ...f, name: '' }, [props, UNDEF], node, null);
+        const render = self.props.get('render')?.v; v = render ? this.callFn({ ...render, by: frame }, [], node, self) : UNDEF;
+      } else v = this.callFn({ ...f, name: '', by: frame }, [props, UNDEF], node, null);
       return this.draw(v.k === 'promise' ? v.v : v);
     } catch (e) {
       if (e instanceof Thrown && e.crash) return [{ t: 'crash', ...e.crash, by: f.name }];
