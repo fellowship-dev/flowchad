@@ -7,7 +7,7 @@
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
 import { spot } from './source.mjs';
-import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, madeSo, member, settleClient } from './library.mjs';
+import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, madeSo, member, settleClient, tableCells } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
 export const UNDEF = lit(undefined); export const NULL = lit(null); export const TRUE = lit(true); export const FALSE = lit(false);
@@ -31,6 +31,8 @@ export class TooMuch {}
 function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0; return h.toString(36); }
 // A long name cut short: it still says whether it is made of the failure.
 export function brief(s, max) { return s.length > max ? `${s.slice(0, max / 2)}~${hash(s)}${HINGE.test(s) ? ' of the error' : ''}` : s; }
+export const isFn = (v) => v?.k === 'fn' || v?.k === 'native';
+const LISTS = /^(?:columns|columnDefs|items|menu|actions|buttons|tabs)$/; // what a package is given to draw entry by entry
 export const isLit = (v, x) => v.k === 'lit' && v.v === x;
 // The two sides of a conditional are compared, and named, by their text. A value changed under one condition after
 // another doubles each time, so the text is kept in full only up to LONG characters. Longer than that, a conditional
@@ -959,6 +961,7 @@ export class Machine {
       if (el.children.length) props.props.set('children', { v: el.children.length === 1 ? el.children[0] : arr(el.children) });
       return this.drawComponent(type, props, el.node);
     }
+    if (type.draws || (type.k === 'sym' && /\.FlexRender$/.test(type.id))) return this.draw(tableCells(this, obj(Object.fromEntries(p)), el.node));
     if (type.k === 'lit' && type.v === '<>') return el.children.flatMap((c) => this.draw(c));
     const host = type.k === 'lit'; const name = host ? type.v : el.name;
     if (!host && ['open', 'isOpen', 'visible', 'show', 'opened'].some((n) => isLit(this.settle(p.get(n) ?? UNDEF), false))) return []; // a package's dialog, closed
@@ -969,12 +972,29 @@ export class Machine {
       if (v.k === 'fn' || v.k === 'native') { if (/^on[A-Z]/.test(n) || n === 'action') held.push([n, v]); else if (!host && /^render|^cell|^header|^children/i.test(n)) kids.push(...this.draw(this.callValue(v, [sym(`${name} gives`)], el.node, null))); continue; }
       if (!host && v.k === 'jsx' && !/^(?:element|errorElement|Component|fallback)$/.test(n)) { kids.push(...this.draw(v)); continue; }
       if (v.k === 'jsx') continue;
+      if (!host && LISTS.test(n)) kids.push(...this.entries(v, name, el.node));
       sig.push(`${n}=${this.ser(v)}`);
     }
     const tree = { t: 'el', name, host, node: el.node, props: p, sig: sig.join(' '), kids };
     for (const [attr, fn] of held) this.listen({ fn, attr, el: tree, node: el.node, host, native: host || /^on(?:Click|Submit|Press|Select|Change|CheckedChange|ValueChange|OpenChange|KeyDown|Blur|Action)$/.test(attr), disabled: ['disabled', 'loading', 'isLoading', 'pending', 'isPending', 'busy', 'aria-disabled', 'submitting', 'isDisabled'].map((d) => p.get(d)).filter(Boolean) });
     return [tree];
   }
+  // What a package draws from a list it is given: the cells of a table's columns, the entries of a menu.
+  entries(v, name, node, deep = 0) {
+    v = this.settle(v);
+    if (v.k === 'spread') return this.entries(v.v, name, node, deep);
+    if (v.k === 'cond') return [...this.entries(v.a, name, node, deep), ...this.entries(v.b, name, node, deep)];
+    if (v.k === 'arr') return v.items.flatMap((x) => this.entries(x, name, node, deep));
+    if (v.k !== 'obj' || v.dom || deep > 3) return [];
+    const has = new Map([...v.props.keys()].map((n) => [n, this.get(v, n, node)])); const out = []; const off = this.settle(has.get('disabled') ?? FALSE);
+    const label = ['label', 'title', 'text', 'children'].map((n) => { const x = has.get(n); return x?.k === 'lit' ? String(x.v ?? '') : x?.k === 'jsx' ? anyText(this.draw(x)) : ''; }).find((x) => x.trim())?.trim() || '';
+    for (const [n, x] of has) {
+      if (isFn(x)) { if (/^render|^cell|^(?:header|footer)$/i.test(n)) out.push(...this.draw(this.cell(x, Array.from({ length: 6 }, (_, i) => sym(`${name} gives${i ? ` ${i + 1}` : ''}`)), node))); else if (/^on(?:Click|Press|Select)$/.test(n) && !isLit(off, true)) this.listen({ fn: x, attr: n, node: x.node || node, label, disabled: isLit(off, false) ? [] : [off] }); } else if (x?.k === 'jsx') out.push(...this.draw(x)); else if (LISTS.test(n) || n === 'children') out.push(...this.entries(x, name, node, deep + 1));
+    }
+    return out;
+  }
+  // One cell, given values nobody knows. One that cannot be drawn with those is left out, and the page stays.
+  cell(f, args, node) { if (!isFn(f)) return f; try { return this.callValue(f, args, node, null); } catch (e) { if (!(e instanceof Thrown)) throw e; return NULL; } }
   drawComponent(f, props, node) {
     if (f.lazy) { const t = this.settle(f.type); return t.k === 'fn' && !t.lazy ? this.drawComponent(t, props, node) : [{ t: 'val', id: `lazy@${spot(f.node)}` }]; }
     if (this.depth > 34 || (this.active.get(f.node) || 0) > 1) return [{ t: 'val', id: `${f.name} again` }];
@@ -1024,6 +1044,7 @@ export function bound(p) {
 
 // A tree as one string: two states of a screen that give the same string look the same.
 // Under `given`, what hangs on a condition in it is settled.
+const anyText = (tree) => { for (const n of tree) { const s = n.t === 'text' ? n.s : n.kids ? anyText(n.kids) : ''; if (s.trim()) return s; } return ''; };
 export function treeText(tree, given = null) {
   return tree.map((n) => {
     switch (n.t) {

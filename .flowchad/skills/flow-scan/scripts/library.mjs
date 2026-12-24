@@ -2,11 +2,10 @@
 // browser, React and Preact, the request libraries, the stores. A call nobody
 // here knows is noted as unknown and never taken for an answer.
 import { spot, visit } from './source.mjs';
-import { way, BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, called, fail, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
+import { way, BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, called, fail, isFn, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
 
 export const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
 const cut = (s) => brief(s, 160);
-const isFn = (v) => v && (v.k === 'fn' || v.k === 'native');
 
 // Said to nobody on the screen.
 const QUIET = /^(?:console|Sentry|posthog|analytics|logger|log|Math|JSON|performance|crypto|localStorage|sessionStorage|Intl|Reflect|Symbol|process|indexedDB|caches)\b/;
@@ -71,6 +70,13 @@ function fromLib(m, spec, name) {
     if (name === 'getTranslations') return native(name, ([o]) => ok(translate(m, UNDEF, o?.k === 'obj' ? m.get(o, 'namespace') : o)));
     if (name === 't') return translate(m);
   }
+  // TanStack Table draws nothing itself: `flexRender`, or `<FlexRender cell={cell} />`, is asked for each cell, and which column it is of nobody knows, so it draws them all.
+  if (/^@tanstack\/(?:react|preact)-table$/.test(spec)) {
+    if (name === 'useReactTable' || name === 'useTable') return native(name, ([o], node) => { const frame = m.frames.at(-1); if (frame && o?.k === 'obj') (frame.columns ||= []).push(opt(m, o, 'columns')); return sym(`${spec}:${name}@${spot(node)}`, { t: true }); });
+    if (name === 'flexRender') return native(name, ([x = UNDEF, given = UNDEF], node) => { const part = x.k === 'sym' && x.id.match(/\.(cell|header|footer)$/)?.[1]; return part ? cellsOf(m, part, given, node) : m.cell(x, [given], node); });
+    if (name === 'FlexRender') return { ...native(name, () => NULL), draws: true }; // see tableCells
+    if (name === 'createColumnHelper') return native(name, () => obj({ accessor: native('accessor', ([, o = obj()]) => o), ...Object.fromEntries(['display', 'group', 'columns'].map((n) => [n, native(n, ([o = obj()]) => o)])) }, { open: true, id: `${spec}:helper` }));
+  }
   if (/^react-hook-form$/.test(spec) && name === 'useForm') return native(name, (a, node) => hookForm(m, a[0], node));
   if (/^@tanstack\/react-form/.test(spec) && name === 'useForm') return native(name, ([o], node) => { const f = obj({}, { open: true, id: `form@${spot(node)}` }); f.props.set('handleSubmit', { v: native('handleSubmit', (a, at) => submitting(m, () => { const s = o?.k === 'obj' ? m.get(o, 'onSubmit') : UNDEF; const seed = m.fresh && o.props.has('defaultValues') ? opt(m, o, 'defaultValues') : null; if (seed) m.seeds.push(seed); return isFn(s) ? m.callValue(s, [obj({ value: seed || sym('the form', { t: true }), formApi: f })], at, null) : UNDEF; })) }); return f; });
   if (spec === 'formik' && name === 'useFormik') return native(name, ([o], node) => formik(m, o, node));
@@ -105,6 +111,13 @@ function fromLib(m, spec, name) {
   return null;
 }
 
+// What every column of the table at hand draws there: its `cell`, `header` or `footer`.
+function cellsOf(m, part, given, node) {
+  const each = (v) => { v = v && m.settle(v); return v?.k === 'arr' ? v.items.flatMap(each) : v?.k === 'spread' ? each(v.v) : v?.k === 'cond' ? [...each(v.a), ...each(v.b)] : v?.k === 'obj' ? [m.get(v, part), ...(v.props.has('columns') ? each(m.get(v, 'columns')) : [])] : []; };
+  return arr((m.frames.findLast((f) => f.columns)?.columns || []).flatMap(each).filter((f) => isFn(f) || f?.k === 'jsx' || f?.k === 'lit').map((f) => m.cell(f, [given], node)));
+}
+// `<FlexRender cell={cell} />`, imported or taken from the table.
+export function tableCells(m, props, node) { const part = ['cell', 'header', 'footer'].find((n) => props.props.has(n)); return part ? cellsOf(m, part, sym(`the ${part}`, { t: true }), node) : NULL; }
 function dispatcher(m) { // `dispatch(c ? one() : other())` is followed down both sides
   const d = native('dispatch', ([a = UNDEF], node) => { a = m.settle(a); return a.k === 'cond' ? m.choose(a.c, () => d.call([a.a], node), () => d.call([a.b], node)) : a.k === 'fn' || a.thunk ? m.callValue(a, [d, native('getState', () => sym('store'))], node, null) : (SHOWS.test(typeOf(a) || '') ? m.note('tell', { name: typeOf(a), args: [a.props.get('payload')?.v ?? a], node }) : m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`)); });
   return d;
@@ -523,6 +536,7 @@ function promise(m, run, node) {
 
 // ---------- members ----------
 
+const ITSELF = /(?:^|[.:])\w*(?:router|form|table|navigat\w*)(?:@[^.]*)?$/i; // a router, a form or a table is no list; what it holds, and a list of platforms, may be
 const LIST = /^(?:map|flatMap|filter|forEach|find|findLast|some|every|reduce|reduceRight|includes|slice|concat|join|sort|reverse|toSorted|toReversed|flat|at|indexOf|findIndex|push|unshift|pop|shift|splice|entries|keys|values|fill|with|toSpliced)$/;
 const TEXT = /^(?:trim|trimEnd|trimStart|toLowerCase|toUpperCase|split|slice|substring|substr|startsWith|endsWith|includes|replace|replaceAll|charAt|padStart|padEnd|indexOf|lastIndexOf|concat|repeat|at|toString|toFixed|charCodeAt|toLocaleString|toLocaleUpperCase|toLocaleLowerCase)$/;
 
@@ -604,7 +618,7 @@ function symMember(m, v, n, name, node) {
   if (v.id === 'JSON' && n === 'stringify') return native(n, ([x = UNDEF]) => sym(`JSON.stringify(${cut(m.ser(x))})`, { of: x }));
   if (v.full && n === 'length') return sym(`${v.id}.length`, { t: true, pos: true });
   if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && !/location|history|router|navigat/i.test(v.id)) return native(n, (a) => sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {}));
-  if (LIST.test(n) && !/^(?:push|entries|keys|values|with|fill|find|at|join|replace)$/.test(n) && !/outer|form|table|navigat/i.test(v.id)) return list(m, v, n, node);
+  if (LIST.test(n) && !/^(?:push|entries|keys|values|with|fill|find|at|join|replace)$/.test(n) && !ITSELF.test(v.id)) return list(m, v, n, node);
   return null;
 }
 function objectStatic(m, n) {
@@ -671,10 +685,11 @@ function list(m, v, n, node) {
 // stays unknown, unless the call brings a text of its own.
 function translate(m, part = UNDEF, prefix = UNDEF) {
   const parts = (part.k === 'arr' ? part.items : [part]).filter((x) => x.k === 'lit' && typeof x.v === 'string').map((x) => x.v); const first = prefix.k === 'lit' && prefix.v ? `${prefix.v}.` : '';
+  const open = [part, prefix].some((x) => !isLit(x, undefined) && x.k !== 'lit' && !(x.k === 'arr' && x.items.every((y) => y.k === 'lit'))); // a part whose name nobody knows: any text could be meant
   const t = native('t', ([key = UNDEF, ...more], node) => {
     key = m.settle(key); if (key.k === 'cond') return m.choose(key.c, () => m.callValue(t, [key.a, ...more], node, null), () => m.callValue(t, [key.b, ...more], node, null));
     const given = more.map((x) => m.settle(x)); const own = given.find((x) => x.k === 'lit' && typeof x.v === 'string') || (given[0]?.k === 'obj' && m.get(given[0], 'defaultValue'));
-    const text = key.k === 'lit' && typeof key.v === 'string' ? m.repo.words(first + key.v, parts, node?.mod) ?? own?.v : null;
+    const text = key.k === 'lit' && typeof key.v === 'string' && !open ? m.repo.words(first + key.v, parts, node?.mod) ?? own?.v : open ? own?.v : null;
     if (typeof text !== 'string') return sym(`t(${[key, ...given].map((x) => m.ser(x, 2)).join()})`, { t: true });
     const values = given.find((x) => x.k === 'obj'); const pieces = text.replace(/<\/?\w+\s*\/?>/g, '').split(/\{\{?\s*([\w.]+)[^{}]*\}\}?/);
     return pieces.length < 2 ? lit(pieces[0]) : m.joinText(pieces.map((s, i) => (i % 2 ? (values ? m.get(values, s) : sym(`t.${s}`)) : lit(s))));

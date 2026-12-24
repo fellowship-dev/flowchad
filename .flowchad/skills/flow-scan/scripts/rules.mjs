@@ -523,7 +523,7 @@ export class Scan {
         case 'state': {
           if (this.unread(e.slot)) { out.kept = e.slot.name; break; }
           const other = states.get(e.slot) || new Map(); const sure = always.get(e.slot); const init = m.ser(e.slot.init ?? UNDEF); const was = h?.assume?.get(`=${e.slot.key}`);
-          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s) && other.size) { const kept = [...other.values()].some((x) => shape(m, x) === shape(m, v)) ? 'answer' : this.kept(e.slot, v, [...other.values()], r, h); if (kept === 'answer') out.bad = true; if (kept !== 'own') continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
+          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s) && other.size) { const kept = [...other.values()].some((x) => shape(m, x) === shape(m, v)) ? 'answer' : this.kept(e.slot, v, [...other.values()], r, h); if (kept === 'answer') out.bad = true; if (kept === 'unsure') alike = true; if (kept !== 'own') continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
           break;
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
@@ -567,11 +567,20 @@ export class Scan {
   }
 
   // An error's text kept in something made unlike an answer: does the screen show it as what it is? 'own' when it draws
-  // something no answer draws, 'answer' when it is drawn as one, 'hidden' when it is as if nothing had been kept.
+  // something no answer draws, 'answer' when it is drawn as one, 'hidden' when it is as if nothing had been kept. That is
+  // 'unsure' when what is kept goes where the words of this screen do not show it: an effect, an attribute, another screen.
   kept(slot, v, answers, r, h) {
     if (!r || r.effect || !slot.state) return 'answer'; const was = h?.assume?.get(`=${slot.key}`);
-    const show = (x) => this.ask((m) => { m.write(slot, x); return bones(r.draw(m)); }).value ?? null; const mine = show(v);
-    return mine === null ? 'answer' : mine === show(was !== undefined ? lit(was) : slot.init ?? UNDEF) ? 'hidden' : answers.some((x) => show(x) === mine) ? 'answer' : 'own';
+    const look = (x) => this.ask((m) => { m.write(slot, x); const tree = r.draw(m); return { bones: bones(tree), whole: treeText(tree) }; }).value; const show = (x) => look(x)?.bones ?? null; const mine = show(v); const before = look(was !== undefined ? lit(was) : slot.init ?? UNDEF);
+    return mine === null ? 'answer' : mine === before?.bones ? (look(v)?.whole !== before.whole || this.elsewhere(slot) ? 'unsure' : 'hidden') : answers.some((x) => show(x) === mine) ? 'answer' : 'own';
+  }
+
+  elsewhere(slot) {
+    const home = slot.node?.mod && around(slot.node.mod.ast.program, slot.node); if (!home) return true; let name = null; let yes = false;
+    visit(home, (n) => { if (n.type === 'VariableDeclarator' && n.init === slot.node && n.id.type === 'ArrayPattern') name = n.id.elements[0]?.name; return !name; }); if (!name) return true;
+    const within = (n) => visit(n, (x) => { if (x.type === 'Identifier' && x.name === name) yes = true; return !yes; });
+    visit(home, (n) => { if (yes) return false; if ((n.type === 'CallExpression' && /^use\w*Effect$/.test(called(n).split('.').pop())) || (n.type === 'ReturnStatement' && /^use[A-Z]/.test(home.id?.name || ''))) within(n); return !yes; });
+    return yes;
   }
 
   // State nothing reads, when the source shows it plainly: its name is never used again, or it only leaves a hook and
