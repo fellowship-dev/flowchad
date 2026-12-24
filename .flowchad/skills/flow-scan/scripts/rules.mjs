@@ -544,14 +544,14 @@ export class Scan {
   // changes the answer, and drawing is the dear part, so each screen is asked once.
   drawsError(r, slot) { return this.failing(r, slot).drawn; }
   failing(r, slot) {
-    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); const { m } = this; const out = { drawn: 'none', before: null, starts: false }; r.errors.set(slot, out);
+    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); const { m } = this; const out = { drawn: 'none', before: null, starts: null }; r.errors.set(slot, out);
     if (r.asked && !r.tooMuch && !r.asked.has(slot)) { // not while it is drawn: perhaps by an effect that waits for the whole mutation, or for nothing
       if (!r.late) { m.asked = r.late = new Set(); for (const e of r.effects || []) if (e.deps) m.ser(e.deps); else r.late.all = true; m.asked = null; }
       if (!r.late.all && !r.late.has(slot)) return out;
     }
-    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask(() => ({ tree: r.draw(m), waits: m.effects.map((e) => this.waits(e)) })); slot.v = was; return g.tooMuch ? null : g.value || { tree: [], waits: [] }; };
+    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask(() => ({ tree: r.draw(m), waits: m.effects.map((e) => [spot(e.node), this.waits(e)]) })); slot.v = was; return g.tooMuch ? null : g.value || { tree: [], waits: [] }; };
     const [x, y] = [show('error'), show('unseen')]; out.drawn = x && y ? looked(x, y) : null; if (!x || !y) return out;
-    out.before = new Set(y.waits); out.starts = x.waits.some((w) => !w || !out.before.has(w));
+    out.before = new Set(y.waits.map(([, w]) => w)); out.starts = new Set(x.waits.filter(([, w]) => !w || !out.before.has(w)).map(([at]) => at));
     // A chat also tells by its last message, still a question when nothing is on its way: what hangs on the messages then, and not while it waits, may be that.
     if (slot.chat && out.drawn !== 'all') { const z = show('pending'); const hang = (t) => { const all = new Set(); anyNode(t, (n) => { if (n.t === 'if' && n.c.key.includes(slot.chat)) for (const [side, k] of [['a', n.a], ['b', n.b]]) { const text = treeText(k); if (text.trim()) all.add(`${n.c.key} ${side} ${text}`); } return false; }); return all; }; const known = z && hang(z.tree); if (!z || [...hang(x.tree)].some((w) => !known.has(w))) out.drawn = null; }
     return out;
@@ -559,11 +559,12 @@ export class Scan {
   // What an effect waits for, as it is now. Nothing for one that runs each time.
   waits(e) { return e.deps ? `${spot(e.node)} ${this.m.ser(e.deps)}` : ''; }
   // What the effects do that a failure starts, and those that a success does (what they wait for is another value then).
-  // They come after the press like a callback of its own, and `heard` judges them so. Null when it is too large to say.
+  // They come after the press like a callback of its own, and `heard` judges them so: what the same effect does without a
+  // failure too is no news. Null when it is too large to say.
   started(r, slot) {
-    const f = this.failing(r, slot); if (f.started !== undefined) return f.started; if (!f.before) return (f.started = f.drawn === null ? null : { bad: [], good: [] }); if (!f.starts) return (f.started = { bad: [], good: [] }); const { m } = this;
+    const f = this.failing(r, slot); if (f.started !== undefined) return f.started; if (!f.before) return (f.started = f.drawn === null ? null : { bad: [], good: [] }); if (!f.starts.size) return (f.started = { bad: [], good: [] }); const { m } = this;
     const run = (v) => { const was = slot.v; slot.v = v;
-      const g = this.ask(() => { r.draw(m); m.log.length = 0; for (const e of m.effects.slice()) { const w = this.waits(e); if (w && f.before.has(w)) continue; const had = m.assume; m.assume = new Map(e.assume); m.later(v === 'error', () => m.callValue(e.fn, [], e.node, null)); m.assume = had; } });
+      const g = this.ask(() => { r.draw(m); m.log.length = 0; for (const e of m.effects.slice()) { const w = this.waits(e); if (w && f.before.has(w) && (v === 'error' || !f.starts.has(spot(e.node)))) continue; const had = m.assume; m.assume = new Map(e.assume); m.later(v === 'error', () => m.callValue(e.fn, [], e.node, null)); m.assume = had; } });
       slot.v = was; return g.tooMuch ? null : g.log; };
     const bad = run('error'); const good = bad && run('success'); return (f.started = good ? { bad, good } : null);
   }
