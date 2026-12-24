@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { worse } from '../.flowchad/skills/flow-scan/scripts/scan.mjs';
 import { looseJson } from '../.flowchad/skills/flow-scan/scripts/source.mjs';
+import { Machine, lit } from '../.flowchad/skills/flow-scan/scripts/machine.mjs';
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.flowchad/skills/flow-scan');
 const SCRIPT = path.join(SKILL, 'scripts/scan.mjs');
@@ -425,6 +426,210 @@ test('a sender handed to the factory from where the scan cannot see is not guess
 test('a ref filled after a test of its own, with or without braces, holds what was made as well: the lock is seen', ({ app, scan }) => {
   const fill = (test) => CONTACT({ send: `${test}\n    const outcome = await engine.current.submit(payload);` });
   for (const test of ['if (!engine.current) engine.current = createSubmitter();', 'if (engine.current === null) { engine.current = createSubmitter(); }']) assert.deepEqual(made(contact(app, scan, fill(test))), { asks: 1, followed: 1, faults: [], unsure: [] }, test);
+});
+
+// A reply read into one of two outcomes: the request that fails ends in the same outcome as an answer that is not the
+// expected one. The failure's value is then one a run that worked can leave too, on one of its two paths.
+const BREW_LIB = (thrown = '{ kind: "spilled" }') => `export type Brew = { kind: "hot" | "spilled" };
+export function readReply(ok: boolean, body: unknown): Brew {
+  const b = (body ?? {}) as { verdict?: unknown };
+  if (ok && b.verdict === "hot") return { kind: "hot" };
+  return { kind: "spilled" };
+}
+export async function pourKettle(cups: number): Promise<Brew> {
+  try {
+    const res = await fetch("/api/kettle", { method: "POST", body: JSON.stringify({ cups }) });
+    const body: unknown = await res.json().catch(() => null);
+    return readReply(res.ok, body);
+  } catch {
+    return ${thrown};
+  }
+}
+`;
+const BREW_BUTTON = (spilled = 'if (state === "spilled") return <p role="status">The kettle spilled, nothing was poured.</p>;', pour = 'const brew = await pourKettle(2);\n    setState(brew.kind === "spilled" ? "spilled" : "hot");', ready = 'Tea is ready.') => `"use client";
+import { useState } from "react";
+import { pourKettle } from "../lib/kettle";
+export default function KettleButton() {
+  const [state, setState] = useState<"idle" | "hot" | "spilled">("idle");
+  async function onPour() {
+    ${pour}
+  }
+  ${spilled}
+  if (state === "hot") return <p role="status">${ready}</p>;
+  return <button onClick={onPour}>Pour Tea</button>;
+}
+`;
+const brew = (app, scan, button, lib = BREW_LIB()) => { app({ 'lib/kettle.ts': lib, 'components/KettleButton.tsx': button, 'app/page.tsx': 'import KettleButton from "../components/KettleButton";\nexport default function Page() { return <main><KettleButton /></main>; }\n' }, { react: '19', next: '15' }); return scan(); };
+
+const ALIKE = /^a failure that leaves the screen as an answer that is not the expected one does/;
+const SPILLED = (says) => `if (state === "spilled") return <p role="status">${says}</p>;`;
+
+test('a failure that ends in an outcome an unexpected answer gives too is told, when the screen of that outcome says something went wrong', ({ app, scan }) => {
+  assert.deepEqual(made(brew(app, scan, BREW_BUTTON(SPILLED('We could not pour the tea. Try again.')))), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('when that screen has no word of failure and none of success, it is a doubt: not a fault, and not a pass', ({ app, scan }) => {
+  const j = brew(app, scan, BREW_BUTTON()); none([...j.findings, ...j.aside]);
+  assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
+});
+
+test('a failure that ends in the outcome the expected answer gives: a fault when that screen says it worked, a doubt when it says neither', ({ app, scan }) => {
+  const lib = BREW_LIB('{ kind: "hot" }'); const could = SPILLED('We could not pour the tea. Try again.'); // the other outcome's screen says it failed, so any doubt here is about the “hot” screen
+  const said = brew(app, scan, BREW_BUTTON(could, undefined, 'Tea is ready, thanks.'), lib);
+  assert.equal(said.findings.length, 1, JSON.stringify(made(said))); assert.ok(!said.unsure.some((u) => ALIKE.test(u.why)), JSON.stringify(made(said)));
+  const j = brew(app, scan, BREW_BUTTON(could), lib); none([...j.findings, ...j.aside]);
+  assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
+});
+
+test('7: that doubt does not stand in for a fault the same press shows: “Sent” said whether or not it worked is still reported', ({ app, scan }) => {
+  const button = BREW_BUTTON(undefined, 'const brew = await pourKettle(2);\n    setState(brew.kind === "spilled" ? "spilled" : "hot");\n    toast.success("Sent");').replace('import { useState } from "react";', 'import { useState } from "react";\nimport { toast } from "sonner";');
+  const j = brew(app, scan, button); const f = only(j.findings, 'done');
+  assert.match(f.says, /still says it worked/); assert.ok(!j.unsure.some((u) => ALIKE.test(u.why)), JSON.stringify(made(j)));
+});
+
+test('a screen that adds a line of failure and a line of success is a doubt, whichever outcome the failure ends in', ({ app, scan }) => {
+  const both = '<div><p role="status">Tea is ready, thanks.</p><p>Something went wrong? Reload the page.</p></div>';
+  const button = BREW_BUTTON(SPILLED('We could not pour the tea. Try again.')).replace('<p role="status">Tea is ready.</p>', both); assert.ok(button.includes(both));
+  const j = brew(app, scan, button, BREW_LIB('{ kind: "hot" }')); none([...j.findings, ...j.aside]);
+  assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
+});
+
+// A known miss, pinned so that whoever closes it flips this: the catch returns the outcome of the expected answer, and
+// the screen of that outcome happens to hold a word of failure ("reload") and none of success. It has the shape of the
+// kettle that tells, and the scan takes it for told. The true answer is a fault.
+test('known miss: a failure that ends in the good outcome, whose screen holds a word of failure, is passed', ({ app, scan }) => {
+  const button = BREW_BUTTON(SPILLED('We could not pour the tea. Try again.'), undefined, 'Reload to pour again');
+  assert.deepEqual(made(brew(app, scan, button, BREW_LIB('{ kind: "hot" }'))), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+// The same kettle grown into a form, one habit of real forms at a time: more outcomes, a helper that settles them, words
+// merged from layers, checks before sending, a sender with a lock kept in a ref, a widget from a package, a wrapper.
+const TEA_LIB = ({ four, lock }) => `export type Brew = { kind: "hot" } | { kind: "iced" } | { kind: "refused"; why: string } | { kind: "spilled" };
+export function readReply(ok: boolean, body: unknown): Brew {
+  const b = (typeof body === "object" && body !== null ? body : {}) as { verdict?: unknown; why?: unknown };
+  if (ok && b.verdict === "hot") return { kind: "hot" };
+${four ? '  if (ok && b.verdict === "iced") return { kind: "iced" };\n  if (!ok && b.verdict === "refused") return { kind: "refused", why: typeof b.why === "string" ? b.why : "busy" };' : ''}
+  return { kind: "spilled" };
+}
+export const postKettle = (cups: string): Promise<Response> => fetch("/api/kettle", { method: "POST", body: JSON.stringify({ cups }) });
+${lock ? `export function createPourer(post: (cups: string) => Promise<Response> = postKettle) {
+  let pouring = false;
+  return {
+    get busy() { return pouring; },
+    async pour(cups: string): Promise<Brew | null> {
+      if (pouring) return null;
+      pouring = true;
+      try {
+        let res: Response;
+        try { res = await post(cups); } catch { return { kind: "spilled" }; }
+        const body: unknown = await res.json().catch(() => null);
+        return readReply(res.ok, body);
+      } finally { pouring = false; }
+    },
+  };
+}` : `export async function pourKettle(cups: string): Promise<Brew> {
+  try {
+    const res = await postKettle(cups);
+    const body: unknown = await res.json().catch(() => null);
+    return readReply(res.ok, body);
+  } catch { return { kind: "spilled" }; }
+}`}
+`;
+const TEA_WORDS = (many) => `const WORDS = {
+${many ? Array.from({ length: 13 }, (_, i) => `  label${i}: "Label ${i}",`).join('\n') : ''}
+  pour: "Pour Tea", again: "Pour another", closed: "The kitchen is closed.",
+  hot: "Your tea is on the tray.", iced: "Iced tea set aside. Nothing was poured hot.",
+  error: "Something went wrong. Please try again.", many: "That is too many cups.",
+  spilled: "We could not tell whether your tea went out. Ask at the counter; it may have been sent.",
+};`;
+const MERGE = `function mergeWords(...layers: Array<Record<string, unknown> | undefined>) {
+  const merged: Record<string, string> = { ...WORDS };
+  for (const layer of layers) {
+    if (!layer) continue;
+    for (const key of Object.keys(WORDS)) { const v = layer[key]; if (typeof v === "string" && v.trim()) merged[key] = v; }
+  }
+  return merged;
+}`;
+const TEA_FORM = ({ helper, copy, early, lock, widget }) => {
+  const settle = (to) => `if (${to}.kind === "spilled") { setSeal(""); setStatus("spilled"); } else if (${to}.kind === "refused") { setError(${to}.why); setStatus("error"); resetLid(); } else { setStatus(${to}.kind); setCups(""); resetLid(); }`;
+  return `"use client";
+import { useRef, useState } from "react";
+${copy ? 'import { useNotes } from "note-kit";' : ''}
+${widget ? 'import { Lid } from "lid-kit";' : ''}
+import { ${lock ? 'createPourer' : 'pourKettle'}, type Brew } from "../lib/kettle";
+${TEA_WORDS(copy === 'many')}
+${copy ? MERGE : ''}
+export default function KettleForm(props: { kitchen: { state: string }; words?: Record<string, unknown> }) {
+  const words = ${copy ? 'mergeWords(useNotes().kettle, props.words)' : 'WORDS'};
+  const pourer = useRef<ReturnType<typeof ${lock ? 'createPourer' : 'Object'}> | null>(null);
+  const lid = useRef<{ reset(): void }>(null);
+  const [status, setStatus] = useState("idle");
+  const [cups, setCups] = useState("");
+  const [seal, setSeal] = useState("");
+  const [error, setError] = useState("error");
+  const closed = props.kitchen.state === "closed";
+  const resetLid = () => { setSeal(""); ${widget ? 'lid.current?.reset();' : ''} };
+  const busy = status === "pouring";
+  function finish(brew: Brew) {
+    ${settle('brew')}
+  }
+  async function onPour(e: { preventDefault(): void }) {
+    e.preventDefault();
+    ${lock ? 'if (pourer.current?.busy) return;' : ''}
+    ${early ? 'if (/\\d\\d/.test(cups)) { setError("many"); setStatus("error"); return; }' : ''}
+    ${lock ? 'pourer.current ??= createPourer();\n    const pending = pourer.current.pour(cups);' : 'const pending = pourKettle(cups);'}
+    setError("error");
+    setStatus("pouring");
+    const brew = await pending;
+    ${helper ? 'if (brew) finish(brew);' : `if (!brew) return;\n    ${settle('brew')}`}
+  }
+  if (closed) return <p role="status">{words.closed}</p>;
+  if (status === "spilled") return <div role="status">{words.spilled}</div>;
+  if (status === "hot" || status === "iced")
+    return (
+      <div>
+        <p role="status">{status === "hot" ? words.hot : words.iced}</p>
+        <button type="button" onClick={() => setStatus("idle")}>{words.again}</button>
+      </div>
+    );
+  return (
+    <form onSubmit={onPour} aria-busy={busy}>
+      <label htmlFor="cups">Cups *</label>
+      <input id="cups" name="cups" required disabled={busy} value={cups} onChange={(e) => setCups(e.target.value)} />
+      ${widget ? '<Lid ref={lid} onSuccess={(t: string) => setSeal(t)} onExpire={resetLid} />' : ''}
+      <button type="submit" disabled={busy}>{busy ? "..." : words.pour}</button>
+      {status === "error" && <p role="alert">{words[error]}</p>}
+    </form>
+  );
+}
+`;
+};
+const TEA_ALL = { four: true, helper: true, copy: 'many', early: true, lock: true, widget: true, wrapper: true };
+const tea = (o) => ({
+  'lib/kettle.ts': TEA_LIB(o), 'components/KettleForm.tsx': TEA_FORM(o),
+  ...(o.wrapper ? {
+    'lib/kitchen.ts': 'export function kitchenState(env: Record<string, string | undefined> = process.env): { state: string } {\n  if (!env.KITCHEN_URL) return { state: "closed" };\n  return env.KITCHEN_MODE === "off" ? { state: "closed" } : { state: "open" };\n}\n',
+    'components/KettleDesk.tsx': 'import { kitchenState } from "../lib/kitchen";\nimport KettleForm from "./KettleForm";\nexport default function KettleDesk(props: { words?: Record<string, unknown> }) {\n  return <KettleForm {...props} kitchen={kitchenState()} />;\n}\n',
+    'app/page.tsx': 'import KettleDesk from "../components/KettleDesk";\nexport default function Page() { return <main><h1>Tea</h1><KettleDesk /></main>; }\n',
+  } : {}),
+});
+
+test('a form whose lost connection ends in the outcome an unexpected answer gives, and says so in words merged from layers, has no fault: with every habit, and with each one left out', ({ app, scan }) => {
+  const table = {};
+  for (const [name, o] of [['all', TEA_ALL], ...Object.keys(TEA_ALL).map((k) => [`no ${k}`, { ...TEA_ALL, [k]: false }]), ['few words', { ...TEA_ALL, copy: 'few' }], ['none', { copy: false }]]) {
+    try { app(tea(o), { react: '19', next: '16' }); table[name] = made(scan()); } catch (e) { table[name] = { faults: [`the scan did not finish: ${String(e.message).slice(0, 300)}`] }; }
+  }
+  assert.deepEqual(Object.fromEntries(Object.entries(table).map(([k, v]) => [k, v.faults])), Object.fromEntries(Object.keys(table).map((k) => [k, []])), JSON.stringify(table, null, 1));
+});
+
+test('7: the same outcome, when nothing is drawn for it, fails without a word', ({ app, scan }) => {
+  const j = brew(app, scan, BREW_BUTTON('')); const f = only(j.findings, 'quiet');
+  assert.deepEqual([f.rule, j.read.followed], [7, 1], JSON.stringify(made(j))); assert.match(f.says, /can fail without a word/);
+});
+
+test('7: a value every run that worked leaves as well tells nobody, whatever it draws', ({ app, scan }) => {
+  const j = brew(app, scan, BREW_BUTTON(undefined, 'try { await pourKettle(2); } catch {}\n    setState("hot");'));
+  only(j.findings.filter((f) => f.rule !== 5), 'quiet'); assert.equal(j.read.followed, 1); // rule 5 fires too: this twin never sets “spilled”
 });
 
 // The same factory with no lock of its own: nothing stops a second send.
@@ -1077,6 +1282,146 @@ test('a scan that breaks says so with an exit of its own', ({ dir, put }) => {
   assert.equal(r.status, 3, r.stdout); assert.match(r.stderr, /it broke on this repository, so nothing was judged: Error: odd �\[31m/); assert.equal(r.stdout, '');
 });
 
+// ---------- a render too long to carry as one text ----------
+
+// A form behind an early return. Its rows are a list with entries that are there on a condition, so the two sides of
+// that return come to more than 6,000 characters of text once there are eight of them.
+const SPICES = ['salt', 'pepper', 'sage', 'thyme', 'mint', 'basil', 'dill', 'clove'];
+const KETTLE_LIB = `export const SPICES = ["salt", "pepper"] as const;
+export function pickSpices(raw: string | undefined): string[] {
+  const wanted = new Set((raw ?? "").split(","));
+  return SPICES.filter((s) => wanted.has(s));
+}
+export async function sendKettle(body: { n: string }): Promise<Response> {
+  return fetch("/api/kettle", { method: "POST", body: JSON.stringify(body) });
+}
+`;
+const QUIET_SEND = 'await sendKettle({ n: "x" });\n    setPhase("done");';
+const TOLD_SEND = 'try {\n      const r = await sendKettle({ n: "x" });\n      if (!r.ok) throw new Error("refused");\n      setPhase("done");\n    } catch {\n      setPhase("failed");\n    }';
+const KETTLE = ({ rows = SPICES.length, early = true, send = QUIET_SEND, told = '', top = '', look = '"w-full rounded-lg border px-4 py-3 text-sm"' } = {}) => `"use client";
+import { useState } from "react";
+import { pickSpices, sendKettle } from "../lib/kettle";
+
+const PICKED = pickSpices(process.env.NEXT_PUBLIC_SPICES);
+${top}
+export default function Page({ spices = PICKED }: { spices?: string[] }) {
+  const [phase, setPhase] = useState("idle");
+  const [msg, setMsg] = useState("");
+  async function onGo(e: any) {
+    e.preventDefault();
+    ${send}
+  }
+  ${early ? 'if (phase === "done") return <p role="status">{msg}<button type="button" onClick={() => setPhase("idle")}>again</button></p>;' : ''}
+  const rows = [
+    { id: "a", label: "Alpha", hint: "first row", kind: "text", must: true },
+${SPICES.slice(0, rows).map((s, i) => `    ...(spices.includes("${s}") ? [{ id: "${s[0]}${i}", label: "Row ${s}", hint: "row for ${s}", kind: "text", must: false }] : []),`).join('\n')}
+  ];
+  return (
+    <form onSubmit={onGo} className="flex flex-col gap-4">
+      {rows.map((r) => (
+        <div key={r.id} className="flex flex-col gap-1">
+          <label htmlFor={\`k-\${r.id}\`} className="text-sm font-medium">{r.label}{r.must ? " *" : ""}</label>
+          <input id={\`k-\${r.id}\`} name={r.id} type={r.kind} required={r.must} placeholder={r.hint} className=${look} />
+        </div>
+      ))}
+      <button type="submit" className="rounded-lg px-6 py-3">go</button>
+      ${told}
+    </form>
+  );
+}
+`;
+const TOLD = { send: TOLD_SEND, told: '{phase === "failed" && <p role="alert">Could not send it. Try again in a moment.</p>}' };
+const kettle = (app, scan, form) => { app({ 'lib/kettle.ts': KETTLE_LIB, 'app/page.tsx': form }, { react: '19', next: '15' }); return scan(); };
+const TOO_LARGE = 'a part of a file too large to work through';
+// The same eight rows, each input with a class list of some 45,000 characters: the two sides come to over 300,000.
+const HEAVY_FORM = () => {
+  const top = 'const L0 = "w-full rounded-lg border px-4 py-3 text-sm ";\n' + [1, 2, 3, 4, 5].map((n) => `const L${n} = L${n - 1} + L${n - 1} + L${n - 1} + L${n - 1};`).join('\n');
+  const form = KETTLE({ top, look: '{L5}' }); return { form, line: form.split('\n').findIndex((l) => /function Page/.test(l)) + 1 };
+};
+
+test('a long form with no early return before it: the send is followed; with nothing shown when it fails that is one quiet failure, and none when the form says so', ({ app, scan }) => {
+  const j = kettle(app, scan, KETTLE({ early: false })); only(j.findings, 'quiet');
+  assert.deepEqual([j.read.asks, j.read.followed, j.aside.length, j.unsure.length], [1, 1, 0, 0], JSON.stringify(made(j)));
+  assert.deepEqual(made(kettle(app, scan, KETTLE({ early: false, ...TOLD }))), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('the same form behind an early return is longer than the scan carries as text: its handler is still found and the send followed, judged as it is without that return', ({ app, scan }) => {
+  const plain = kettle(app, scan, KETTLE({ early: false })); const j = kettle(app, scan, KETTLE());
+  assert.deepEqual(made(j), made(plain)); only(j.findings, 'quiet');
+  assert.ok(j.read.handlers > 0, JSON.stringify(j.read));
+});
+
+test('the long form that tells of the failure on the screen is followed, and has no fault', ({ app, scan }) => {
+  assert.deepEqual(made(kettle(app, scan, KETTLE(TOLD))), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+// What the limit on that text is for: a value changed under one condition after another has twice as many sides each
+// time. Cut short, the scan gives the component up within seconds and says so; this is what it said before the change.
+test('a value that doubles at every condition is still cut short: the scan finishes, and says what it said before', ({ app, scan }) => {
+  const ifs = Array.from({ length: 24 }, (_, i) => `  if (on.k${i}) label += ' with number ${i} of the long list of things';`).join('\n');
+  const start = Date.now();
+  app({ 'src/tells.tsx': TELLS, 'src/App.tsx': `${HOOKS}export function Tags({ on }) {
+  const [note, setNote] = useState('');
+  let label = 'tag';
+${ifs}
+  return <div><p>{label}</p><button onClick={async () => { try { const r = await fetch('/api/tags', { method: 'PUT', body: label }); if (!r.ok) throw new Error('no'); } catch { setNote('Could not save the tags'); } }}>Apply</button>{note && <p role="alert">{note}</p>}</div>;
+}` }, { react: '19' });
+  assert.deepEqual(made(scan()), { asks: 2, followed: 1, faults: [], unsure: ['a component too large to work through: src/App.tsx:2', 'a request the scan did not follow from a screen to its failure: src/App.tsx:29'] });
+  assert.ok(Date.now() - start < 60_000, `two scans took ${Date.now() - start} ms`);
+});
+
+test('a render over the limit that remains is named as a part too large to work through, before the request it hides', ({ app, scan, run }) => {
+  const { form, line } = HEAVY_FORM();
+  const files = { 'lib/kettle.ts': KETTLE_LIB, 'app/page.tsx': form }; const next = { react: '19', next: '15' };
+  app({ ...files, 'app/tells.tsx': TELLS }, next); const j = scan();
+  assert.deepEqual(made(j), { asks: 2, followed: 1, faults: [], unsure: [`${TOO_LARGE}: app/page.tsx:${line}`, 'a request the scan did not follow from a screen to its failure: lib/kettle.ts:7'] });
+  assert.equal(j.look[0].why, TOO_LARGE, JSON.stringify(j.look));
+  assert.match(run().stdout, new RegExp(`Could not tell: 2 places[^\\n]*\\n\\s*app/page\\.tsx:${line}: ${TOO_LARGE}\\n`));
+});
+
+test('when that render held the only request, the scan says a part was too large, and does not only say it reached no request', ({ put, run }) => {
+  const { form, line } = HEAVY_FORM();
+  put('package.json', { dependencies: { react: '19', next: '15' } }); put('lib/kettle.ts', KETTLE_LIB); put('app/page.tsx', form);
+  const r = run(); assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, new RegExp(`Not scanned\\. 1 place in it asks a server, and the scan could not reach any from a screen: 1 part of it was too large to work through \\(app/page\\.tsx:${line}\\)\\.`));
+});
+
+// An element wrapped again under one condition after another: the button is only reachable through the doubled value.
+const WRAPPED = (times) => `${HOOKS}export function Stack({ on }) {
+  const [note, setNote] = useState('');
+  const save = async () => { try { const r = await fetch('/api/stack', { method: 'PUT' }); if (!r.ok) throw new Error('no'); } catch { setNote('Could not save the stack'); } };
+  let view = <button onClick={save}>Apply</button>;
+${Array.from({ length: times }, (_, i) => `  if (on.k${i}) view = <div className="flex flex-col gap-4 rounded-lg border px-4 py-3 text-sm font-medium w-full max-w-md mx-auto my-2 shadow-sm bg-white text-gray-900 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 layer-${i}">{view}<span>layer ${i}</span></div>;`).join('\n')}
+  return <div>{view}{note && <p role="alert">{note}</p>}</div>;
+}`;
+
+test('an element that doubles at every condition is kept while it is under the limit: its button is found and judged', ({ app, scan }) => {
+  app(WRAPPED(8), { react: '19' });
+  assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+
+test('doubled past the limit, it is cut short: the scan finishes, and names the component as too large', ({ app, scan }) => {
+  const start = Date.now(); app({ 'src/tells.tsx': TELLS, 'src/App.tsx': WRAPPED(24) }, { react: '19' }); const j = scan();
+  assert.ok(j.unsure.some((u) => /too large to work through/.test(u.why) && u.where.includes('src/App.tsx:2')), JSON.stringify(made(j)));
+  none(j.findings); assert.ok(Date.now() - start < 60_000, `two scans took ${Date.now() - start} ms`);
+});
+
+test('a long conditional and the same with its sides the other way round do not go by one name', () => {
+  const m = new Machine({}); const long = (name) => ({ k: 'jsx', name, props: new Map([['className', lit(name.repeat(4000))]]), children: [] });
+  const [a, b] = [long('a'), long('b')];
+  const one = m.either({ key: 'p' }, a, b); const other = m.either({ key: 'p', neg: true }, a, b);
+  assert.ok(one.short && other.short, 'both are carried under a short name'); assert.deepEqual([other.a, other.b], [b, a]);
+  assert.notEqual(m.ser(one), m.ser(other));
+  assert.equal(m.either({ key: 'q' }, one, other).k, 'cond'); assert.notEqual(m.either({ key: 'q' }, one, other), one);
+  assert.equal(m.ser(m.either({ key: 'p' }, b, a)), m.ser(other), 'the same conditional written the other way has the same name');
+});
+
+test('a long conditional given up at the top of a file, in no component and no call, is named at its statement', ({ app, scan }) => {
+  const file = [TELLS, 'const L0 = "w-full rounded-lg border px-4 py-3 text-sm ";', ...[1, 2, 3, 4, 5, 6].map((n) => `const L${n} = L${n - 1} + L${n - 1} + L${n - 1} + L${n - 1};`), 'export const banner = location.hash ? <p className={L6}>wide</p> : <div className={L6}>narrow</div>;'];
+  none(app(file.join('\n'), { react: '19' }));
+  assert.deepEqual(scan().unsure.map((u) => `${u.why}: ${u.where.join(', ')}`), [`${TOO_LARGE}: src/App.tsx:${file.length}`]);
+});
+
 // ---------- what was read, and honesty ----------
 
 test('an alias from tsconfig and a workspace package are followed', ({ app, put }) => {
@@ -1111,6 +1456,74 @@ test('a place it cannot follow is counted, never passed', ({ put, scan }) => {
   put('src/App.tsx', "import { hidden } from './hidden';\nexport const App = () => <button onClick={() => fetch('/api/x').catch(() => alert('no'))}>x{hidden.name}</button>;");
   put('src/hidden.ts', "export const hidden = { name: 'x' };\nexport function never() { return fetch('/api/never'); }");
   assert.deepEqual(scan().unsure.map((u) => [u.why, u.where]), [['a request the scan did not follow from a screen to its failure', ['src/hidden.ts:2']]]);
+});
+
+// A reply checked for being a plain object before it is read. A good reply was always taken for a list, so the check
+// threw it away, a run that worked ended where a lost connection does, and a form that tells was called silent.
+const TEAPOT = (check, lost = 'if (state === "lost") return <p role="status">We could not tell whether the tea was poured.</p>;') => ({
+  'lib/tea.ts': `export async function pour() {
+  let res: Response;
+  try { res = await fetch("/api/tea", { method: "POST" }); } catch { return { kind: "lost" }; }
+  const body: any = await res.json().catch(() => null);
+  const b = ${check};
+  if (res.ok && b.result === "poured") return { kind: "poured" };
+  return { kind: "lost" };
+}
+`,
+  'app/page.tsx': `"use client";
+import { useState } from "react";
+import { pour } from "../lib/tea";
+export default function Page() {
+  const [state, setState] = useState("idle");
+  async function onSubmit(e: any) { e.preventDefault(); setState("busy"); const out = await pour(); setState(out.kind); }
+  ${lost}
+  if (state === "poured") return <p role="status">Tea is ready.</p>;
+  return <form onSubmit={onSubmit}><input name="cup" /><button type="submit" disabled={state === "busy"}>Pour tea</button></form>;
+}
+`,
+});
+const PLAIN_OBJECT = ['typeof body === "object" && body !== null && !Array.isArray(body) ? body : {}', '!Array.isArray(body) ? body : {}', 'Array.isArray(body) ? {} : body', 'body && !Array.isArray(body) ? body : {}'];
+for (const check of PLAIN_OBJECT) {
+  test(`a reply checked for being a plain object, told on screen: ${check}`, ({ app, scan }) => {
+    app(TEAPOT(check), { react: '19', next: '15' }); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+  });
+  test(`the same reply, with nothing drawn when it is lost: ${check}`, ({ app }) => {
+    only(app(TEAPOT(check, ''), { react: '19', next: '15' }), 'quiet');
+  });
+}
+// The same, with the outcome kept whole: an object or a list in state, not one word.
+const CUPS = ({ check = '!Array.isArray(d)', bad = '{ kind: "bad", rows: [], error: "Could not brew the cups" }', init = 'null', put = 'setV(out);', drawn }) => `import { useState } from 'react';
+async function load() {
+  try {
+    const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) return ${bad};
+    const d = await r.json(); if (${check}) return ${bad};
+    return { kind: 'ok', rows: d, error: '' };
+  } catch { return ${bad}; }
+}
+export function Cups() {
+  const [v, setV] = useState(${init});
+  async function go() { const out = await load(); ${put} }
+  return <div>${drawn}<button onClick={go}>Brew</button></div>;
+}`;
+const WHOLE = {
+  'an object, its kind': { drawn: '{v?.kind === "bad" && <p role="alert">Could not brew the cups</p>}' },
+  'an object, its words': { init: '{ kind: "idle", rows: [], error: "" }', drawn: '{v.error && <p role="alert">{v.error}</p>}' },
+  'an object or null': { put: 'setV(out.kind === "bad" ? { text: "Could not brew the cups" } : null);', drawn: '{v && <p role="alert">{v.text}</p>}' },
+  'a list of messages': { init: '[]', put: 'setV(out.kind === "bad" ? ["Could not brew the cups"] : []);', drawn: '<ul>{v.map((x) => <li key={x}>{x}</li>)}</ul>' },
+};
+for (const [name, o] of Object.entries(WHOLE)) for (const check of ['!Array.isArray(d)', 'd.verdict !== "hot"']) {
+  test(`a failure kept in state as ${name}, told on screen (${check})`, ({ app, scan }) => { app(CUPS({ ...o, check }), { react: '19' }); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] }); });
+}
+for (const [name, o] of Object.entries(WHOLE)) {
+  test(`a failure kept in state as ${name}, which the screen draws no word of`, ({ app }) => { only(app(CUPS({ ...o, drawn: '<p>{v ? "" : ""}Cups</p>' }), { react: '19' }), 'quiet'); });
+}
+test('a list taken only when it is one: a failed read that says there is nothing is still found', ({ app }) => {
+  only(app(`import { useEffect, useState } from 'react';
+export function Cups() {
+  const [cups, setCups] = useState([]);
+  useEffect(() => { fetch('/api/cups').then((r) => r.json()).then((d) => setCups(Array.isArray(d) ? d : [])).catch(() => setCups([])); }, []);
+  return cups.length ? <ul>{cups.map((c) => <li key={c.id}>{c.name}</li>)}</ul> : <p>No cups yet</p>;
+}`, { react: '19' }), 'none');
 });
 
 test('bad input: no folder, an unknown option', ({ run }) => {
