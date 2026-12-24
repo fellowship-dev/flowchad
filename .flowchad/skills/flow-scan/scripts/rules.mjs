@@ -675,7 +675,7 @@ export class Scan {
   }
 
   addPress(h, r, q, how, bad, fine, stuck, heard) {
-    const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const what = press(h, q);
+    const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const what = press(h, heard.several ? null : q);
     const net = heard.shown; const also = net === true ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
     const own = heard.several && split(called(here).split('.').pop()).toLowerCase(); const which = own && !PLAIN.test(own) ? `“${own}”` : ''; // which of the requests the press sends
     const server = how === 'http' ? `the server answers ${which ? `${which} ` : ''}with an error` : /clipboard/.test(q.what) ? 'the browser refuses' : `${which || 'the request'} fails`; const cut = `the connection fails${which ? ` during ${which}` : ''}`; const quiet = net ? cut : server; // where a server's error is told, or does no harm, only the connection is named
@@ -850,7 +850,7 @@ function same(read, q) {
 }
 // The named function, smaller than a component, that a piece of code belongs to.
 function homeOf(node) { let best = null; visit(node.mod.ast.program, (n, up) => { if (n.start > node.start || n.end < node.end) return n === node.mod.ast.program; const own = /Function|ClassMethod|ObjectMethod/.test(n.type) ? n.id?.name || n.key?.name || (up?.type === 'VariableDeclarator' ? up.id.name : up?.type === 'ObjectProperty' || up?.type === 'ClassProperty' ? up.key.name : null) : null; if (own && !/^[A-Z]|^use[A-Z]/.test(own)) best = n; return true; }); return best; }
-const PLAIN = /^(?:|fetch|get|post|put|patch|delete|head|request|send|call|query|execute|run|submit|axios|then|mutate(?: async)?|trigger|unwrap|json|dispatch)$/; // names that say nothing about what is asked
+const PLAIN = /^(?:|fetch|get|post|put|patch|delete|head|request|send|call|query|execute|run|submit|axios|then|mutate(?: async)?|trigger|unwrap|json|dispatch|fetcher|action|api|client|fn|callback|handler)$/; // names that say nothing about what is asked
 const split = (s) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_/.-]/g, ' ');
 const r0 = (log) => log.find((e) => e.type === 'request' && e.write);
 const unique = (list) => [...new Map(list.map((x) => [x.key, x])).values()];

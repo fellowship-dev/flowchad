@@ -2005,7 +2005,7 @@ test('words: a query that asks again, a load after a save, a list by its choices
   assert.match(only(scan().findings, 'quiet-read').says, /^Pressing “Save” saves, and then loads .*: if that fails.* the page keeps what it had and nothing says so/);
   const list = (attrs) => { app(`import { Pick, Item } from 'some-kit'; \nexport const Size = () => <Pick ${attrs} onValueChange={async (v) => { await fetch('/api/size', { method: 'PUT', body: v }); }}><Item>None</Item><Item>Large</Item></Pick>;`, { react: '19', 'some-kit': '1' }); return only(scan().findings, 'quiet').says; };
   assert.match(list(''), /^Changing this field/); assert.doesNotMatch(list(''), /None|Large/); assert.match(list('aria-label="Cup size"'), /^Changing “Cup size”/);
-  app(`import { Bin } from 'some-icons'; const api = { dropCup: () => fetch('/api/cup', { method: 'DELETE' }) };\nexport function Cup() { return <button onClick={async () => { await api.dropCup(); }}><Bin /></button>; }`, { react: '19', 'some-icons': '1' });
+  app({ 'src/act.ts': `'use server';\nimport { db } from './db';\nexport async function dropCup() { await db.drop(1); }`, 'src/Cup.tsx': `import { Bin } from 'some-icons'; import { dropCup } from './act';\nexport function Cup() { return <button onClick={async () => { await dropCup(); }}><Bin /></button>; }` }, { next: '15', react: '19', 'some-icons': '1' });
   assert.match(only(scan().findings, 'quiet').says, /^Pressing a button in Cup \(“drop cup”\)/);
 });
 
