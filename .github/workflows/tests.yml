@@ -4,21 +4,55 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 7 * * *" # nightly, 07:17 UTC: the macOS run
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    # Linux runs on every commit. macOS runs nightly, on demand (workflow_dispatch) and on a pull
+    # request that changes shell the scripts job runs (see pattern): macOS runners were out of capacity for hours twice on
+    # December 23, 2026, and no macOS-only failure had shown in any run that got one.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      os: ${{ steps.os.outputs.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: os
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          os='["ubuntu-latest"]'
+          both='["ubuntu-latest","macos-latest"]'
+          # Shell that the scripts job runs: scripts, SKILL.md blocks, the action's steps, and this file.
+          pattern='\.sh$|/SKILL\.md$|^action\.yml$|^\.github/workflows/tests\.yml$'
+          case "$EVENT" in
+            schedule|workflow_dispatch) os=$both ;;
+            pull_request)
+              changed=$(git diff --name-only "$BASE"...HEAD) # a failing diff fails the job, never picks Linux only
+              if grep -qE "$pattern" <<<"$changed"; then os=$both; fi ;;
+          esac
+          echo "os=$os" | tee -a "$GITHUB_OUTPUT"
+
   scripts:
     # The shipped scripts must work on both (CLAUDE.md, key rule 3).
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
