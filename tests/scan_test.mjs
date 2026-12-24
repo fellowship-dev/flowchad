@@ -1652,7 +1652,7 @@ test('a function that a hook of a package gives back keeps its failure in that h
 });
 test('a package that works on this device asks no server', ({ app, scan }) => {
   for (const [spec, head, call] of [['dexie', "import Dexie from 'dexie'; const db = new Dexie('cups');", 'db.cups.delete(1)'], ['dexie', "import { Dexie } from 'dexie'; class Cups extends Dexie { cups; } const db = new Cups('cups');", 'db.cups.delete(1)'], ['@react-native-async-storage/async-storage', "import AsyncStorage from '@react-native-async-storage/async-storage';", "AsyncStorage.removeItem('cup')"], ['i18next', "import i18next from 'i18next';", "i18next.loadNamespaces('cups')"], ['idb-keyval', "import { update } from 'idb-keyval';", "update('cup', () => 1)"]]) {
-    none(app(TRIED(head, call, 'Delete cup').replace('HOOK', ''), { react: '19', [spec]: '2' })); assert.equal(scan().read.asks, 0, spec);
+    assert.deepEqual(kinds(app(TRIED(head, call, 'Delete cup').replace('HOOK', ''), { react: '19', [spec]: '2' })), [], spec); assert.equal(scan().read.asks, 0, spec);
   }
 });
 test('each place that asks counts once: chained, or through a generated client and the helper behind it', ({ app, put, scan }) => {

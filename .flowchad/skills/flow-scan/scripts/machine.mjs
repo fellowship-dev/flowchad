@@ -569,7 +569,7 @@ export class Machine {
         if (this.writing) return this.wait(this.request({ node: node.argument, what: 'call', write: true }));
         // A package this scan does not know, waited for in a `try` with a `catch`: the code itself says that this can fail.
         const name = called(node.argument).split('.').pop(); const from = v.id.replace(/^new /, ''); if (this.initial || this.inner || !OUTSIDE.test(from) || LOCAL.test(from) || !REMOTE.test(name)) return this.wait(v);
-        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /^[^(]*:use[A-Z]\w*\(/.test(from) }));
+        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /^[^(:]*:use[A-Z]/.test(from) }));
       }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;
       case 'NewExpression': return this.make(node, env);
@@ -734,7 +734,7 @@ export class Machine {
   }
   // An object filled under names nobody knows is open from then on, until what the run did is put back.
   fill(o, node) {
-    if (!o.filled) { o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => isLit(o.filled.v, true), enumerable: true }); }
+    if (!o.filled) { o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), enumerable: true }); }
     this.write(o.filled, TRUE);
   }
   put(o, name, v, node) {
