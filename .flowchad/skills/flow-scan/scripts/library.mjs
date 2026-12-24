@@ -754,9 +754,13 @@ function symMember(m, v, n, name, node) {
   return null;
 }
 function objectStatic(m, n) {
-  return native(n, ([x = UNDEF, y], node) => {
+  return native(n, ([x = UNDEF, ...from], node) => {
     x = m.settle(x);
-    if (n === 'assign') { if (x.k === 'obj' && y) { const more = obj(); m.spread(more, x); m.spread(more, m.settle(y)); for (const [k, s] of more.props) { const had = x.props.get(k); if (!had || m.readSlot(had) !== s.v) m.put(x, k, s.v, node); } if (more.open && !x.open) m.fill(x, node); } else if (x.whole && y) { const more = obj(); m.spread(more, m.settle(y)); for (const [k, s] of more.props) m.put(x, k, s.v, node); } else if (isFn(x) && y) { const more = obj(); m.spread(more, m.settle(y)); return { ...x, props: more.props }; } return x; }
+    if (n === 'assign' && from.length) {
+      const more = obj(); if (x.k === 'obj' || (isFn(x) && x.props)) m.spread(more, { ...x, k: 'obj' }); for (const y of from) m.spread(more, m.settle(y)); // the last one wins
+      if (x.k === 'obj') { for (const [k, s] of more.props) { const had = x.props.get(k); if (!had || m.readSlot(had) !== s.v) m.put(x, k, s.v, node); } if (more.open && !x.open) m.fill(x, node); } else if (x.whole) for (const [k, s] of more.props) m.put(x, k, s.v, node); else if (isFn(x)) return { ...x, props: more.props };
+    }
+    if (n === 'assign') return x;
     if (n === 'freeze' || n === 'seal') return x;
     if (/^(?:keys|values|entries)$/.test(n)) {
       if (x.k === 'empty') return arr([]);
