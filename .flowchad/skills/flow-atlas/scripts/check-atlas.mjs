@@ -5,12 +5,12 @@
 //
 //   PLAYWRIGHT_DIR=<folder with playwright> node check-atlas.mjs --file <atlas.html> [--out <folder>]
 //
-// Exit: 0 all true, 1 something is not, 2 bad input.
+// Exit: 0 all true, 1 something is not, 2 bad input or no browser.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 
 export const WIDTHS = [{ width: 375, height: 800 }, { width: 1440, height: 900 }];
@@ -42,8 +42,7 @@ async function main(argv) {
   const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
   const file = given('file');
   if (!file || !fs.existsSync(file)) { process.stderr.write('usage: check-atlas.mjs --file <atlas.html> [--out <folder>]\n'); process.exitCode = 2; return; }
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
-  const browser = await chromium.launch(); let bad = 0;
+  const browser = await browserForScript(); let bad = 0;
   for (const viewport of WIDTHS) {
     const { wrong, links } = await checkAtlas(browser, file, viewport, { out: given('out') });
     process.stdout.write(`${viewport.width}: ${wrong.length ? `${wrong.length} wrong` : `fits, ${links} links land`}\n`);

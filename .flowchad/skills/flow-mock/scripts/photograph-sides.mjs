@@ -7,11 +7,11 @@
 //
 //   PLAYWRIGHT_DIR=<folder with playwright> node photograph-sides.mjs --page <folder> --out <folder>
 //
-// Exit: 0 all of it holds, 1 something does not, 2 bad input.
+// Exit: 0 all of it holds, 1 something does not, 2 bad input or no browser.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { SIZES, serve } from './photograph.mjs';
 
@@ -42,8 +42,7 @@ async function main(argv) {
   const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? undefined : argv[i + 1]; };
   const [dir, out] = [given('page'), given('out')];
   if (!dir || !out) { process.stderr.write('usage: photograph-sides.mjs --page <folder> --out <folder>\n'); process.exitCode = 2; return; }
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
-  const browser = await chromium.launch(); fs.mkdirSync(out, { recursive: true }); const { url, close } = await serve(path.resolve(dir), POLICY);
+  const browser = await browserForScript(); fs.mkdirSync(out, { recursive: true }); const { url, close } = await serve(path.resolve(dir), POLICY);
   let wrong = 0; let done = 0; let missed = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); }; const shot = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`) });
   for (const [size, viewport] of Object.entries(SIZES)) {
     const { page, host, bad, narrow } = await openClosed(browser, url, viewport);

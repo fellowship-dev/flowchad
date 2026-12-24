@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  findBrowser, findPlaywright, walkChecks, launchOptions, openChromium, startBrowser, playwrightCacheDir, WalkSetupError, olderThan,
+  findBrowser, findPlaywright, walkChecks, launchOptions, openChromium, startBrowser, playwrightCacheDir, WalkSetupError, olderThan, fixFor,
 } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
 import { extensionRows, readAnswers, readProvider, saveAnswer, doctor, render, AXE_FILE, EXTENSIONS } from '../.flowchad/skills/flow-walk/scripts/doctor.mjs';
 
@@ -165,11 +165,47 @@ test("startBrowser: launches the found browser, attaches only to the agent's or 
   const dir = fakeDriver(tmp(), 'playwright-core', '1.52.0', body);
   const sys = await startBrowser(bare({ env: { PLAYWRIGHT_DIR: dir, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium') }));
   assert.deepEqual(sys, { browser: { how: 'launch', o: { headless: true, executablePath: '/usr/bin/chromium' } }, attachedOverCDP: false });
+  const more = await startBrowser({ ...bare({ env: { PLAYWRIGHT_DIR: dir, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium') }), args: ['--x'] });
+  assert.deepEqual(more.browser.o, { headless: true, args: ['--x'], executablePath: '/usr/bin/chromium' });
   const agent = await startBrowser(bare({ env: { PLAYWRIGHT_DIR: dir, FLOWCHAD_CDP_URL: 'http://127.0.0.1:9222' } }));
   assert.deepEqual(agent, { browser: { how: 'cdp', url: 'http://127.0.0.1:9222' }, attachedOverCDP: true });
   const asked = await startBrowser({ ...bare({ env: { PLAYWRIGHT_DIR: dir, PATH: '/usr/bin' }, exists: only('/usr/bin/chromium') }), attachTo: 'http://h:1' });
   assert.equal(asked.attachedOverCDP, true);
   await assert.rejects(startBrowser(bare({ env: { FLOWCHAD_CDP_URL: 'http://x' } })), WalkSetupError);
+});
+
+// --- every other script gets its browser there ----------------------------------
+
+const SKILLS = path.join(ROOT, '.flowchad/skills');
+
+test('no shipped script but browser.mjs loads Playwright or starts a browser', () => {
+  const own = fs.readdirSync(SKILLS, { recursive: true }).map(String).filter((f) => f.endsWith('.mjs') && path.basename(f) !== 'browser.mjs')
+    .filter((f) => /\.launch\w*\(|\.connect(OverCDP)?\(|['"]playwright(-core)?['"]\)/.test(fs.readFileSync(path.join(SKILLS, f), 'utf8').replace(/^\s*\/\/.*$/gm, '')));
+  assert.deepEqual(own, []);
+});
+
+test('without a browser the mockup and atlas scripts print the fix lines, no stack, and exit 2', () => {
+  const dir = tmp(); const file = (name, text) => { fs.writeFileSync(path.join(dir, name), text); return path.join(dir, name); };
+  const example = (name) => path.join(ROOT, 'examples/openseo', name);
+  const page = file('index.html', 'const DATA = {"groups":[{"states":[{"id":"f.one"}]}]};\n'); file('app.html', '');
+  const screens = file('screens.json', '{ "screens": {} }'); const out = path.join(dir, 'out');
+  const flows = ['--plan', example('plan.mjs'), '--flows', example('flows'), '--out', out];
+  const scripts = {
+    'flow-mock/scripts/explore.mjs': ['--page', dir, ...flows],
+    'flow-mock/scripts/photograph.mjs': ['--page', dir, '--out', out],
+    'flow-mock/scripts/photograph-sides.mjs': ['--page', dir, '--out', out],
+    'flow-mock/scripts/photograph-one-file.mjs': ['--file', page, '--page', dir, '--out', out],
+    'flow-mock/scripts/sides.mjs': ['--before', dir, '--after', dir, '--report', example('found.json'), ...flows],
+    'flow-atlas/scripts/check-atlas.mjs': ['--file', page],
+    'flow-atlas/scripts/photograph-mockups.mjs': ['--build', `today=${dir}`, '--screens', screens, '--out', out],
+  };
+  const env = { ...process.env, PLAYWRIGHT_DIR: fakeDriver(tmp(), 'playwright-core', '1.40.0'), FLOWCHAD_BROWSER: path.join(dir, 'no-such-browser') };
+  for (const [script, args] of Object.entries(scripts)) {
+    const run = spawnSync(process.execPath, [path.join(SKILLS, script), ...args], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(run.status, 2, `${script}: ${run.stdout}${run.stderr}`);
+    for (const item of ['browser', 'playwright-old']) assert.ok(run.stderr.includes(fixFor(item)), `${script}: ${run.stderr}`);
+    assert.doesNotMatch(run.stdout + run.stderr, /\n\s+at /, script);
+  }
 });
 
 // --- extensions and config -----------------------------------------------------

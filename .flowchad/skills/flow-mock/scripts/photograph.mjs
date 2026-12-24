@@ -7,13 +7,13 @@
 //
 //   PLAYWRIGHT_DIR=<folder with playwright> node photograph.mjs --page <folder> --out <folder> [--name <words>]
 //
-// Exit: 0 every state was reached each time, 1 one was not, 2 bad input.
+// Exit: 0 every state was reached each time, 1 one was not, 2 bad input or no browser.
 
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 
 export const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1200, height: 800 } };
@@ -131,8 +131,7 @@ async function main(argv) {
   const given = (name, or) => { const i = argv.indexOf(`--${name}`); return i < 0 ? or : argv[i + 1]; };
   const dir = given('page'); const out = given('out');
   if (!dir || !out) { process.stderr.write('usage: photograph.mjs --page <folder> --out <folder> [--name <words>]\n'); process.exitCode = 2; return; }
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
-  const browser = await chromium.launch(); fs.mkdirSync(out, { recursive: true });
+  const browser = await browserForScript(); fs.mkdirSync(out, { recursive: true });
   const states = new Map(); let missed = 0;
   for (const [size, viewport] of Object.entries(SIZES)) {
     const page = await browser.newPage({ viewport, deviceScaleFactor: size === 'phone' ? 2 : 1 });

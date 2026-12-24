@@ -1,5 +1,5 @@
-// browser.mjs — find the browser and the Playwright driver a walk uses, and
-// say exactly how to fix what is missing. Node built-ins only. It never
+// browser.mjs — find the browser and the Playwright driver a walk or a mockup
+// script uses, and say exactly how to fix what is missing. Node built-ins only. It never
 // downloads or installs anything: the person runs the fix line themselves.
 //
 //   import { startBrowser } from './browser.mjs';
@@ -30,7 +30,7 @@ export const PRIVATE_DIR = '~/.flowchad/playwright';
 
 export class WalkSetupError extends Error {
   constructor(fixes) {
-    super(`Walk cannot start:\n${fixes.map((f) => `  ${f.item}: ${f.fix}`).join('\n')}`);
+    super(`The browser cannot start:\n${fixes.map((f) => `  ${f.item}: ${f.fix}`).join('\n')}`);
     this.name = 'WalkSetupError';
     this.fixes = fixes;
   }
@@ -244,12 +244,23 @@ export function openChromium(opts = {}) {
 // The one way a walk gets its browser. Launches the browser found, or attaches
 // over CDP when the brief asks (attachTo) or the agent's browser is the only one.
 // Pass attachedOverCDP to installGuard: the guard applies either way, and an
-// attached browser is reported as residual risk.
-export async function startBrowser({ headless = true, attachTo = null, ...opts } = {}) {
+// attached browser is reported as residual risk. args are extra command-line
+// switches for a launch; an attached browser keeps its own.
+export async function startBrowser({ headless = true, attachTo = null, args = null, ...opts } = {}) {
   const { chromium, launchOptions: options, cdpUrl } = openChromium(opts);
   const url = attachTo || cdpUrl;
-  const browser = url ? await chromium.connectOverCDP(url) : await chromium.launch({ headless, ...options });
+  const browser = url ? await chromium.connectOverCDP(url) : await chromium.launch({ headless, ...(args ? { args } : {}), ...options });
   return { browser, attachedOverCDP: !!url };
+}
+
+// The same browser for a script run as a command (flow-mock, flow-atlas): when
+// something is missing it prints the fix lines, with no stack, and exits 2.
+export async function browserForScript(opts) {
+  try { return (await startBrowser(opts)).browser; } catch (e) {
+    if (!(e instanceof WalkSetupError)) throw e;
+    process.stderr.write(`${e.message}\n`);
+    process.exit(2);
+  }
 }
 
 // A walk says it is a walk: its user agent ends with WALK_MARK. PostHog and
