@@ -472,7 +472,7 @@ export class Scan {
         this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, shown: how === 'fail' && q.http && this.shown(call, h, r, q, fine) });
         break;
       }
-      if (r && !q.theirs && q === asked.find((x) => x.write)) this.twice(h, r, q);
+      if (r && q.theirs !== true && q === asked.find((x) => x.write)) this.twice(h, r, q);
     }
     return good.handlers;
   }
@@ -520,7 +520,7 @@ export class Scan {
       }
       if (tells.length > n && !(e.val && (/\.hidden$/.test(e.key) || leaves(e.val).every((v) => isLit(v, false) || isLit(v, null))))) out.says = true; // not when it only shows or hides a part of the page
     }
-    if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, which may well show them
+    if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, and a client made with a function that may tell keeps them there: both may well show them
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
     const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it?
     for (const s of slots) if (r && !r.effect) {
@@ -609,7 +609,7 @@ export class Scan {
   twice(h, r, q) {
     const label = labelOf(h); const name = [label, h.fn.name, q.url, q.what].filter(Boolean).join(' ');
     if (!/^on(?:Click|Submit|Press|click|submit|Select)$/.test(h.attr) || !MAKES.test(split(`${label} ${h.fn.name || ''}`)) || REPEATS.test(split(label)) || /clipboard/.test(name)) return;
-    const mode = { key: q.key, how: 'pause' };
+    const mode = { key: q.key, how: 'pause', rest: true };
     const got = this.ask((m) => {
       const go = (fn) => { try { const p = m.callValue(fn, [sym('event', { t: true })], h.node, null); return p; } catch (e) { if (!(e instanceof Paused || e instanceof Thrown)) throw e; return null; } };
       go(h.fn); if (!m.hit.v) return 'no';
