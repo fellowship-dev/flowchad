@@ -2,7 +2,7 @@
 // browser, React and Preact, the request libraries, the stores. A call nobody
 // here knows is noted as unknown and never taken for an answer.
 import { spot, visit } from './source.mjs';
-import { BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, called, fail, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
+import { way, BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, called, fail, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
 
 export const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
 const cut = (s) => brief(s, 160);
@@ -75,13 +75,13 @@ function fromLib(m, spec, name) {
   if (/^@tanstack\/react-form/.test(spec) && name === 'useForm') return native(name, ([o], node) => { const f = obj({}, { open: true, id: `form@${spot(node)}` }); f.props.set('handleSubmit', { v: native('handleSubmit', (a, at) => submitting(m, () => { const s = o?.k === 'obj' ? m.get(o, 'onSubmit') : UNDEF; const seed = m.fresh && o.props.has('defaultValues') ? opt(m, o, 'defaultValues') : null; if (seed) m.seeds.push(seed); return isFn(s) ? m.callValue(s, [obj({ value: seed || sym('the form', { t: true }), formApi: f })], at, null) : UNDEF; })) }); return f; });
   if (spec === 'formik' && name === 'useFormik') return native(name, ([o], node) => formik(m, o, node));
   // A service client made from a definition: every method of it asks the server.
-  if ((/^@connectrpc\/connect$|^@bufbuild\/connect$/.test(spec) && /^create(?:Promise|Callback)?Client$/.test(name)) || (/^nice-grpc(?:-web)?$/.test(spec) && name === 'createClient')) return native(name, () => client('rpc', 'rpc'));
-  if (/^nice-grpc(?:-web)?$/.test(spec) && name === 'createClientFactory') { const factory = obj({ create: native('create', () => client('rpc', 'rpc')) }); factory.props.set('use', { v: native('use', () => factory) }); return native(name, () => factory); }
+  if ((/^@connectrpc\/connect$|^@bufbuild\/connect$/.test(spec) && /^create(?:Promise|Callback)?Client$/.test(name)) || (/^nice-grpc(?:-web)?$/.test(spec) && name === 'createClient')) return native(name, (a) => client('rpc', 'rpc', mayTell(m, a)));
+  if (/^nice-grpc(?:-web)?$/.test(spec) && name === 'createClientFactory') { const factory = (made) => obj({ create: native('create', (a) => client('rpc', 'rpc', made || mayTell(m, a))), use: native('use', (a) => factory(made || mayTell(m, a))) }); return native(name, () => factory(false)); }
   if (/^firebase\//.test(spec) && /^(?:get|add|set|update|delete|sign|create|send|upload|run|write)/.test(name) && !/^(?:getFirestore|getAuth|getStorage|getAnalytics|getFunctions|getApp|getDatabase)/.test(name)) return native(name, (a, node) => m.request({ node, what: name, write: !READS.test(name) }));
   if (/^@supabase\//.test(spec) && /^create\w*Client$/.test(name)) return native(name, () => client('supabase', 'supabase'));
-  if (/^better-auth\//.test(spec) && name === 'createAuthClient') return native(name, () => client('auth', 'auth'));
-  if (spec === 'hono/client' && name === 'hc') return native(name, () => client('hono', 'api'));
-  if (spec === 'openapi-fetch' || (spec === 'graphql-request' && /client/i.test(name))) return native(name, () => client('plain', spec));
+  if (/^better-auth\//.test(spec) && name === 'createAuthClient') return native(name, ([o]) => { const c = client('auth', 'auth'); if (o?.k === 'obj') { c.options = opt(m, o, 'fetchOptions'); c.made.v = [...o.props].some(([n, s]) => n !== 'fetchOptions' && mayTell(m, m.readSlot(s))); } return c; });
+  if (spec === 'hono/client' && name === 'hc') return native(name, (a) => client('hono', 'api', mayTell(m, a)));
+  if (spec === 'openapi-fetch' || (spec === 'graphql-request' && /client/i.test(name))) return native(name, (a) => client('plain', spec, mayTell(m, a)));
   if (/^axios$/.test(spec) && name === 'isAxiosError') return null;
   if (/^(?:ky|ofetch)$/.test(spec)) return client('plain', spec);
   if (name === 'createPortal') return native(name, ([x = NULL]) => x);
@@ -413,7 +413,21 @@ function formik(m, o, node) {
   for (const n of ['handleChange', 'handleBlur', 'handleReset', 'resetForm', 'setSubmitting', 'setFieldValue', 'setFieldTouched', 'setTouched', 'setValues', 'validateForm']) f.props.set(n, { v: native(n, () => UNDEF) });
   return f;
 }
-const client = (kind, path) => ({ k: 'client', kind, path, t: true, hooks: [] });
+const client = (kind, path, made = false) => ({ k: 'client', kind, path, t: true, hooks: [], made: { v: made } });
+// Is there a function among what a client was made with, or was given with a call, that may show a failure itself (an
+// interceptor, a middleware, an `onError`)? It is not run, so what fails there is a doubt. One that only adds a header is not one.
+const SAYS = /(?<!console\.|new )\b(?:toast|alert|notif\w*|snack\w*|banner\w*|message|show\w*|report\w*|dispatch|emit|setState|\w*[eE]rrors?)\s*(?:\.\s*\w+\s*)?\(/;
+export function mayTell(m, v, deep = 0) {
+  if (Array.isArray(v)) return v.some((x) => mayTell(m, x, deep)); if (!v || deep > 4) return false;
+  if (v.k === 'fn') return !!v.node?.mod && SAYS.test(v.node.mod.text.slice(v.node.start, v.node.end));
+  if (v.k === 'native') return TELLS.test(v.name || '');
+  if (v.k === 'arr') return mayTell(m, v.items, deep + 1);
+  if (v.k === 'cond') return mayTell(m, [v.a, v.b], deep + 1);
+  if (v.k === 'obj') return !v.dom && [...v.props.values()].some((s) => mayTell(m, s.v, deep + 1));
+  return v.k === 'sym' && (!!v.toast || TELLS.test(last(v.id)) || madeSo(m, v.id));
+}
+// The same of a package nobody here knows, by the name of what it was made with: `createSdk({ onError })`, `sdk.on('error', tell)`.
+export const madeSo = (m, id) => { const from = way(id.replace(/^new /, '')); return [...m.telling].some((x) => from === x || (from.startsWith(x) && /^[.@]/.test(from.slice(x.length)))); };
 // What an app adds to every answer and every failure of a client.
 const hooked = (m, c, p) => (m.hooking ? p : c.hooks.reduce((was, [yes, no]) => { m.hooking = true; try { return m.then(was, yes, no); } finally { m.hooking = false; } }, p));
 const interceptors = (c) => obj({ request: obj({ use: native('use', () => UNDEF) }), response: obj({ use: native('use', ([yes = UNDEF, no = UNDEF], node) => { if (!c.hooks.some((h) => h[2] === node)) c.hooks.push([isFn(yes) ? yes : null, isFn(no) ? no : null, node]); return UNDEF; }), eject: native('eject', () => UNDEF) }) });
@@ -434,24 +448,25 @@ const isKind = (m, name, x) => { const is = /^is(?:AxiosError|Error|\w*(?:Abort|
 function clientCall(m, c, a, node) {
   const name = c.path.split('.').pop();
   if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, path: `${c.path}()`, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
-  if (name === 'create' || name === 'extend') return client(c.kind, c.path.replace(/\.\w+$/, '')); // it can be called itself, as axios can
+  if (name === 'create' || name === 'extend') return client(c.kind, c.path.replace(/\.\w+$/, ''), c.made.v || mayTell(m, a)); // it can be called itself, as axios can
+  if (name === 'use' && mayTell(m, a)) c.made.v = true;
   if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
-  if (c.kind === 'rpc') { m.rpc.add(spot(node)); return m.request({ node, what: name, write: !READS.test(name), path: `/${name}`, data: arr(a) }); }
-  if (c.kind === 'auth') return authCall(m, name, a, node);
+  if (c.kind === 'rpc') { m.rpc.add(spot(node)); return m.request({ node, what: name, write: !READS.test(name), path: `/${name}`, data: arr(a), theirs: c.made.v && 'made' }); }
+  if (c.kind === 'auth') return authCall(m, name, a, node, c);
   const full = sym(m.answerId(node), { t: true, full: true });
   const o = a.find((x) => x?.k === 'obj' && x.props.has('method')); const verb = o ? m.settle(opt(m, o, 'method')) : UNDEF;
   const write = /^\$?(?:post|put|patch|delete|mutate)$/i.test(name) || (verb.k === 'lit' && !/^(?:get|undefined)$/i.test(String(verb.v)));
-  const sent = { verb: (verb.k === 'lit' && verb.v ? String(verb.v) : name.replace('$', '')).toUpperCase(), path: c.kind === 'hono' ? c.path.replace(/\./g, '/') : pathOf(m, a[0]) || (o && pathOf(m, opt(m, o, 'url'))), data: arr(a) };
+  const sent = { theirs: c.made.v && 'made', verb: (verb.k === 'lit' && verb.v ? String(verb.v) : name.replace('$', '')).toUpperCase(), path: c.kind === 'hono' ? c.path.replace(/\./g, '/') : pathOf(m, a[0]) || (o && pathOf(m, opt(m, o, 'url'))), data: arr(a) };
   if (c.kind === 'axios') return hooked(m, c, m.request({ node, what: c.path, bad: { ...ERROR, from: 'axios' }, write, ...sent, value: obj({ data: full, status: lit(200), headers: sym('headers', { t: true }) }), none: obj({ data: { k: 'empty', id: full.id }, status: lit(200) }) }));
   if (c.kind === 'hono') return m.request({ node, what: c.path, write, ...sent, value: response(true, full, node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: full.id }, node) });
   return m.request({ node, what: c.path, write, ...sent });
 }
 // better-auth: what the server refuses comes back as `error`, and to an `onError` given with the call; a lost connection is thrown.
-function authCall(m, name, a, node) {
+function authCall(m, name, a, node, c) {
   if (/^use[A-Z]/.test(name)) return sym(`auth.${name}@${spot(node)}`, { t: true });
-  const o = a[1]?.k === 'obj' ? a[1] : a[0]?.k === 'obj' ? opt(m, a[0], 'fetchOptions') : null; const say = (n, x) => { const f = o?.k === 'obj' ? opt(m, o, n) : null; if (isFn(f)) m.callValue(f, [obj(x, { open: true, id: 'auth context' })], node, null); };
+  const o = a[1]?.k === 'obj' ? a[1] : a[0]?.k === 'obj' ? opt(m, a[0], 'fetchOptions') : null; const say = (n, x) => { const own = o?.k === 'obj' ? opt(m, o, n) : UNDEF; const f = isFn(own) ? own : c.options?.k === 'obj' ? opt(m, c.options, n) : null; if (isFn(f)) m.callValue(f, [obj(x, { open: true, id: 'auth context' })], node, null); };
   m.rpc.add(spot(node)); say('onRequest', {}); const full = sym(m.answerId(node), { t: true, full: true });
-  const p = m.request({ node, what: name, write: !/^(?:get|list|check|has|is|verify)(?:[A-Z]|$)/.test(name), path: `/auth/${name}`, data: arr(a), value: obj({ data: full, error: NULL }), http: obj({ data: NULL, error: ERROR }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }) });
+  const p = m.request({ node, what: name, write: !/^(?:get|list|check|has|is|verify)(?:[A-Z]|$)/.test(name), path: `/auth/${name}`, data: arr(a), theirs: c.made.v && 'made', value: obj({ data: full, error: NULL }), http: obj({ data: NULL, error: ERROR }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }) });
   return m.then(p, native('answered', ([v]) => { const bad = v.props.get('error').v === ERROR; say('onResponse', {}); say(bad ? 'onError' : 'onSuccess', bad ? { error: ERROR } : { data: full }); return v; }), null);
 }
 export function settleClient(m, c, node) {
@@ -657,8 +672,8 @@ function translate(m, part = UNDEF, prefix = UNDEF) {
 // ---------- calls to what nobody here knows ----------
 
 // Packages that work on this device: storage, databases in the browser, translations, files. No server is asked.
-export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util|expo-(?!auth|updates|notifications)[a-z-]+)(?:[/-][^:]*)?:/;
-const NODE = /^(?:node:[\w/]+|fs|fs\/promises|path|os|util|events|stream|zlib|crypto|child_process|worker_threads|perf_hooks):/; // part of Node: a file or a process, never a screen
+export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util|webextension-polyfill|expo-(?!auth|updates|notifications)[a-z-]+)(?:[/-][^:]*)?:/;
+const NODE = /^(?:node:)?(?:fs|fs\/promises|path|os|zlib|crypto):/; // part of Node: a file, a path, a digest; never a screen, nor handed one
 export const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {
   if (f.k === 'signal' || f.k === 'lit') return UNDEF;
@@ -669,6 +684,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   const out = (more) => sym(`${id}(${cut(args.map((x) => m.ser(x, 2)).join(','))})`, more);
   if (isNew) {
     if (id === 'Set' || id === 'Map') return sym(`${id}@${spot(node)}`, { t: true });
+    if (OUTSIDE.test(id) && mayTell(m, args)) m.telling.add(id);
     for (const a of args) if (isFn(a)) tryOnce(m, a, node);
     return sym(`new ${id}@${spot(node)}`, { t: true });
   }
@@ -690,6 +706,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   const start = path && (path.k === 'lit' ? path.v : path.parts[0].k === 'lit' ? path.parts[0].v : '');
   if (start && /^(?:\/api\/|https?:\/\/)/.test(start) && !m.initial && !/^(?:startsWith|endsWith|includes|open\w*|\w*URL|\w*[lL]ink|match|navigate|push|replace|split|test|cn|replaceAll)$/.test(name)) return m.request({ node, what: id, url: start, path: pathOf(m, path), data: arr(args), write: !READS.test(name) && args.some((x) => x?.k === 'lit' && /^(?:POST|PUT|PATCH|DELETE)$/.test(x.v)) || /^(?:post|put|patch|delete)/i.test(name) });
   if (OUTSIDE.test(id) && args[0]?.k === 'client' && args[0].kind === 'axios') return args[0]; // axiosRetry(client), setupCache(client): the client again
+  if (OUTSIDE.test(id) && mayTell(m, args)) m.telling.add(way(id).replace(/\.(?:on|use|addListener|addEventListener|subscribe)$/, ''));
   if (OUTSIDE.test(id) && !m.inner && !m.writing) m.outside.add(spot(node));
   const ran = /^(?:off|unsubscribe|remove\w*Listener)$/.test(name) ? [] : args.filter(isFn).map((a) => tryOnce(m, a, node)); // a listener taken off is not called
   const bad = ran.find((p) => p?.s === 'fail' && p.f); const wait = ran.find((p) => p?.s === 'pending');
