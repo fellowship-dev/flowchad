@@ -53,7 +53,7 @@ test('a script a skill tells people to run lies in that skill\'s folder, or goes
   assert.deepEqual(shipped('Run `bash scripts/nowhere.sh .`', SKILLS), ['scripts/nowhere.sh'], 'the check misses a planted path');
   for (const f of docs) {
     const s = fs.readFileSync(f, 'utf8'); assert.deepEqual(shipped(s, path.dirname(f)), [], path.relative(ROOT, f));
-    if (f.includes('flowchad-setup')) assert.doesNotMatch(s, /\b(?:node|bash|sh)\s+["'`]?(?:\.\/)?scripts\//, 'setup runs its script from the project, where a bare scripts/ path is the project\'s');
+    if (path.basename(path.dirname(f)) === 'flowchad-setup') assert.doesNotMatch(s, /\b(?:node|bash|sh)\s+["'`]?(?:\.\/)?scripts\//, 'setup runs its script from the project, where a bare scripts/ path is the project\'s');
     for (const [, rel] of s.matchAll(/flowchad_skill ([a-z][\w./-]+)/g)) assert.ok(fs.existsSync(path.join(SKILLS, rel)), `${path.relative(ROOT, f)} looks for ${rel}`);
   }
 });

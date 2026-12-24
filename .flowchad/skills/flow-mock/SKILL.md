@@ -140,8 +140,6 @@ node scripts/one-file.mjs --page <dir> --out <file.html>
 PLAYWRIGHT_DIR=<dir> node scripts/photograph-one-file.mjs --file <file.html> --page <dir> --out <dir>
 ```
 
-The scripts that open a browser use Playwright's own build when it is there, else the Chrome, Chromium or Edge you have. They need the Playwright driver; `PLAYWRIGHT_DIR` is a folder that has it, 1.48 or later. When something is missing they say what to install and exit 2.
-
 It shows one build at a time, as the page itself, over a bar with the states and a switch
 Today / The fix. The first command refuses what it cannot pack (a module script, several
 scripts, an address from outside in the page or its style sheets) and a page that does not
