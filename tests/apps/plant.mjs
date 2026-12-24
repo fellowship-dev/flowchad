@@ -51,7 +51,7 @@ export function tells(text, file) {
   const walk = (n, ctx) => {
     if (!n || typeof n.type !== 'string') return;
     if (FN.test(n.type)) ctx = { ...ctx, fn: n };
-    if (n.type === 'TryStatement') { walk(n.block, ctx); walk(n.handler, awaits(n.block) ? { ...ctx, failed: 'catch', at: n.handler.body } : ctx); walk(n.finalizer, ctx); return; }
+    if (n.type === 'TryStatement') { walk(n.block, ctx); if (n.handler) walk(n.handler, awaits(n.block) ? { ...ctx, failed: 'catch', at: n.handler.body } : ctx); walk(n.finalizer, ctx); return; }
     if (n.type === 'CallExpression' && n.callee.property?.name === 'catch') { walk(n.callee, ctx); for (const a of n.arguments) walk(a, { ...ctx, failed: '.catch', at: a.body || a }); return; }
     if (/^Object(?:Property|Method)$/.test(n.type) && n.key?.name === 'onError') { walk(n.type === 'ObjectMethod' ? n.body : n.value, { ...ctx, failed: 'onError', at: n.type === 'ObjectMethod' ? n.body : n.value.body || n.value }); return; }
     if (n.type === 'IfStatement') { const t = text.slice(n.test.start, n.test.end); walk(n.test, ctx); walk(n.consequent, /^!\s*\(?[\w.]+\.ok\b|^\w*error$/i.test(t) && ctx.fn?.async ? { ...ctx, failed: 'if', at: n.consequent } : ctx.failed && (n.alternate || ONE_KIND.test(t)) ? { ...ctx, failed: null } : ctx); walk(n.alternate, ctx.failed ? { ...ctx, failed: null } : ctx); return; }

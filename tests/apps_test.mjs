@@ -34,7 +34,7 @@ await test('what tells of a failure: a catch that waited, .catch, onError, a ref
 });
 await test('left out: a try that waits for nothing, a wait of another function in it, clearing an error, a function that tells twice', () => {
   for (const body of ["function f() { try { JSON.parse(x); } catch { toast.error('no'); } }", "function f() { try { run(async () => { await go(); }); } catch { toast.error('no'); } }",
-    "async function f() { try { await go(); } catch { setError(null); } }", "async function f() { try { await go(); } catch { setError('no'); toast.error('no'); } }", "function F({ error }) { if (error) { toast.error(error); } }"]) assert.deepEqual(tells(body, 'a.tsx'), [], body);
+    "async function f() { try { await go(); } catch { setError(null); } }", "async function f() { try { await go(); } finally { alert('done'); } }", "async function f() { try { await go(); } catch { setError('no'); toast.error('no'); } }", "function F({ error }) { if (error) { toast.error(error); } }"]) assert.deepEqual(tells(body, 'a.tsx'), [], body);
 });
 await test('left out: a line after which the person may still be told', () => {
   const caught = (body) => tells(`async function f() { try { await go(); } catch (e) { ${body} } }`, 'a.tsx').length;
