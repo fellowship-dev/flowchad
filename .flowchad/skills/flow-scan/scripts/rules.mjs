@@ -121,7 +121,7 @@ export class Scan {
     this.global = this.whoTellsAll();
     const roots = (this.all = this.roots());
     this.components = roots.length;
-    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = r.turns = null; }; // a drawn screen is large: one at a time
+    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = r.turns = r.late = null; }; // a drawn screen is large: one at a time
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
     m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); this.queriesOf(r); drop(r); this.went.looked++; }
     this.settleQueries(); m.provided = !this.went.over;
@@ -414,9 +414,9 @@ export class Scan {
       const start = (mode, then, initial = true, given = null) => this.ask((m) => {
         turned(m); const tree = then ? r.draw(m) : null; void tree; const mine = then ? m.effects.find((x) => spot(x.node) === spot(e.node)) || e : e;
         m.log.length = 0; let out; try { const p = m.callValue(mine.fn, [], e.node, null); out = p; } catch (x) { if (!(x instanceof Thrown || x instanceof Paused)) throw x; }
-        const n = m.log.length; m.mode = null; m.assume = new Map(given);
+        const more = [...m.mutations.values()].filter((s) => s.v === 'error'); const n = m.log.length; m.mode = null; m.assume = new Map(given);
         const after = then ? r.draw(m) : []; m.log.length = n;
-        return { after, out };
+        return { after, out, more };
       }, { mode, initial, assume: given || undefined });
       const first = start(null); const asked = unique(first.log.filter((x) => x.type === 'request'));
       for (const q of asked) {
@@ -448,16 +448,19 @@ export class Scan {
   }
 
   // The presses of a screen that has just opened, each with what it sets: a panel that loads its list once it is opened
-  // asks nothing before that. One press is tried, never one after another.
+  // asks nothing before that. One press is tried, never one after another; none that also leaves, writes a store that other
+  // screens share, or says itself that something is wrong.
   turns(r) {
     if (r.turns) return r.turns; const out = r.turns = []; const seen = new Set();
     this.ask((m) => {
-      r.draw(m);
+      const off = nodes(r.draw(m), (n) => n.name === 'fieldset' && m.truth(n.props.get('disabled') ?? FALSE) === true);
       for (const h of m.handlers.slice().sort((a, b) => first(a) - first(b))) {
-        if (out.length > 11) return; if ((h.disabled || []).some((d) => m.truth(d) === true)) continue;
-        const was = m.assume; m.assume = new Map(h.assume); m.open();
+        if (out.length > 11) return; if (!PRESSED.test(h.attr) || (h.disabled || []).some((d) => m.truth(d) === true) || off.some((f) => anyNode(f.kids, (n) => n === h.el))) continue;
+        const from = m.log.length; const was = m.assume; m.assume = new Map(h.assume); m.open();
         try { m.callValue(h.fn, [sym('event', { t: true })], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; }
-        const writes = new Map([...m.close()].filter(([slot, v]) => slot.state && !slot.shared && m.ser(v) !== m.ser(slot.init ?? UNDEF))); m.assume = was;
+        const all = [...m.close()].filter(([slot]) => slot.state); m.assume = was;
+        if (all.some(([slot, v]) => slot.shared || (v.k === 'lit' && typeof v.v === 'string' && SORRY.test(v.v))) || m.log.slice(from).some((e) => e.type === 'go' || (e.type === 'tell' && (/error|fail/i.test(e.name) || (e.args || []).some((a) => SORRY.test(m.ser(a))))))) continue;
+        const writes = new Map(all.filter(([slot, v]) => m.ser(v) !== m.ser(slot.init ?? UNDEF)));
         const id = [...writes].map(([slot, v]) => `${slot.key}=${m.ser(v)}`).join(); if (writes.size && !seen.has(id)) { seen.add(id); out.push({ h, writes }); }
       }
     }, { initial: true });
@@ -527,11 +530,24 @@ export class Scan {
     return { shown, frees: !this.stays(mode.during, bad, fine, r, h, q, true) };
   }
   // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
-  // changes the answer, and drawing is the dear part, so each screen is asked once.
+  // changes the answer, and drawing is the dear part, so each screen is asked once. Its effects are run too: one may say it
+  // in a toast, or set a state that the screen draws. One that hands it on to code that
+  // is not here, or sets a state whose use is not seen at once, is a doubt (null).
   drawsError(r, slot) {
-    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); if (r.asked && !r.tooMuch && !r.asked.has(slot)) return 'none';
-    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask((x) => r.draw(x)); slot.v = was; return g.tooMuch ? null : { tree: g.value || [] }; };
-    const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
+    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); const keep = (x) => { r.errors.set(slot, x); return x; };
+    const run = (m) => {
+      const tree = r.draw(m); const from = m.log.length;
+      for (const e of m.effects.slice()) { const was = m.assume; m.assume = new Map(e.assume); try { m.callValue(e.fn, [], e.node, null); } catch (x) { if (!(x instanceof Thrown || x instanceof Paused)) throw x; } m.assume = was; }
+      const log = m.log.slice(from); return { tree: log.some((e) => e.type === 'state') ? r.draw(m) : tree, log };
+    };
+    if (r.asked && !r.tooMuch && !r.asked.has(slot)) { // not while it is drawn: perhaps in an effect
+      if (!r.late) { this.m.asked = r.late = new Set(); const g = this.ask(run, { fuel: FUEL * 2 }); this.m.asked = null; r.late.big = g.tooMuch; }
+      if (!r.late.has(slot)) return keep(r.late.big ? null : 'none');
+    }
+    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask(run, { fuel: FUEL * 2 }); slot.v = was; if (g.tooMuch || !g.value) return null; const { tree, log } = g.value;
+      return { tree, said: log.filter((e) => /^(?:tell|go|dom)$/.test(e.type)).map((e) => ({ when: e.when, text: `${e.type} ${e.key ?? e.node?.start} ${(e.args || [e.val]).map((a) => (a ? this.m.ser(a) : '')).join()}` })), on: log.filter((e) => /^(?:unknown|cache|state)$/.test(e.type)).map((e) => `${e.type} ${e.node ? spot(e.node) : ''} ${e.slot?.key ?? ''} ${e.val ? this.m.ser(e.val) : ''}`) }; };
+    const [x, y] = [show('error'), show('unseen')]; if (!x || !y) return keep(null);
+    const drawn = looked(x, y); return keep(drawn === 'none' && x.on.some((e) => !y.on.includes(e)) ? null : drawn);
   }
 
   // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
@@ -862,6 +878,7 @@ function judge(s, key) {
   if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), sure: E.text === P.text };
   return { kind: 'blank', lost: lost?.s, sure: E.text === Z.text };
 }
+const PRESSED = /^on(?!Error|Load)\w*(?:click|press|submit|select|change|input|toggle|action|key|pointer(?:down|up)|mouse(?:down|up)|touch)/i; // what a person does to a control
 const EMPTY = /\b(?:no|none|nothing|not|never|empty|yet|0|zero|nobody|ningún|sin|aún)\b|n.t\b|\b(?:add|create|connect|start)\b.*\b(?:your|first)\b/i;
 
 // ---------- words for a finding ----------

@@ -145,7 +145,7 @@ export class Machine {
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
     this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
-    this.provided = false; this.quietly = false; // every provider has been drawn once; a value is only being named, and nobody reads it
+    this.provided = false; // every provider has been drawn once, so what they give is settled
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
   }
 
@@ -752,7 +752,7 @@ export class Machine {
     const own = n.type === 'CallExpression' && n.callee.type === 'Identifier'; const o = own ? n.callee : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && (own ? v.kind === 'axios' : v.kind === 'rpc');
   }
   // Remember that somebody asked for this part of what a query or a mutation gives back.
-  watch(o, name, who) { const s = o.props.get(name); if (s) { const { v } = s; o.props.set(name, { v, get: () => { this.asked?.add(who); if (!this.quietly && who.key) who.read = true; return v; } }); } }
+  watch(o, name, who) { const s = o.props.get(name); if (s) { const { v } = s; o.props.set(name, { v, get: () => { this.asked?.add(who); return v; } }); } }
   readSlot(s) { return s.get ? s.get() : s.state ? this.readState(s) : s.v; }
 
   // ---------- reaching into a value ----------
@@ -1019,7 +1019,7 @@ export class Machine {
   drawElement(el) {
     const type = this.settle(el.type); const p = el.props;
     if (type.k === 'cond') return this.draw(this.either(type.c, { ...el, type: type.a }, { ...el, type: type.b }));
-    if (type.k === 'provider') { this.contexts.push([type.ctx, p.get('value') ?? UNDEF]); (type.ctx.given ||= new Map()).set(el.node, p.get('value') ?? UNDEF); this.quietly = true; const sig = this.ser(p.get('value')); this.quietly = false; try { return [{ t: 'el', name: 'Provider', node: el.node, sig, kids: el.children.flatMap((c) => this.draw(c)) }]; } finally { this.contexts.pop(); } }
+    if (type.k === 'provider') { this.contexts.push([type.ctx, p.get('value') ?? UNDEF]); if (!this.provided) (type.ctx.given ||= new Map()).set(el.node, p.get('value') ?? UNDEF); try { return [{ t: 'el', name: 'Provider', node: el.node, sig: this.ser(p.get('value')), kids: el.children.flatMap((c) => this.draw(c)) }]; } finally { this.contexts.pop(); } }
     if (type.k === 'fn') {
       const props = obj({}); for (const [n, v] of p) { if (n === '...') { props.open = true; props.id = this.ser(v); } else props.props.set(n, { v }); }
       if (el.children.length) props.props.set('children', { v: el.children.length === 1 ? el.children[0] : arr(el.children) });
