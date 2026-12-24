@@ -519,7 +519,7 @@ export class Scan {
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
         // What a read answered is thrown away where it is sent (a token that comes as a cookie), so an error in it stops nothing: the write after it is sent all the same, and judged by itself.
-        if (how === 'http' && !q.write && thrownAway(q.node) && bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key)).some((e) => e.type === 'request' && e.write)) { this.doubt('a read before a write, whose answer the code does not look at', q.node); continue; }
+        if (how === 'http' && !q.write && thrownAway(q.node) && this.passedBy(bad, q)) { this.doubt('a read before a write, whose answer the code does not look at', q.node); continue; }
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         const heard = this.heard(bad, fine, r, h, q);
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
@@ -531,6 +531,12 @@ export class Scan {
       if (r && q.theirs !== true && q.what !== 'chat' && q === asked.find((x) => x.write)) this.twice(h, r, q);
     }
     return good.handlers;
+  }
+
+  // Is a write sent after this read, with nothing told, kept in a state or gone to in between?
+  passedBy(run, q) {
+    const rest = run.log.slice(run.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1); const write = rest.findIndex((e) => e.type === 'request' && e.write);
+    return write >= 0 && !rest.slice(0, write).some((e) => /^(?:tell|state|go|dom|cache)$/.test(e.type));
   }
 
   // A lost connection goes untold or leaves the screen busy. Does a server's error do the same? A fetch wrapper may tell
@@ -755,7 +761,7 @@ export class Scan {
         const free = mine.filter((x) => (x.disabled || []).every((d) => m.truth(d) === false) && !offNear(x.el, m));
         if (!free.length) return mine.length ? 'off' : 'gone';
         // A submit is also stopped by its own button.
-        if (h.attr === 'onSubmit') { const all = senders(free[0].el.kids); const hosts = all.filter((n) => n.host); const buttons = hosts.length ? hosts : all;
+        if (h.attr === 'onSubmit') { const all = nodes(free[0].el.kids, (n) => /button|submit/i.test(n.name) && !/^(?:button|reset)$/.test(n.props?.get('type')?.v)); const hosts = all.filter((n) => n.host); const buttons = hosts.length ? hosts : all;
           if (buttons.length && buttons.every((b) => ['disabled', 'isDisabled', 'loading', 'isLoading', 'pending', 'isPending', 'busy'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) !== false))) return 'off';
           if (!hosts.length || !free[0].host || buttons.every((b) => b.props.has('onClick') && ['aria-busy', 'aria-disabled'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) === true))) return 'unseen'; } // a package's form or button may well switch itself off, and so may one that says it is busy and looks at the press itself
         else if (!free[0].host) return 'unseen';
@@ -956,40 +962,21 @@ function now(m) { const out = new Map(); for (const j of m.journals) for (const 
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };
 // What is drawn when the request is sent: a button that says “Update” or “Activate” by the state that also decides what it does.
 const drawnAt = (tree, given) => tree.flatMap((n) => (n.t === 'if' && typeof given.get(n.c?.key) === 'boolean' ? drawnAt(given.get(n.c.key) !== !!n.c.neg ? n.a : n.b, given) : n.kids ? [{ ...n, kids: drawnAt(n.kids, given) }] : [n]));
-// The buttons that send a form: all but those that say they are for something else, or whose own press calls the sending off.
-function senders(kids) {
-  return nodes(kids, (n) => /button|submit/i.test(n.name) && !/^(?:button|reset)$/.test(n.props?.get('type')?.v) && !(n.props?.get('type')?.v !== 'submit' && prevents(n.props?.get('onClick'))));
-}
-// Does this function always call preventDefault on the event it is given (its nth argument), itself or in a function that it
-// calls by name with that event? Only what stands before anything that may end or part the way counts.
-function prevents(fn, nth = 0, deep = 1) {
-  const event = fn?.node?.mod && fn.node.params?.[nth]?.name; if (!event) return false;
-  const body = fn.node.body.type === 'BlockStatement' ? fn.node.body.body : [{ type: 'ExpressionStatement', expression: fn.node.body }];
-  for (const s of body) {
-    if (s.type === 'VariableDeclaration') continue; if (s.type !== 'ExpressionStatement') return false;
-    let c = s.expression; while (/^(?:Await|Unary)Expression$/.test(c.type)) c = c.argument; if (c.type !== 'CallExpression') continue;
-    if (c.callee.object?.name === event && c.callee.property?.name === 'preventDefault') return true;
-    const at = c.arguments.findIndex((a) => a.type === 'Identifier' && a.name === event); if (!deep || at < 0 || c.callee.type !== 'Identifier') continue;
-    let e = fn.env; while (e && !e.vars.has(c.callee.name)) e = e.parent; const to = e?.vars.get(c.callee.name)?.v; if (to?.k === 'fn' && prevents(to, at, 0)) return true;
-  }
-  return false;
-}
-// Is what this call answers thrown away on the spot: `await fetch(…);` alone, or `.then(() => …)` with a function that takes nothing?
+// Is what this call answers thrown away on the spot: `await fetch(…);` alone, or `.then(() => undefined)`, with a function that takes, does and gives nothing?
 function thrownAway(call) {
   let yes = false; const bare = (n) => { while (/^(?:Await|Unary)Expression$/.test(n.type)) n = n.argument; return n === call; };
+  const idle = (fn) => /Function/.test(fn?.type) && !fn.params.length && (fn.body.type === 'BlockStatement' ? !fn.body.body.length : fn.body.type === 'Identifier' && fn.body.name === 'undefined');
   visit(call.mod.ast.program, (n) => {
     if (n.start > call.start || n.end < call.end) return false;
-    if (n.type === 'ExpressionStatement' && bare(n.expression)) yes = true;
-    if (n.type === 'CallExpression' && n.callee.object === call && n.callee.property?.name === 'then' && /Function/.test(n.arguments[0]?.type) && !n.arguments[0].params.length && !usesArguments(n.arguments[0])) yes = true;
+    if ((n.type === 'ExpressionStatement' && bare(n.expression)) || (n.type === 'CallExpression' && n.callee.object === call && n.callee.property?.name === 'then' && idle(n.arguments[0]))) yes = true;
     return !yes;
   });
   return yes;
 }
-const usesArguments = (fn) => { let yes = false; visit(fn, (n) => { if (n.type === 'Identifier' && n.name === 'arguments') yes = true; return !yes; }); return yes; };
 function labelOf(h, q) {
   if (!h.label && h.el?.t === 'el' && q?.given?.size) { const then = labelOf({ ...h, el: { ...h.el, kids: drawnAt(h.el.kids, q.given) } }); if (then) return then; } // a picture then: it goes by its other words
   if (h.label) return h.label;
-  if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = senders(h.el.kids).pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } const all = words(h.el.kids).filter((w) => !BUSY_WORD.test(w.s)); if (/change|select|value/i.test(h.attr) && all.length > 1) return v('aria-label') || v('label') || v('placeholder') || ''; /* the choices of a list are not its name */ return (all.find((w) => !DONE.test(w.s)) || all[0])?.s /* “Copy”, not the “Copied” it turns into */ || v('aria-label') || v('label') || v('title') || ''; }
+  if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = nodes(h.el.kids, (n) => /button|submit/i.test(n.name)).filter((n) => !/^(?:button|reset)$/.test(n.props?.get('type')?.v)).pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } const all = words(h.el.kids).filter((w) => !BUSY_WORD.test(w.s)); if (/change|select|value/i.test(h.attr) && all.length > 1) return v('aria-label') || v('label') || v('placeholder') || ''; /* the choices of a list are not its name */ return (all.find((w) => !DONE.test(w.s)) || all[0])?.s /* “Copy”, not the “Copied” it turns into */ || v('aria-label') || v('label') || v('title') || ''; }
   return '';
 }
 function press(h, q) {

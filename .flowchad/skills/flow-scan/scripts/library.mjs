@@ -199,31 +199,6 @@ function router(m) {
 
 // ---------- React, Preact and signals ----------
 
-// A flag that says “still on the screen”: a ref that starts at false, that an effect run once sets to true before anything
-// else, that only that effect's clean-up writes again, and that no other effect and no other component knows of. Whoever
-// presses a button sees a screen whose effects have run.
-function raised(node) {
-  let name = null; let home = null;
-  visit(node.mod.ast.program, (n) => {
-    if (n.start > node.start || n.end < node.end) return false;
-    if (n.type === 'VariableDeclarator' && n.init === node) name = n.id.name;
-    if (n !== node && /Function/.test(n.type)) home = n;
-    return true;
-  });
-  if (!name || !home) return false;
-  const isFlag = (x) => x?.object?.name === name && x.property.name === 'current' && !x.computed; const isEffect = (n) => n.type === 'CallExpression' && /^use(?:Layout|Insertion)?Effect$/.test(called(n).split('.').pop());
-  const uses = (n, test) => { let all = 0; visit(n, (x, up) => { if (test(x, up)) all++; return true; }); return all; };
-  const written = (x) => (x.type === 'AssignmentExpression' && isFlag(x.left)) || (x.type === 'UpdateExpression' && isFlag(x.argument));
-  let up = null; let down = null; let others = 0;
-  visit(home, (n) => {
-    if (!isEffect(n)) return true; const [fn, deps] = n.arguments; const body = fn?.body?.body;
-    const first = Array.isArray(body) && deps?.type === 'ArrayExpression' && !deps.elements.length ? body[0]?.expression : null;
-    if (!up && first?.type === 'AssignmentExpression' && isFlag(first.left) && first.right.value === true) { up = first; const last = body[body.length - 1]; down = last.type === 'ReturnStatement' ? last.argument : null; } else others += uses(n, (x) => x.type === 'Identifier' && x.name === name);
-    return false;
-  });
-  const alone = uses(home, (x, by) => x.type === 'Identifier' && x.name === name && !isFlag(by) && by?.type !== 'VariableDeclarator'); // handed to somebody else
-  return !!up && !others && !alone && uses(home, written) === 1 + (down ? uses(down, written) : 0);
-}
 const effect = (m) => (a, node) => { if (isFn(a[0])) m.effects.push({ fn: a[0], node, deps: a[1], frames: m.frames.slice(), contexts: m.contexts.slice(), assume: new Map(m.assume) }); return UNDEF; };
 function setter(m, slot) { return slot.setter ||= native(`set ${slot.name || 'state'}`, ([v = UNDEF], node) => { m.setState(slot, isFn(v) ? m.callValue(v, [m.readState(slot)], node, null) : v, node); return UNDEF; }); }
 function lazy(m, load) {
@@ -240,7 +215,7 @@ function react(m, name) {
     });
     // A ref that starts at null is taken to hold an element, as most do, until the code fills it itself (`unset`).
     case 'useRef': case 'createRef': return native(name, ([init = name === 'useRef' ? UNDEF : NULL], node) => {
-      const key = `ref ${m.place(node)}${isFn(init) && init.node ? ` ${spot(init.node)}` : ''}`; /* one component given two functions keeps each in a ref of its own */ if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : isLit(init, false) && raised(node) ? TRUE : init }, { ref: true }));
+      const key = `ref ${m.place(node)}${isFn(init) && init.node ? ` ${spot(init.node)}` : ''}`; /* one component given two functions keeps each in a ref of its own */ if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : init }, { ref: true }));
       return m.boxes.get(key);
     });
     case 'useMemo': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));

@@ -2228,19 +2228,6 @@ Menu.Item = ({ id }) => <button onClick={async () => { try { await fetch('/api/x
 export const Page = () => <Menu><Menu.Item id={1} /></Menu>;`, { react: '19' }), 'quiet');
 });
 
-test('a “still here” flag that an effect raises is up when somebody presses', ({ app, scan }) => {
-  const cup = (start, raise) => `import { useEffect, useRef } from 'react'; import { toast } from 'sonner';
-export function Cup() { const here = useRef(${start}); useEffect(() => { ${raise} return () => { here.current = false; }; }, []);
-  return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { if (!here.current) return; toast.error('Could not save'); } }}>Save</button>; }`;
-  app(cup('false', 'here.current = true;'), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
-  for (const raise of ['if (window.wide) here.current = true;', 'here.current = true; here.current = false;', 'if (!window.wide) return; here.current = true;']) only(app(cup('false', raise), { react: '19', sonner: '1' }), 'quiet'); // not always, so it is not taken for up
-  only(app(cup('false', 'here.current = true;').replace('return <button', "useEffect(() => { if (here.current) window.ready = 1; }, []); return <button"), { react: '19', sonner: '1' }), 'quiet'); // another effect may run while it is down
-  only(app(`import { useEffect, useRef, useState } from 'react';
-export function Cups() { const did = useRef(false); const [cups, setCups] = useState([]); useEffect(() => { if (did.current) return; did.current = true;
-  const load = async () => { try { const r = await fetch('/api/cups'); setCups(await r.json()); } catch (e) { console.error(e); } }; load(); }, []);
-  return <main>{cups.length === 0 ? <p>No cups yet</p> : cups.map((c) => <p key={c.id}>{c.name}</p>)}</main>; }`, { react: '19' }), 'none'); // a flag that says “done once” is down the first time
-});
-
 test('a read before the write whose answer nobody looks at is not the fault', ({ app, scan }) => {
   const send = (after, read = "await fetch('/api/token');") => `import { useState } from 'react'; import { toast } from 'sonner';
 export function Cup() { const [bad, setBad] = useState(''); return <>{bad && <p role="alert">{bad}</p>}<button onClick={async () => { setBad(''); try {
@@ -2252,18 +2239,8 @@ export function Cup() { const [bad, setBad] = useState(''); return <>{bad && <p 
   }
   for (const kept of ["window.last = await fetch('/api/token');", "await fetch('/api/token').then((r) => { window.last = r; });", "const t = await fetch('/api/token'); window.keep(t);"]) { app(send(write(), kept), { react: '19', sonner: '1' }); assert.ok(scan().findings.some((f) => f.kind === 'done'), kept); } // or may be
   app(send(write(), "await fetch('/api/token').then(() => undefined).catch(() => { throw new Error('no'); });"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
+  for (const said of ["await fetch('/api/token'); toast.success('Cleared');", "await fetch('/api/token').then(() => { toast.success('Sent'); });", "const ok = await fetch('/api/token').then(() => true).catch(() => false); setBad(ok ? 'Ready' : 'Not ready');"]) { app(send(write(), said), { react: '19', sonner: '1' }); assert.ok(scan().findings.some((f) => f.kind === 'done'), said); } // the screen says that the read went well
   app(send("await fetch('/api/cup', { method: 'POST' });"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings.map((f) => f.kind), ['done']); // the write itself still counts
-});
-
-test('a form is sent by the button that says so, not by one beside it that starts something else', ({ app, scan }) => {
-  const form = (off) => `import { useState } from 'react';
-const Button = ({ children, ...p }) => <button {...p}>{children}</button>;
-export function Cup() { const [busy, setBusy] = useState(false); const [bad, setBad] = useState(false); const begin = async (e, by) => { e.preventDefault(); window.by = by; };
-  return <form onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { setBad(true); } setBusy(false); }}>
-    {bad && <p>Could not save</p>}<Button ${off} type="submit">Create cup</Button><Button onClick={(e) => begin(e, 'github')}>GitHub</Button></form>; }`;
-  app(form('disabled={busy}'), { react: '19' }); assert.deepEqual(scan().findings, []);
-  app(form(''), { react: '19' }); assert.match(scan().findings[0].says, /^Sending the form with “Create cup” twice/);
-  for (const click of ['', 'onClick={() => { window.more = 1; }}', "onClick={(e) => { if (!confirm('Sure?')) e.preventDefault(); }}", "onClick={() => { window.addEventListener('drop', (e) => e.preventDefault()); }}"]) { app(form('disabled={busy}').replace(/<Button onClick.*?<\/Button>/, `<Button ${click}>Create and add another</Button>`), { react: '19' }); assert.deepEqual(scan().findings.map((f) => f.kind), ['twice'], click); } // this one sends it too
 });
 
 test('bad input: no folder, an unknown option', ({ put, run }) => {
