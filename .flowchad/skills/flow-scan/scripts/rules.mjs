@@ -3,7 +3,7 @@
 // nothing; the rest of the app is taken to work.
 import v8 from 'node:v8';
 import { CLIENT, at, spot, visit } from './source.mjs';
-import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, Watched, anyNode, bool, bound, called, isLit, lit, obj, sameValue, sym, treeText } from './machine.mjs';
+import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, Watched, anyNode, bool, bound, called, isLit, lit, nextTurn, obj, sameValue, sym, treeText } from './machine.mjs';
 import { REMOTE, madeOf } from './library.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
@@ -128,9 +128,31 @@ export class Scan {
     // a drawn screen is large: kept until its buttons are pressed only while there is room (counted in steps), and drawn again otherwise
     let room = 500_000; const lay = (r) => { if (r.steps > room || this.crowded()) return drop(r); room -= r.steps; r.errors = r.drawn = null; this.laid.add(r); };
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
-    m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); if (!r.effect) this.stands(r.handlers || []); this.queriesOf(r); this.idles(r); if (r.idle) drop(r); else lay(r); this.went.looked++; }
+    m.until = this.half;
+    for (const r of roots) {
+      if (this.late(this.half)) break;
+      this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`);
+      this.look(r);
+      if (!r.effect) this.stands(r.handlers || []);
+      this.queriesOf(r);
+      this.idles(r);
+      if (r.idle) drop(r); else lay(r);
+      this.went.looked++;
+    }
     this.settleQueries();
-    m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); if (r.idle && !this.toldSince(r.idle)) { this.seen.handlers += r.idle.ids.length; for (const id of r.idle.ids) { const on = this.due.get(id); this.keep(id, on ? Math.max(0, --on.n) : 0, null); } this.went.pressed++; continue; } this.crowded(); this.laid.delete(r); if (r.tree) this.now = r.node; else this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
+    m.until = this.end;
+    for (const r of roots) {
+      if (this.late()) break;
+      this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`);
+      if (r.idle && !this.toldSince(r.idle)) { this.passed(r.idle.ids); this.went.pressed++; continue; }
+      this.crowded();
+      this.laid.delete(r);
+      if (r.tree) this.now = r.node; else this.look(r);
+      this.loadsOf(r);
+      this.handlersOf(r);
+      drop(r);
+      this.went.pressed++;
+    }
     this.loose(); this.afterwards();
     this.links(); this.deadStates(); this.oneCause(); this.sites();
     for (const f of this.findings.values()) f.says = (typeof f.says === 'function' ? f.says(f) : f.says).replaceAll(GAP, '…');
@@ -172,7 +194,7 @@ export class Scan {
   // ---------- running something, and putting everything back ----------
 
   ask(fn, { mode = null, initial = false, assume = new Map(), contexts = [], fuel = FUEL, watch = null } = {}) {
-    const m = this.m; const r = { log: [], writes: new Map() };
+    const m = this.m; const r = { log: [], writes: new Map() }; nextTurn();
     Object.assign(m, { maker: null, mode, initial, fuel, fresh: null, seeds: [], spy: null, reads: null, wondered: watch?.wondered || null, assume: watch?.apart?.size ? new Watched(assume, watch.apart, watch.asked) : new Map(assume), leaned: false, log: [], stack: [], frames: [], contexts: contexts.slice(), depth: 0, active: new Map(), handlers: [], effects: [], touched: [], drawn: [], journals: [], naming: undefined });
     m.failed.v = false; m.hit.v = false; m.open();
     try { r.value = fn(m); } catch (e) {
@@ -487,21 +509,60 @@ export class Scan {
   lost(run, q) { if (!run.hit) this.unsureOf(LOST, q); return !run.hit; }
 
   press(h, r) {
-    this.seen.handlers++; this.now = h.node;
-    const id = r && !r.effect ? handOf(h) : null; const on = id && this.due.get(id); const due = on ? Math.max(0, --on.n) : 0;
-    const mine = { h: { fn: h.fn, assume: h.assume }, runs: new Map(), apart: due ? on.apart : null, asked: new Set(), wondered: new Set(), told: 0, leaned: false, size: 0, sure: '' };
-    const run = (mode, more, listen) => { const got = this.tap(h, mode, more, mine, listen); mine.leaned ||= this.m.leaned; mine.size += got.log.length; return got; };
-    let good = run(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads }); const { handlers } = good; mine.sure = this.learnt(); mine.told = this.m.telling.size;
-    const was = id && this.runs.get(id)?.find((k) => this.again(k, h, good)); if (was) good = { ...was.good, handlers }; else mine.good = { ...good, handlers: null, effects: null, touched: null, reads: null };
+    this.seen.handlers++;
+    this.now = h.node;
+    const id = r && !r.effect ? handOf(h) : null;
+    const on = id && this.due.get(id);
+    const due = on ? Math.max(0, --on.n) : 0;
+    const mine = { h: { fn: h.fn, assume: h.assume, turn: h.turn }, runs: new Map(), apart: due ? on.apart : null, asked: new Set(), wondered: new Set(), told: 0, leaned: false, size: 0, sure: '' };
+    const run = (mode, more, listen) => {
+      const got = this.tap(h, mode, more, mine, listen);
+      mine.leaned ||= this.m.leaned;
+      mine.size += got.log.length;
+      return got;
+    };
+    let good = run(null, null, true);
+    if (!r || r.effect) this.hands.push({ h, reads: good.reads });
+    const { handlers } = good;
+    mine.sure = this.learnt();
+    mine.told = this.m.telling.size;
+    const was = id && this.runs.get(id)?.find((k) => this.again(k, h, good));
+    if (was) good = { ...was.good, handlers };
+    else mine.good = { ...good, handlers: null, effects: null, touched: null, reads: null };
     // One request that ends one way is run once: a press asks for the good end twice, and other screens ask for all of it.
-    const call = (mode, more) => { const key = [mode.how, mode.key, ...mode.also || []].join(' '); let k = was?.runs.get(key) || mine.runs.get(key); if (!k) { const got = run(mode, more); got.handlers = got.effects = got.touched = got.reads = null; for (const e of got.log) if (e.given) e.given = e.frames = null; k = { got, during: mode.during }; if (this.crowded()) { mine.runs.clear(); mine.leaned = true; } else mine.runs.set(key, k); } mode.during = k.during; return k.got; };
+    const call = (mode, more) => {
+      const key = [mode.how, mode.key, ...mode.also || []].join(' ');
+      let k = was?.runs.get(key) || mine.runs.get(key);
+      if (!k) {
+        const got = run(mode, more);
+        got.handlers = got.effects = got.touched = got.reads = null;
+        for (const e of got.log) if (e.given) e.given = e.frames = null;
+        k = { got, during: mode.during };
+        if (this.crowded()) { mine.runs.clear(); mine.leaned = true; } else mine.runs.set(key, k);
+      }
+      mode.during = k.during;
+      return k.got;
+    };
     try { return this.follow(h, r, good, call, was); } finally { this.keep(id, due, was ? null : mine); }
   }
-  // Once half of the memory there is is in use, nothing more is kept and what was is let go. All of it is only a
-  // shortcut: what was let go is drawn or run again, and the same is said.
+  // The buttons of a screen that needs no press: they count as seen, and as one screen less to come.
+  passed(ids) {
+    this.seen.handlers += ids.length;
+    for (const id of ids) {
+      const on = this.due.get(id);
+      this.keep(id, on ? Math.max(0, --on.n) : 0, null);
+    }
+  }
+  // Is half of the memory the scan may use taken? Then all drawings and presses that wait to be used again are let go, but
+  // for those the press under way is using, and nothing new is kept until it is less than half again. They only save time:
+  // a screen is drawn again, and a press is run again.
   crowded() {
     const { used_heap_size: used, heap_size_limit: limit } = v8.getHeapStatistics(); if (used < limit / 2) return false;
-    for (const r of this.laid) drop(r); this.laid.clear(); this.runs.clear(); this.weight = 0; return true;
+    for (const r of this.laid) drop(r);
+    this.laid.clear();
+    this.runs.clear();
+    this.weight = 0;
+    return true;
   }
   // What is remembered beside a function and may change what a later run finds.
   learnt() { const { clients, cases } = this.m; return `${clients.length} ${cases.size}`; }
@@ -514,17 +575,29 @@ export class Scan {
     if (this.toldSince(k)) return false;
     if (apartIn(k.h.assume, h.assume).some((key) => !k.apart.has(key) || k.asked.has(key) || HINGE.test(key))) return false;
     if (!k.good.log.every((e, i) => { const o = good.log[i]; return e.type === o.type && e.node === o.node && e.key === o.key && e.may === o.may && e.theirs === o.theirs && e.slot?.key === o.slot?.key; })) return false;
-    try { return sameValue(k.h.fn, h.fn); } catch (e) { if (!(e instanceof RangeError)) throw e; return false; }
+    try { return sameValue(k.h.fn, h.fn, [k.h.turn, h.turn]); } catch (e) { if (!(e instanceof RangeError)) throw e; return false; }
   }
   // A screen that loads nothing itself and whose buttons ask, change and open nothing leaves nothing to judge, and most
-  // are like that: they are found while they are drawn, and not drawn again. What is learnt on the way is forgotten.
+  // are like that: they are found while they are drawn, and not drawn again. What this makes and learns on the way (who
+  // tells of failures; the first value of a state, a ref or a mutation) is taken out again: other screens are still to be drawn.
   idles(r) {
-    if (r.effect || r.tooMuch || !r.handlers || r.effects.some((e) => e.frames.length <= 1)) return; const { telling, tellers } = this.m; const [n, t, was] = [telling.size, tellers.size, this.learnt()]; const ids = new Set(); const now = this.now; const kept = { wondered: new Set(), told: n };
+    if (r.effect || r.tooMuch || !r.handlers || r.effects.some((e) => e.frames.length <= 1)) return;
+    const { telling, tellers, states, boxes, heap, mutations } = this.m;
+    const sizes = [telling, tellers, states, boxes, heap, mutations].map((x) => [x, x.size]);
+    const was = this.learnt();
+    const { now } = this;
+    const ids = new Set();
+    const kept = { wondered: new Set(), told: telling.size };
     const quiet = [...r.handlers].sort((a, b) => first(a) - first(b)).every((h) => {
-      const id = handOf(h); if (ids.has(id)) return true; ids.add(id); this.now = h.node; const got = this.tap(h, null, null, kept);
-      return !got.tooMuch && !got.handlers.length && !got.log.some((e) => e.type === 'request' || e.type === 'mutate') && telling.size === n && this.learnt() === was;
+      const id = handOf(h);
+      if (ids.has(id)) return true;
+      ids.add(id);
+      this.now = h.node;
+      const got = this.tap(h, null, null, kept);
+      return !got.tooMuch && !got.handlers.length && !got.log.some((e) => e.type === 'request' || e.type === 'mutate') && telling.size === kept.told && this.learnt() === was;
     });
-    this.now = now; for (const [set, size] of [[telling, n], [tellers, t]]) if (set.size > size) for (const x of [...set.keys()].slice(size)) set.delete(x);
+    this.now = now;
+    for (const [all, size] of sizes) if (all.size > size) for (const x of [...all.keys()].slice(size)) all.delete(x);
     if (quiet) r.idle = { ...kept, ids: [...ids] };
   }
   // The handler is called once. `more`: what to take from the machine before all is put back.

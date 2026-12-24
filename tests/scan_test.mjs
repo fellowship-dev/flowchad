@@ -7,11 +7,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { worse } from '../.flowchad/skills/flow-scan/scripts/scan.mjs';
 import { looseJson } from '../.flowchad/skills/flow-scan/scripts/source.mjs';
 import { Machine, lit } from '../.flowchad/skills/flow-scan/scripts/machine.mjs';
+import { Scan } from '../.flowchad/skills/flow-scan/scripts/rules.mjs';
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.flowchad/skills/flow-scan');
 const SCRIPT = path.join(SKILL, 'scripts/scan.mjs');
@@ -2084,6 +2086,31 @@ test('one button on two screens is judged on each: here its failure is told, the
   const tells = "onFail={() => toast.error('Could not save')}"; const quiet = () => scan().findings.filter((f) => f.kind === 'quiet').length;
   on(tells, ''); assert.equal(quiet(), 1); on('', tells); assert.equal(quiet(), 1); on(tells, tells); assert.equal(quiet(), 0);
 });
+// What a press is judged by on one screen is no answer for the next, where the same two props are not one thing.
+test('a button given one object twice, and on the next screen two, is judged on each', ({ app, scan }) => {
+  const quiet = (make, field) => (one, two) => { app(`import { useRef, useState } from 'react';\nimport { toast } from 'sonner';\nconst mk = () => ({ failed: false });\nfunction Save({ a, b }) { return <button onClick={async () => { try { const r = await fetch('/save', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch (e) { a.${field} = true; } if (b.${field}) toast.error('Could not save'); }}>Save</button>; }\n${[['One', one], ['Two', two]].map(([n, b]) => `export function ${n}() { const o = ${make}; const p = ${make}; return <main><Save a={o} b={${b}} /></main>; }`).join('\n')}`); return scan().findings.filter((f) => f.kind === 'quiet').length; };
+  for (const ask of [quiet('mk()', 'failed'), quiet('useRef(false)', 'current')]) { assert.equal(ask('o', 'o'), 0); assert.equal(ask('o', 'p'), 1); assert.equal(ask('p', 'o'), 1); }
+});
+
+test('what a press adds to an object is gone from it on the next screen', ({ app }) => {
+  const seen = (typed) => app(`import { useRef, useState } from 'react';\nimport { useQuery } from '@tanstack/react-query';\nconst drafts = {};\nexport function Editor() { const [text, setText] = useState(''); return <main><textarea onChange={(e) => { ${typed} setText(e.target.value); }} /></main>; }\nexport function Orders() { const { data, error } = useQuery({ queryKey: ['x'], queryFn: () => fetch('/x').then((r) => r.json()) }); const dirty = Object.keys(drafts).length > 0; if (error && !dirty) return <p>Could not load your orders</p>; return <main>{data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>}</main>; }`).map((f) => f.kind);
+  assert.deepEqual(seen('drafts.current = e.target.value;'), seen('')); assert.deepEqual(seen(''), []);
+  // What both sides of a condition add is still one property.
+  const both = new Machine({ modules: new Map() }); const o = { k: 'obj', props: new Map() }; both.choose({ key: 'on' }, () => both.put(o, 'x', lit(1), null), () => both.put(o, 'x', lit(2), null));
+  assert.equal(o.props.get('x').v.k, 'cond'); both.open(); both.put(o, 'y', lit(1), null); both.close(); assert.deepEqual([...o.props.keys()], ['x']);
+});
+
+test('a panel opened by an early press does not set how it starts on the next screen', ({ app }) => {
+  const dialog = "function Dlg({ start }) { const [show, setShow] = useState(start); return <div>{show && <p>Could not save</p>}<button onClick={async () => { setShow(false); try { const r = await fetch('/save', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { setShow(true); } }}>Go</button></div>; }";
+  const said = (first) => app(`import { useRef, useState } from 'react';\nimport { useQuery } from '@tanstack/react-query';\nimport { createRoot } from 'react-dom/client';\n${dialog}\nexport function One() { return <main><button onClick={() => { ${first} }}>Open</button></main>; }\nexport function Two() { const { data, error } = useQuery({ queryKey: ['x'], queryFn: () => fetch('/x').then((r) => r.json()) }); return <main><Dlg start={false} />{error && <p>Could not load</p>}{data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>}</main>; }`).map((f) => `${f.kind} ${f.says}`);
+  assert.deepEqual(said("createRoot(document.getElementById('d')).render(<Dlg start={true} />);"), said(''));
+});
+
+test('past half of the memory all that is kept is let go, and below it nothing is', () => {
+  const real = v8.getHeapStatistics; const ask = (used) => { const r = { tree: [], handlers: [], effects: [] }; const s = { laid: new Set([r]), runs: new Map([['a', []]]), weight: 7 }; v8.getHeapStatistics = () => ({ used_heap_size: used, heap_size_limit: 100 }); try { return [Scan.prototype.crowded.call(s), s.laid.size, s.runs.size, s.weight, !!(r.tree || r.handlers || r.effects)]; } finally { v8.getHeapStatistics = real; } };
+  assert.deepEqual(ask(49), [false, 1, 1, 7, true]); assert.deepEqual(ask(50), [true, 0, 0, 0, false]);
+});
+
 test('with no memory to spare nothing is kept, and the same is said', ({ app, dir, run }) => {
   app(`import { toast } from 'sonner';\nfunction Tools({ id }) { const [n, setN] = useState(0); return <div><button onClick={async () => { try { await fetch('/a'); await fetch('/b', { method: 'POST' }); setN(n + 1); } catch {} }}>Save</button><button onClick={async () => { try { await fetch('/c', { method: 'DELETE' }); } catch { toast.error('Could not delete'); } }}>Delete</button></div>; }\n${['One', 'Two', 'Three'].map((n) => `export function ${n}() { const [on, setOn] = useState(false); useEffect(() => { fetch('/${n}').then(() => setOn(true)).catch(() => {}); }, []); return <main>${n}{on && <p>ready</p>}<Tools /></main>; }`).join('\n')}`);
   const full = `data:text/javascript,${encodeURIComponent("import v8 from 'node:v8'; v8.getHeapStatistics = () => ({ used_heap_size: 2, heap_size_limit: 2 });")}`;

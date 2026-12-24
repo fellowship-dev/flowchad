@@ -14,8 +14,9 @@ export const UNDEF = lit(undefined); export const NULL = lit(null); export const
 export const bool = (b) => (b ? TRUE : FALSE);
 export const sym = (id, more) => ({ k: 'sym', id: brief(id, 400), ...more });
 export const native = (name, call, kept) => ({ k: 'native', name, call, kept }); // `kept`: all that its answer hangs on, where two of them may be found to be the same (`sameValue`)
-export const arr = (items, open = false) => ({ k: 'arr', items, open });
-export const obj = (props = {}, more = {}) => ({ k: 'obj', props: new Map(Object.entries(props).map(([n, v]) => [n, { v }])), ...more });
+let turn = 0; export const nextTurn = () => ++turn; // each question the scan asks is a turn, and what is made in it says so (`born`)
+export const arr = (items, open = false) => ({ k: 'arr', items, open, born: turn });
+export const obj = (props = {}, more = {}) => ({ k: 'obj', props: new Map(Object.entries(props).map(([n, v]) => [n, { v }])), ...more, born: turn });
 export const ok = (v, f = false) => (v?.k === 'promise' ? { ...v, f: v.f || f } : { k: 'promise', s: 'ok', v, f });
 export const fail = (v) => ({ k: 'promise', s: 'fail', v, f: true });
 export const PENDING = { k: 'promise', s: 'pending', v: UNDEF, f: false };
@@ -79,13 +80,22 @@ export function kindOf(m, v, name, cls) {
   return v.from ? name === ({ fetch: 'TypeError', axios: 'AxiosError' }[v.from] ?? v.from) : undefined;
 }
 export const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id; }; // what a value was reached through, without what was given on the way; a lone bracket in a text leaves some of that in
-// Is a value found on one screen the same as one found on another: made in the same place, of the same things? A state,
-// a ref and a place in the code are the same only when they are one. Of a function, only what its code names is looked at.
-// Who made a thing is left out: that only counts when a component is drawn (`leaned`).
-export function sameValue(a, b, seen = new Map(), left = { n: 1500 }) {
-  if (Object.is(a, b)) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || a.k !== b.k || --left.n < 0) return false;
-  if (seen.get(a) === b) return true; seen.set(a, b); const same = (x, y) => sameValue(x, y, seen, left);
+// Is a value found on one screen the same as one found on another, so that a press that holds it runs the same? It is when
+// it is one and the same, or when each was made in the drawing of its own screen (`turns`), of the same code and the same
+// things. A ref, a state, a place in the code and all that is older than its screen must be one and the same. Things that can
+// be written pair one to one: two props that are one object here and two objects there are not the same. Of a function, only
+// what its code names is looked at. Who made a thing is left out: that only counts when a component is drawn (`leaned`).
+const FIXED = /^(?:lit|sym|cond|empty|promise)$/; // nothing writes into these
+export function sameValue(a, b, turns, seen = new Map(), back = new Map(), left = { n: 1500 }) {
+  const one = Object.is(a, b); if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return one;
+  const held = !FIXED.test(a.k) && !Array.isArray(a) && !(a instanceof Map);
+  if (held && (seen.has(a) || back.has(b))) return seen.get(a) === b && back.get(b) === a;
+  if (held) back.set(b, a); else if (one || seen.get(a) === b) return true;
+  seen.set(a, b); if (one) return true;
+  if (a.k !== b.k || --left.n < 0 || a.ref || b.ref) return false;
+  if (a.born !== b.born && (a.born !== turns[0] || b.born !== turns[1])) return false;
+  if (a.born === b.born && a.born !== undefined) return false;
+  const same = (x, y) => sameValue(x, y, turns, seen, back, left);
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]));
   if (a instanceof Map) return b instanceof Map && a.size === b.size && same([...a], [...b]);
   if (a.state || b.state || a.loc || b.loc || a.ast || a.lazy || b.lazy) return false;
@@ -95,7 +105,7 @@ export function sameValue(a, b, seen = new Map(), left = { n: 1500 }) {
     const names = (a.node.free ??= (() => { const out = new Set(); visit(a.node, (n) => { if (/Identifier$/.test(n.type)) out.add(n.name); return true; }); return [...out]; })());
     return names.every((n) => same(slotIn(n, a.env), slotIn(n, b.env)));
   }
-  const keys = (x) => Object.keys(x).filter((k) => !/^(?:by|hinge|said)$/.test(k)); const all = keys(a);
+  const keys = (x) => Object.keys(x).filter((k) => !/^(?:by|hinge|said|born)$/.test(k)); const all = keys(a);
   return all.length === keys(b).length && all.every((k) => k in b && (k === 'get' && a.who !== undefined ? same(a.who, b.who) : same(a[k], b[k])));
 }
 const slotIn = (name, env) => { for (let e = env; e; e = e.parent) { const s = e.vars.get(name); if (s) return s; } return null; };
@@ -188,12 +198,19 @@ export class Machine {
   write(slot, v) {
     const at = this.journals.length - 1; let j = this.journals[at]; if (j === CLEAN) j = this.journals[at] = new Map();
     if (j && !j.has(slot)) j.set(slot, slot.v);
-    slot.v = v;
+    slot.v = v; if (slot.in && !slot.in.has(slot.as)) slot.in.set(slot.as, slot);
+  }
+  // A property that is written for the first time. It has no value (null) until then, and is taken out again when that write
+  // is undone. Both sides of a condition get the same one, so that what they write becomes one value.
+  added(props, name) {
+    props.gone ||= new Map(); let s = props.gone.get(name);
+    if (!s) { s = { v: null }; Object.defineProperties(s, { in: { value: props }, as: { value: name } }); props.gone.set(name, s); }
+    return s;
   }
   open() { this.journals.push(CLEAN); }
   close() { // what was written, with everything put back
     const j = this.journals.pop(); if (j === CLEAN) return j; const out = new Map();
-    for (const [slot, old] of j) { out.set(slot, slot.v); slot.v = old; }
+    for (const [slot, old] of j) { out.set(slot, slot.v); slot.v = old; if (old === null && slot.in) slot.in.delete(slot.as); }
     return out;
   }
   apply(writes) { for (const [slot, v] of writes) this.write(slot, v); }
@@ -451,8 +468,8 @@ export class Machine {
     for (const d of body.named) env.vars.set(d.id.name, { v: this.define(d, env), top: env.top });
   }
   define(node, env) {
-    if (/^Class/.test(node.type)) return { k: 'fn', node, env, by: this.maker, cls: true, name: node.id?.name, props: new Map() };
-    return { k: 'fn', node, env, by: this.maker, name: node.id?.name, props: new Map(), remote: node.body?.directives?.some((d) => d.value.value === 'use server') || (env.top && env.mod.ast.program.directives.some((d) => d.value.value === 'use server')) };
+    if (/^Class/.test(node.type)) return { k: 'fn', born: turn, node, env, by: this.maker, cls: true, name: node.id?.name, props: new Map() };
+    return { k: 'fn', born: turn, node, env, by: this.maker, name: node.id?.name, props: new Map(), remote: node.body?.directives?.some((d) => d.value.value === 'use server') || (env.top && env.mod.ast.program.directives.some((d) => d.value.value === 'use server')) };
   }
 
   bind(p, v, env, kind) {
@@ -851,7 +868,7 @@ export class Machine {
     if (o.k === 'signal') { if (name === 'value' && o.slot) this.setState(o.slot, v, node); return; }
     if (o.k === 'cond') { this.put(o.a, name, v, node); this.put(o.b, name, v, node); return; }
     if (o.k === 'fn') { if (!o.props) return; let p = o.props.get(String(name)); if (!p) { p = { v: member(this, o, name, node) ?? UNDEF }; o.props.set(String(name), p); } this.write(p, v); return; } // put back with the rest: an instance made on first use is made again by the next run
-    if (o.k === 'obj' && !o.dom) { let s = o.props.get(String(name)); if (s?.state) return this.setState(s, v, node); if (!s) { s = { v: UNDEF }; o.props.set(String(name), s); } if (s.get || s.from) return; this.write(s, v); if (!o.ref) this.note('var', { name: String(name), slot: s, val: v, node }); return; }
+    if (o.k === 'obj' && !o.dom) { let s = o.props.get(String(name)); if (s?.state) return this.setState(s, v, node); if (!s) s = this.added(o.props, String(name)); if (s.get || s.from) return; this.write(s, v); if (!o.ref) this.note('var', { name: String(name), slot: s, val: v, node }); return; }
     if (o.k !== 'sym' && o.k !== 'obj') return;
     const key = `${o.id}.${String(name)}`;
     let s = this.heap.get(key); if (!s) { s = { v: null, key }; this.heap.set(key, s); }
@@ -859,7 +876,7 @@ export class Machine {
     if (/^on(?!message|open$|error|close$|load|progress|timeout|abort|readystate)[a-z]+$/.test(String(name)) && (v.k === 'fn' || v.k === 'native')) { this.listen({ fn: v, attr: String(name), el: o, node, host: true }); return; }
     if (/^location\b|^window\.location/.test(key)) this.note('go', { key, val: v, node }); else this.note('dom', { key, slot: s, val: v, node });
   }
-  listen(h) { if (h.fn.k === 'fn' || h.fn.k === 'native') this.handlers.push({ assume: this.taking(), contexts: this.contexts.slice(), frames: this.frames.slice(), ...h }); }
+  listen(h) { if (h.fn.k === 'fn' || h.fn.k === 'native') this.handlers.push({ turn, assume: this.taking(), contexts: this.contexts.slice(), frames: this.frames.slice(), ...h }); }
 
   // ---------- calls ----------
 
