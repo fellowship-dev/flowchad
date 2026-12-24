@@ -96,11 +96,14 @@ const generated = (text, name = '') => (/\.(?:gen|generated)\.[jt]sx?$/.test(nam
 // A generated file that asks a server is an app's client, and is read once something imports it. The rest is types and tables.
 export const CLIENT = /\b(?:fetch|axios\w*|ky|request|\w*[mM]utator)\s*(?:<[^;]{0,200}>)?\(|\buse(?:Query|Mutation)\b|\burl\s*:\s*[`'"]|\.(?:get|post|put|patch|delete)\s*(?:<[^;]{0,200}>)?\(/;
 
-function parseCode(text, ext, from = {}) {
+function parseCode(text, ext, from = {}, decorators = 'decorators') {
   const ts = /ts/.test(ext);
   const jsx = !/^\.[cm]?ts$/.test(ext);
-  const plugins = [...(jsx ? ['jsx'] : []), ...(ts ? ['typescript'] : ['flow']), 'decorators', 'explicitResourceManagement'];
-  return parse(text, { sourceType: 'unambiguous', allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true, ...from, plugins });
+  const plugins = [...(jsx ? ['jsx'] : []), ...(ts ? ['typescript'] : ['flow']), decorators, 'explicitResourceManagement'];
+  try { return parse(text, { sourceType: 'unambiguous', allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true, ...from, plugins }); } catch (e) {
+    if (decorators !== 'decorators' || !/decorator/i.test(e.message)) throw e;
+    return parseCode(text, ext, from, 'decorators-legacy'); // the older kind, as Nest and Angular write it: they may stand before a parameter
+  }
 }
 
 export class Repo {

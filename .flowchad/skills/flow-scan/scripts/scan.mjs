@@ -51,7 +51,7 @@ export function scan(root, minutes = MINUTES) {
   };
   const all = [...s.findings.values()].map((f) => ({
     rule: f.rule, title: RULES[f.rule], kind: f.kind, says: f.says, file: f.file, line: f.line, code: f.lines, component: f.component || null,
-    screens: f.screens.slice().sort(), sure: f.sure, harm: f.harm, final: !!f.final, score: rank(f), note: f.note || f.also || (f.at.size > 1 ? `the same in this function at line${f.at.size > 2 ? 's' : ''} ${[...f.at].filter((n) => n !== f.line).sort((a, b) => a - b).join(', ')}` : null), asks: f.asks ? at(f.asks) : null, by: f.by || null,
+    screens: f.screens.slice().sort(), sure: f.sure, harm: f.harm, final: !!f.final, score: rank(f), note: f.note || f.also || (f.at.size > 1 ? `the same in this function at line${f.at.size > 2 ? 's' : ''} ${[...f.at].filter((n) => n !== f.line).sort((a, b) => a - b).join(', ')}` : null), asks: f.asks ? at(f.asks) : null, by: f.by || null, usedAt: f.usedAt || f.by || null,
     why: `${HARM[f.harm][0].toUpperCase()}${HARM[f.harm].slice(1)} (harm ${f.harm} of 5)${f.final ? `, times ${FINAL_TIMES} because ${f.kind === 'over' ? 'what was there is lost' : `“${f.act}” cannot be taken back`}` : ''}, ${f.screens.length === 1 ? 'on 1 screen' : f.screens.length ? `on ${f.screens.length} screens` : 'on no screen the scan could name, counted as 1'}.`,
   })).sort(worse);
   // The doubts, those most worth a look first: what was tried before what was not, what changes something before what only reads.
@@ -69,9 +69,10 @@ export function alike(findings) {
   const out = new Map(); for (const f of findings) { const k = pattern(f); if (out.has(k)) out.get(k).more.push(f); else out.set(k, { first: f, more: [] }); }
   return [...out.values()];
 }
-// Where to go for it: the button or the screen, since the request itself often stands in a file all screens share.
-export const place = (f) => f.by || `${f.file}:${f.line}`;
-export const usedAt = (f) => (f.by && f.by !== `${f.file}:${f.line}` ? `Used at ${f.by}.` : '');
+// Where to go for it: the last place on the way to the request that is part of a component. The request itself often
+// stands in a file that all screens share, and so does the button.
+export const place = (f) => f.usedAt || `${f.file}:${f.line}`;
+export const usedAt = (f) => (place(f) === `${f.file}:${f.line}` ? '' : `Used at ${place(f)}.`);
 // A fault among others that say the same: only what is its own.
 export const short = (f) => { const after = / It runs after (.*?)\.?$/.exec(f.says)?.[1]; const [named] = f.says.match(/“[^”]*”/) || []; const [fn] = f.says.match(/\([\w$.]+\)/) || []; return [named || fn?.slice(1, -1) || f.component || 'here', after && after !== `pressing ${named}` ? `after ${after}` : ''].filter(Boolean).join(', '); };
 
@@ -126,8 +127,8 @@ export function doubtLines(r, all) {
 const print = (lines) => lines.map(plain).join('\n');
 const SAME = 8; // how many of the others the terminal names
 function report(r, top, doubts) {
-  const out = [r.repo, '', ...readLines(r), '', r.headline.text];
-  if (r.trouble) return print(out);
+  const [read, followed, ...rest] = readLines(r); const out = [r.repo, '', read, followed, '', r.headline.text];
+  if (r.trouble) return print([...out, '', ...rest]);
   out.push('');
   const all = alike(r.findings);
   all.slice(0, top).forEach(({ first: f, more }, i) => {
@@ -137,9 +138,10 @@ function report(r, top, doubts) {
     if (more.length) out.push(`   The same ${more.length === 1 ? 'in 1 more place' : `in ${more.length} more places`}:`, ...more.slice(0, SAME).map((x) => `     ${short(x)}: ${place(x)}`), ...(more.length > SAME ? [`     and ${more.length - SAME} more: use --json or --html.`] : []));
     out.push('');
   });
-  const rest = all.slice(top).reduce((n, g) => n + 1 + g.more.length, 0); if (rest) out.push(`${many(rest, 'more fault')}: use --top, --json or --html.`, '');
+  const more = all.slice(top).reduce((n, g) => n + 1 + g.more.length, 0); if (more) out.push(`${many(more, 'more fault')}: use --top, --json or --html.`, '');
   if (r.aside.length) out.push(`Apart: ${many(r.aside.length, 'part')} of a screen quietly missing when a request fails. Often meant; listed in --json and --html.`);
   doubtLines(r, doubts).forEach((l, i) => out.push(i ? `   ${l}` : l));
+  out.push('', ...rest);
   return print(out);
 }
 

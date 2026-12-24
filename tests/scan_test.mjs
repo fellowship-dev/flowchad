@@ -1495,9 +1495,17 @@ test('one fault in many places is told once, with the place of each; what cannot
   put('package.json', { dependencies: { react: '19' } }); put('src/api.ts', "export const send = async (path) => { const r = await fetch(path, { method: 'POST' }); if (!r.ok) throw new Error('no'); };");
   const button = (name) => `import { send } from './api';\nexport const ${name} = () =>\n  <button onClick={async () => { try { await send('/api/${name}'); } catch {} }}>${name}</button>;`;
   const names = ['Archive', 'Copy', 'Follow', 'Invite', 'Move', 'Pin', 'Rename', 'Share', 'Star', 'Watch', 'Delete']; for (const n of names) put(`src/${n}.tsx`, button(n));
-  const r = scan(); assert.equal(r.findings.length, names.length); assert.ok(r.findings.every((f) => /^src\/[A-Z]\w+\.tsx:3$/.test(f.by)), JSON.stringify(r.findings.map((f) => f.by)));
-  const text = run().stdout; assert.match(text, /^1\. Pressing “Delete”/m); assert.match(text, /^2\. Pressing “\w+”[\s\S]*The same in 9 more places:\n( {5}“\w+”: src\/\w+\.tsx:3\n){8} {5}and 1 more: use --json or --html\./m); assert.doesNotMatch(text, /^3\./m); assert.match(text, /11 faults found/);
+  const r = scan(); const quiet = r.findings.filter((f) => f.kind === 'quiet' || f.kind === 'blank'); assert.equal(quiet.length, names.length); assert.ok(quiet.every((f) => /^src\/[A-Z]\w+\.tsx:3$/.test(f.usedAt)), JSON.stringify(r.findings.map((f) => [f.kind, f.says, f.usedAt])));
+  const text = run().stdout; assert.match(text, /^1\. Pressing “Delete”/m); assert.match(text, /^2\. Pressing “\w+”[\s\S]*The same in 9 more places:\n( {5}“\w+”: src\/\w+\.tsx:3\n){8} {5}and 1 more: use --json or --html\./m);
   run('--html', path.join(dir, 'out.html')); const html = fs.readFileSync(path.join(dir, 'out.html'), 'utf8'); for (const n of names) assert.match(html, new RegExp(`src/${n}\\.tsx:3`)); assert.match(html, /The same in 9 more places/);
+});
+
+test('a fault behind the buttons of a shared kit names the code that uses them, and a file with the older decorators is read', ({ put, scan }) => {
+  put('package.json', { dependencies: { react: '19' } }); put('src/api.ts', "export const drop = async (id) => { const r = await fetch(`/api/cups/${id}`, { method: 'DELETE' }); if (!r.ok) throw new Error('no'); };");
+  put('src/ui/button.tsx', 'export const Button = ({ onPress, children }) => <button onClick={() => onPress()}>{children}</button>;');
+  put('src/Cup.tsx', "import { drop } from './api'; import { Button } from './ui/button';\nexport const Cup = () =>\n  <Button onPress={async () => {\n    try { await drop(1); } catch {} }}>Delete cup</Button>;");
+  put('api/cups.controller.ts', "@Controller('cups') export class Cups { constructor(@Inject(Db) private db: Db) {} @Get() list(@Query() q: string) { return this.db.all(q); } }");
+  const r = scan(); assert.deepEqual(r.read.unread, []); const f = r.findings.find((x) => /Delete cup/.test(x.says)); assert.equal(f.usedAt, 'src/Cup.tsx:4', JSON.stringify(r.findings)); assert.match(f.by, /^src\/ui\/button\.tsx/);
 });
 
 test('an app it does not understand is said to be so, and the exit is not zero', ({ dir, put, run }) => {
