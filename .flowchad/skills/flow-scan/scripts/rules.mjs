@@ -537,7 +537,7 @@ export class Scan {
   passedBy(run, q) {
     const rest = run.log.slice(run.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1);
     const at = rest.findIndex((e) => e.type === 'request' && e.write && !e.may && !e.aside && !measures(e) && [...e.given.keys()].every((k) => q.given.has(k)));
-    return at >= 0 && !rest.slice(0, at).some((e) => /^(?:tell|state|go|dom|cache|parent)$/.test(e.type) || (e.type === 'unknown' && (/^(?:props of|context) /.test(e.name) || OUTSIDE.test(e.name)))); // a context or a package may tell; a method of a text does not
+    return at >= 0 && !rest.slice(0, at).some((e) => /^(?:tell|state|go|dom|cache|parent)$/.test(e.type) || (e.type === 'unknown' && (/^(?:props of|context) |^dispatch$/.test(e.name) || OUTSIDE.test(e.name)))); // a context, a store or a package may tell; a method of a text does not
   }
 
   // A lost connection goes untold or leaves the screen busy. Does a server's error do the same? A fetch wrapper may tell
