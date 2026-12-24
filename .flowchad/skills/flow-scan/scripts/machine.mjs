@@ -75,6 +75,7 @@ const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast
 export class Machine {
   constructor(repo) {
     this.repo = repo;
+    this.rpc = new Set(); // calls of a service client: nothing in their own text says that they ask a server
     this.journals = []; this.assume = new Map(); this.log = []; this.stack = []; this.contexts = []; this.active = new Map();
     this.failed = { v: false }; this.hit = { v: false };
     this.states = new Map(); this.heap = new Map(); this.boxes = new Map();
@@ -723,7 +724,7 @@ export class Machine {
     if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') this.note('var', { name: '[]', val: v, node }); return; }
     if (o.k === 'signal') { if (name === 'value' && o.slot) this.setState(o.slot, v, node); return; }
     if (o.k === 'cond') { this.put(o.a, name, v, node); this.put(o.b, name, v, node); return; }
-    if (o.k === 'fn') { o.props?.set(String(name), { v }); return; }
+    if (o.k === 'fn') { if (!o.props) return; let p = o.props.get(String(name)); if (!p) { p = { v: member(this, o, name, node) ?? UNDEF }; o.props.set(String(name), p); } this.write(p, v); return; } // put back with the rest: an instance made on first use is made again by the next run
     if (o.k === 'obj' && !o.dom) { let s = o.props.get(String(name)); if (s?.state) return this.setState(s, v, node); if (!s) { s = { v: UNDEF }; o.props.set(String(name), s); } if (s.get || s.from) return; this.write(s, v); if (!o.ref) this.note('var', { name: String(name), slot: s, val: v, node }); return; }
     if (o.k !== 'sym' && o.k !== 'obj') return;
     const key = `${o.id}.${String(name)}`;

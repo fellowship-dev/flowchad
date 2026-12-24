@@ -1526,6 +1526,40 @@ export function Cups() {
 }`, { react: '19' }), 'none');
 });
 
+// Ways of asking a server that real apps use and the scan once stopped at. Each app is told of nothing (a fault), then
+// of the failure (none): `lost` is what the code does with it.
+const ASKS = {
+  'a form of formik (useFormik)': { deps: { formik: '2' }, files: (lost) => ({ 'src/Cup.tsx': `import { useFormik } from 'formik'; import { toast } from 'sonner';
+export function Cup() {
+  const form = useFormik({ initialValues: { name: '' }, onSubmit: async (values) => { try { const r = await fetch('/api/cup', { method: 'PUT', body: JSON.stringify(values) }); if (!r.ok) throw new Error('no'); } catch (e) { ${lost} } } });
+  return <form onSubmit={form.handleSubmit}><input name="name" value={form.values.name} onChange={form.handleChange} /><button type="submit">Save cup</button></form>;
+}` }) },
+  'a client of nice-grpc-web': { deps: { 'nice-grpc-web': '3' }, files: (lost) => ({ 'src/rpc.ts': `import { createChannel, createClientFactory, FetchTransport } from 'nice-grpc-web';
+import { CupServiceDefinition } from './types/cup';
+export const cupClient = createClientFactory().use(log).create(CupServiceDefinition, createChannel('/', FetchTransport()));`, 'src/Cup.tsx': `import { toast } from 'sonner'; import { cupClient } from './rpc';
+export function Cup() { return <button onClick={async () => { try { await cupClient.deleteCup({ id: 1 }); } catch (e) { ${lost} } }}>Delete cup</button>; }` }) },
+  'a client of connect': { deps: { '@connectrpc/connect': '2' }, files: (lost) => ({ 'src/Cup.tsx': `import { toast } from 'sonner'; import { createClient } from '@connectrpc/connect'; import { createConnectTransport } from '@connectrpc/connect-web'; import { CupService } from './gen/cup_pb';
+const cups = createClient(CupService, createConnectTransport({ baseUrl: '/' }));
+export function Cup() { return <button onClick={async () => { try { await cups.deleteCup({ id: 1 }); } catch (e) { ${lost} } }}>Delete cup</button>; }` }) },
+  'a class that makes its one instance on first use': { files: (lost) => ({ 'src/api.ts': `class Cups { constructor(private url: string) {} remove(id: number) { return fetch(this.url + '/cup/' + id, { method: 'DELETE' }); } }
+export class Api {
+  private static instance: Api | null; private _cups: Cups; get cups(): Cups { return this._cups; }
+  static getInstance(): Api { if (!Api.instance) { Api.instance = new Api(); Api.instance._cups = new Cups('/api'); } return Api.instance; }
+}`, 'src/Cup.tsx': `import { toast } from 'sonner'; import { Api } from './api';
+export function Cup() { return <button onClick={async () => { try { const r = await Api.getInstance().cups.remove(1); if (!r.ok) throw new Error('no'); } catch (e) { ${lost} } }}>Delete cup</button>; }` }) },
+};
+for (const [name, { deps, files }] of Object.entries(ASKS)) {
+  test(`${name}: a failure told to nobody, and told`, ({ app, scan }) => {
+    only(app(files('console.error(e);'), { react: '19', sonner: '2', ...deps }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
+    app(files("toast.error('Could not do that. Try again.');"), { react: '19', sonner: '2', ...deps }); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+  });
+}
+test('what a file hangs on a component for good stays there', ({ app }) => {
+  only(app(`const Menu = ({ children }) => <div>{children}</div>;
+Menu.Item = ({ id }) => <button onClick={async () => { try { await fetch('/api/x/' + id, { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Delete</button>;
+export const Page = () => <Menu><Menu.Item id={1} /></Menu>;`, { react: '19' }), 'quiet');
+});
+
 test('bad input: no folder, an unknown option', ({ run }) => {
   for (const args of [['--nope'], ['--html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
   assert.equal(spawnSync('node', [SCRIPT, '/no/such/folder']).status, 2);

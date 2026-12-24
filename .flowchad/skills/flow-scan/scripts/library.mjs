@@ -64,6 +64,10 @@ function fromLib(m, spec, name) {
   if (TOAST_LIBS.test(spec) && name !== 'Toaster' && !/^[A-Z]/.test(name)) return sym(`${spec}:toast.${name}`, { t: true, toast: true });
   if (/^react-hook-form$/.test(spec) && name === 'useForm') return native(name, (a, node) => hookForm(m, a[0], node));
   if (/^@tanstack\/react-form/.test(spec) && name === 'useForm') return native(name, ([o], node) => { const f = obj({}, { open: true, id: `form@${spot(node)}` }); f.props.set('handleSubmit', { v: native('handleSubmit', (a, at) => submitting(m, () => { const s = o?.k === 'obj' ? m.get(o, 'onSubmit') : UNDEF; const seed = m.fresh && o.props.has('defaultValues') ? opt(m, o, 'defaultValues') : null; if (seed) m.seeds.push(seed); return isFn(s) ? m.callValue(s, [obj({ value: seed || sym('the form', { t: true }), formApi: f })], at, null) : UNDEF; })) }); return f; });
+  if (spec === 'formik' && name === 'useFormik') return native(name, ([o], node) => formik(m, o, node));
+  // A service client made from a definition: every method of it asks the server.
+  if ((/^@connectrpc\/connect$|^@bufbuild\/connect$/.test(spec) && /^create(?:Promise|Callback)?Client$/.test(name)) || (/^nice-grpc(?:-web)?$/.test(spec) && name === 'createClient')) return native(name, () => client('rpc', 'rpc'));
+  if (/^nice-grpc(?:-web)?$/.test(spec) && name === 'createClientFactory') { const factory = obj({ create: native('create', () => client('rpc', 'rpc')) }); factory.props.set('use', { v: native('use', () => factory) }); return native(name, () => factory); }
   if (/^firebase\//.test(spec) && /^(?:get|add|set|update|delete|sign|create|send|upload|run|write)/.test(name) && !/^(?:getFirestore|getAuth|getStorage|getAnalytics|getFunctions|getApp|getDatabase)/.test(name)) return native(name, (a, node) => m.request({ node, what: name, write: !READS.test(name) }));
   if (/^@supabase\//.test(spec) && /^create\w*Client$/.test(name)) return native(name, () => client('supabase', 'supabase'));
   if (spec === 'hono/client' && name === 'hc') return native(name, () => client('hono', 'api'));
@@ -376,6 +380,16 @@ function hookForm(m, o, node) {
 
 // ---------- requests ----------
 
+// Formik gives the values and a set of helpers to one onSubmit; what a helper is told of an error, the form shows where the screen reads it.
+function formik(m, o, node) {
+  const from = (n) => (o?.k === 'obj' ? opt(m, o, n) : UNDEF); const f = obj({}, { open: true, id: `form@${spot(node)}` });
+  const typed = () => { const v = from('initialValues'); if (isLit(v, undefined)) return sym('the form', { t: true }); m.seeds.push(v); return v; };
+  const submit = native('submit', (a, at) => submitting(m, () => { const yes = from('onSubmit'); return isFn(yes) ? m.callValue(yes, [typed(), f], at, null) : UNDEF; }));
+  f.props.set('handleSubmit', { v: submit }); f.props.set('submitForm', { v: submit });
+  for (const n of ['setFieldError', 'setErrors', 'setStatus']) f.props.set(n, { v: native(n, (a, at) => { m.note('tell', { name: n, args: a, node: at }); return UNDEF; }) });
+  for (const n of ['handleChange', 'handleBlur', 'handleReset', 'resetForm', 'setSubmitting', 'setFieldValue', 'setFieldTouched', 'setTouched', 'setValues', 'validateForm']) f.props.set(n, { v: native(n, () => UNDEF) });
+  return f;
+}
 const client = (kind, path) => ({ k: 'client', kind, path, t: true, hooks: [] });
 // What an app adds to every answer and every failure of a client.
 const hooked = (m, c, p) => (m.hooking ? p : c.hooks.reduce((was, [yes, no]) => { m.hooking = true; try { return m.then(was, yes, no); } finally { m.hooking = false; } }, p));
@@ -399,6 +413,7 @@ function clientCall(m, c, a, node) {
   if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, path: `${c.path}()`, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
   if (name === 'create' || name === 'extend') return client(c.kind, c.path);
   if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
+  if (c.kind === 'rpc') { m.rpc.add(spot(node)); return m.request({ node, what: name, write: !READS.test(name), path: `/${name}`, data: arr(a) }); }
   const full = sym(m.answerId(node), { t: true, full: true });
   const o = a.find((x) => x?.k === 'obj' && x.props.has('method')); const verb = o ? m.settle(opt(m, o, 'method')) : UNDEF;
   const write = /^\$?(?:post|put|patch|delete|mutate)$/i.test(name) || (verb.k === 'lit' && !/^(?:get|undefined)$/i.test(String(verb.v)));
