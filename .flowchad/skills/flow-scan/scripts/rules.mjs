@@ -1,6 +1,7 @@
 // rules.mjs — the questions the scan asks of each screen, and what counts as a
 // fault. One request at a time is left unanswered, refused or answered with
 // nothing; the rest of the app is taken to work.
+import v8 from 'node:v8';
 import { CLIENT, at, spot, visit } from './source.mjs';
 import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, Watched, anyNode, bool, bound, called, isLit, lit, obj, sameValue, sym, treeText } from './machine.mjs';
 import { REMOTE, madeOf } from './library.mjs';
@@ -72,6 +73,7 @@ function told(keys, test) {
   for (let i = 0; i < all; i++) { if (test(new Map(keys.map((k, n) => [k, !!(i >> n & 1)])))) yes++; if (yes && yes <= i) return 'some'; }
   return yes === all ? 'all' : yes ? 'some' : 'none';
 }
+const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = null; }; // what was drawn of a screen
 const fits = (when, given) => when.every(([k, side]) => given.get(k) === side);
 const toldOf = (whens) => (whens.some((w) => !w.length) ? 'all' : told(whens.flat().map((w) => w[0]), (given) => whens.some((w) => fits(w, given))));
 // Is what is drawn and said after a failure anything else than what it would be if nobody had looked at the failure?
@@ -94,6 +96,7 @@ export class Scan {
     this.met = new Map(); // where a request is judged -> the places it goes through; they count as followed unless that judgement is a doubt
     this.outside = []; // calls that seem to ask a server through code that is not here
     this.repo = repo; this.m = new Machine(repo); this.findings = new Map(); this.unsure = new Map(); this.seen = { requests: new Set(), handlers: 0, queries: 0, told: 0, toldWrites: 0 };
+    this.laid = new Set(); // drawn screens that wait for their buttons to be pressed
     this.due = new Map(); this.runs = new Map(); this.weight = 0; // on how many more screens a handler stands, and what its press ran on those before
     this.left = []; this.hands = []; // what failed reads leave behind, and the handlers that read it
   }
@@ -122,12 +125,12 @@ export class Scan {
     this.global = this.whoTellsAll();
     const roots = (this.all = this.roots());
     this.components = roots.length;
-    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = null; }; // a drawn screen is large: kept until its buttons are pressed only while there is room (counted in steps), and drawn again otherwise
-    let room = 500_000; const lay = (r) => { if (r.steps > room) return drop(r); room -= r.steps; r.errors = r.drawn = null; };
+    // a drawn screen is large: kept until its buttons are pressed only while there is room (counted in steps), and drawn again otherwise
+    let room = 500_000; const lay = (r) => { if (r.steps > room || this.crowded()) return drop(r); room -= r.steps; r.errors = r.drawn = null; this.laid.add(r); };
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
     m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); if (!r.effect) this.stands(r.handlers || []); this.queriesOf(r); this.idles(r); if (r.idle) drop(r); else lay(r); this.went.looked++; }
     this.settleQueries();
-    m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); if (r.idle && !this.toldSince(r.idle)) { this.seen.handlers += r.idle.ids.length; for (const id of r.idle.ids) { const on = this.due.get(id); this.keep(id, on ? Math.max(0, --on.n) : 0, null); } this.went.pressed++; continue; } if (r.tree) this.now = r.node; else this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
+    m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); if (r.idle && !this.toldSince(r.idle)) { this.seen.handlers += r.idle.ids.length; for (const id of r.idle.ids) { const on = this.due.get(id); this.keep(id, on ? Math.max(0, --on.n) : 0, null); } this.went.pressed++; continue; } this.crowded(); this.laid.delete(r); if (r.tree) this.now = r.node; else this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
     this.loose(); this.afterwards();
     this.links(); this.deadStates(); this.oneCause(); this.sites();
     for (const f of this.findings.values()) f.says = (typeof f.says === 'function' ? f.says(f) : f.says).replaceAll(GAP, '…');
@@ -491,8 +494,14 @@ export class Scan {
     let good = run(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads }); const { handlers } = good; mine.sure = this.learnt(); mine.told = this.m.telling.size;
     const was = id && this.runs.get(id)?.find((k) => this.again(k, h, good)); if (was) good = { ...was.good, handlers }; else mine.good = { ...good, handlers: null, effects: null, touched: null, reads: null };
     // One request that ends one way is run once: a press asks for the good end twice, and other screens ask for all of it.
-    const call = (mode, more) => { const key = [mode.how, mode.key, ...mode.also || []].join(' '); let k = was?.runs.get(key) || mine.runs.get(key); if (!k) { const got = run(mode, more); got.handlers = got.effects = got.touched = got.reads = null; for (const e of got.log) if (e.given) e.given = e.frames = null; k = { got, during: mode.during }; mine.runs.set(key, k); } mode.during = k.during; return k.got; };
+    const call = (mode, more) => { const key = [mode.how, mode.key, ...mode.also || []].join(' '); let k = was?.runs.get(key) || mine.runs.get(key); if (!k) { const got = run(mode, more); got.handlers = got.effects = got.touched = got.reads = null; for (const e of got.log) if (e.given) e.given = e.frames = null; k = { got, during: mode.during }; if (this.crowded()) { mine.runs.clear(); mine.leaned = true; } else mine.runs.set(key, k); } mode.during = k.during; return k.got; };
     try { return this.follow(h, r, good, call, was); } finally { this.keep(id, due, was ? null : mine); }
+  }
+  // Once half of the memory there is is in use, nothing more is kept and what was is let go. All of it is only a
+  // shortcut: what was let go is drawn or run again, and the same is said.
+  crowded() {
+    const { used_heap_size: used, heap_size_limit: limit } = v8.getHeapStatistics(); if (used < limit / 2) return false;
+    for (const r of this.laid) drop(r); this.laid.clear(); this.runs.clear(); this.weight = 0; return true;
   }
   // What is remembered beside a function and may change what a later run finds.
   learnt() { const { clients, cases } = this.m; return `${clients.length} ${cases.size}`; }
@@ -532,7 +541,7 @@ export class Scan {
   // Kept until the last screen it stands on, and no more than two hundred thousand steps in all.
   keep(id, due, mine) {
     if (!id) return; if (!due) { for (const k of this.runs.get(id) || []) this.weight -= k.size; this.runs.delete(id); return; }
-    if (!mine || mine.leaned || mine.size > 200_000 || mine.sure !== this.learnt()) return; if (!this.runs.has(id)) this.runs.set(id, []); this.runs.get(id).push(mine); this.weight += mine.size;
+    if (!mine || mine.leaned || mine.size > 200_000 || mine.sure !== this.learnt() || this.crowded()) return; if (!this.runs.has(id)) this.runs.set(id, []); this.runs.get(id).push(mine); this.weight += mine.size;
     for (const [other, list] of this.runs) { if (this.weight < 200_000) break; if (other === id) continue; for (const k of list) this.weight -= k.size; this.runs.delete(other); }
   }
   follow(h, r, good, call, was) {

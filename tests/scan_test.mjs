@@ -2084,6 +2084,12 @@ test('one button on two screens is judged on each: here its failure is told, the
   const tells = "onFail={() => toast.error('Could not save')}"; const quiet = () => scan().findings.filter((f) => f.kind === 'quiet').length;
   on(tells, ''); assert.equal(quiet(), 1); on('', tells); assert.equal(quiet(), 1); on(tells, tells); assert.equal(quiet(), 0);
 });
+test('with no memory to spare nothing is kept, and the same is said', ({ app, dir, run }) => {
+  app(`import { toast } from 'sonner';\nfunction Tools({ id }) { const [n, setN] = useState(0); return <div><button onClick={async () => { try { await fetch('/a'); await fetch('/b', { method: 'POST' }); setN(n + 1); } catch {} }}>Save</button><button onClick={async () => { try { await fetch('/c', { method: 'DELETE' }); } catch { toast.error('Could not delete'); } }}>Delete</button></div>; }\n${['One', 'Two', 'Three'].map((n) => `export function ${n}() { const [on, setOn] = useState(false); useEffect(() => { fetch('/${n}').then(() => setOn(true)).catch(() => {}); }, []); return <main>${n}{on && <p>ready</p>}<Tools /></main>; }`).join('\n')}`);
+  const full = `data:text/javascript,${encodeURIComponent("import v8 from 'node:v8'; v8.getHeapStatistics = () => ({ used_heap_size: 2, heap_size_limit: 2 });")}`;
+  const tight = spawnSync('node', ['--import', full, SCRIPT, '.', '--json'], { cwd: dir, encoding: 'utf8' }); const roomy = run('--json');
+  assert.equal(tight.stderr, ''); assert.ok(JSON.parse(roomy.stdout).findings.length); assert.equal(tight.stdout, roomy.stdout);
+});
 test('what is drawn only where two things hold is pressed with each of them known', ({ app, scan }) => {
   const page = (shown) => app({ 'src/P.tsx': `import { useParams } from 'react-router-dom'; export function P() { const { id, ok } = useParams(); const send = async () => { if (id === 'new') { await fetch('/api/create', { method: 'POST' }); return; } try { const r = await fetch('/api/send', { method: 'POST' }); if (!r.ok) throw 1; } catch { alert('No'); } }; return ${shown}; }` });
   page("id && id !== 'new' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
