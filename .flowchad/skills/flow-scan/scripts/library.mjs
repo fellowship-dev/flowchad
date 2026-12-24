@@ -319,6 +319,7 @@ export function mutation(m, o, node) {
   if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); }
   const status = slot.v; const is = (s) => bool(status === s);
   const r = obj({ error: status === 'error' ? ERROR : NULL, status: lit(status === 'unseen' ? 'idle' : status), isError: is('error'), isSuccess: is('success'), isIdle: bool(status === 'idle' || status === 'unseen'), isPending: is('pending'), isLoading: is('pending'), loading: is('pending'), data: status === 'success' ? sym(`result of ${key}`, { t: true }) : UNDEF, variables: status === 'idle' ? UNDEF : sym(`variables of ${key}`, { same: true }), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(0), submittedAt: lit(0), reset: native('reset', () => { m.write(slot, 'idle'); return UNDEF; }) }, { mutation: slot });
+  for (const n of ['error', 'status', 'isError', 'isIdle', 'variables', 'failureReason']) { const { v } = r.props.get(n); r.props.set(n, { get: () => { m.asked?.add(slot); return v; } }); } // whoever draws the error asks for one of these
   const run = (args, at) => {
     const [vars = UNDEF, mine] = args; const start = m.log.length;
     m.note('mutate', { slot, node: at });

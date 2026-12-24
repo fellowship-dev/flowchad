@@ -204,7 +204,7 @@ export class Scan {
     return out;
   }
   look(r) {
-    this.now = r.node; const got = this.ask((m) => r.draw(m));
+    this.now = r.node; r.asked = this.m.asked = new Set(); const got = this.ask((m) => r.draw(m)); this.m.asked = null; // the mutations whose error the screen asks after
     r.tooMuch = got.tooMuch; r.tree = got.value || []; r.handlers = got.handlers; r.effects = got.effects; r.touched = got.touched;
     if (got.tooMuch) this.doubt('a component too large to work through', r.node);
   }
@@ -486,7 +486,7 @@ export class Scan {
   // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
   // changes the answer, and drawing is the dear part, so each screen is asked once.
   drawsError(r, slot) {
-    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot);
+    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); if (r.asked && !r.tooMuch && !r.asked.has(slot)) return 'none';
     const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask((x) => r.draw(x)); slot.v = was; return g.tooMuch ? null : { tree: g.value || [] }; };
     const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
   }
