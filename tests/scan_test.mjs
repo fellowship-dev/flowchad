@@ -1725,13 +1725,27 @@ test('an object filled under a name nobody knows, and then from another, is stil
   only(app(`export function Cup({ name, value, extra }) { return <button onClick={async () => { const headers = {}; headers[name] = value; Object.assign(headers, extra); try { await fetch('/api/cups', { method: 'POST', headers }); } catch (e) { console.error(e); } }}>Save cup</button>; }`, { react: '19' }), 'quiet');
 });
 test('a hook reached through something else a package makes is still a hook of that package', ({ app }) => {
-  for (const [head, take] of [["import { createHooks } from 'teapot'; const { useCups } = createHooks({ url: '/' });", 'useCups()'], ["import { createClient } from 'teapot'; const pot = createClient();", 'pot.useCups({ onError: alert })']]) {
+  for (const [head, take] of [["import { createHooks } from 'teapot'; const { useCups } = createHooks({ url: '/' });", 'useCups()'], ["import { createClient } from 'teapot'; const pot = createClient();", 'pot.useCups({ onError: alert })'], ["import { createClient } from 'teapot'; const pot = createClient({ note: 'a (b' });", 'pot.useCups({ onError: alert })']]) {
     assert.deepEqual(app(`${head}\nexport function Cup() { const { deleteCup, error } = ${take}; return <>{error && <p>Could not delete it.</p>}<button onClick={async () => { try { await deleteCup(1); } catch (e) { console.error(e); } }}>Delete cup</button></>; }\nexport const Pot = () => <button onClick={async () => { try { const r = await fetch('/api/pot', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not delete the pot.'); } }}>Delete pot</button>;`, { react: '19', teapot: '1' }).map((f) => f.says), [], take);
   }
 });
 test('a server that writes the console to a file tells the person nothing', ({ app, scan }) => {
   only(app({ 'server/log.ts': "import fs from 'fs'; const write = (...all) => { fs.appendFileSync('/var/log/app', all.join(' ')); };\nfor (const level of ['log', 'error']) { console[level] = (...all) => write(level, ...all); }\nconsole.error = (...all) => write(...all); Object.assign(console, { warn: write });",
     'src/App.tsx': "export const Cup = () => <button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Delete cup</button>;" }, { react: '19' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
+});
+test('a console the server took over is not the one on the screen; one that shows a toast is', ({ app, scan }) => {
+  const cup = "export const Cup = () => <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { console.error('Could not delete the cup.'); } }}>Delete cup</button>;";
+  only(app({ 'server/log.ts': "import fs from 'fs'; import { roll } from 'rolling'; const was = console.error; console.error = (...all) => { was(...all); roll(fs, all); };", 'src/App.tsx': cup }, { react: '19', rolling: '1' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
+  assert.deepEqual(app({ 'src/console.ts': "import { toast } from 'sonner'; const was = console.error; console.error = (...all) => { was(...all); toast.error(String(all[0])); };", 'src/App.tsx': `import './console'; ${cup}` }, { react: '19', sonner: '2' }).map((f) => f.says), []);
+});
+test('a failure written to a file is told to nobody', ({ app, scan }) => {
+  only(app({ 'src/log.ts': "import { appendFileSync } from 'fs'; export const record = (e) => appendFileSync('/var/log/app', String(e));", 'src/App.tsx': "import { record } from './log'; export const Cup = () => <button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch (e) { record(e); } }}>Delete cup</button>;" }, { react: '19' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
+});
+test('what an object holds after Object.assign with something unknown is unknown', ({ app, scan }) => {
+  only(app("export function Cup({ extra }) { return <button onClick={async () => { const all = {}; Object.assign(all, extra); if (all.token) { try { await fetch('/api/cup', { method: 'DELETE', headers: all }); } catch (e) { console.error(e); } } }}>Delete cup</button>; }", { react: '19' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
+});
+test('an error class that takes on fields under names nobody knows is still an error', ({ app, scan }) => {
+  only(app("class Broken extends Error { constructor(name, value) { super('no'); this[name] = value; } }\nexport function Cup({ name }) { return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Broken(name, 1); } catch (e) { console.error(e); } }}>Delete cup</button>; }", { react: '19' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
 });
 test('a function kept in a ref is the one the parent gives in this render', ({ app, scan }) => {
   const f = only(app(`import { useRef } from 'react'; import { toast } from 'sonner';

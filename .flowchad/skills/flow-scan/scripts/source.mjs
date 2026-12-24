@@ -30,7 +30,7 @@ const SERVED = /^(?:public|static|assets|www|wwwroot)$/;
 // What says that code runs on a server or by hand: what it imports, or what its package depends on. Never a folder's
 // name, but for `scripts` and `bin` at the top of a project: `workers` and `services` are parts of an app too.
 const SERVER = /^(?:express|fastify|koa|hono|@hono\/node-server|@hapi\/hapi|@nestjs\/core)$/;
-const ON_SERVER = /^(?:node:|cloudflare:|server-only$|next\/server$)/;
+const ON_SERVER = /^(?:node:|cloudflare:|server-only$|next\/server$|(?:fs|fs\/promises|child_process|worker_threads|cluster|net|tls|dns|http2)$)/; // the parts of Node no browser build stands in for
 const DRAWS = /^(?:react|preact|vue|svelte|solid-js|lit|jquery|@angular\/core|vite|webpack|parcel|esbuild)$/;
 function leftFolder(name, dir, top) {
   if (name.startsWith('.')) return HIDDEN;
