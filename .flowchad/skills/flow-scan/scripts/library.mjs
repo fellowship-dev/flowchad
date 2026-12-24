@@ -91,7 +91,7 @@ function fromLib(m, spec, name) {
   }
   // next-auth: signIn leaves the page, for its own error page when it fails, unless it is told not to; then what went wrong comes back.
   if (spec === 'next-auth/react' && name === 'signIn') return native(name, (a, node) => {
-    if (a[1]?.k !== 'obj' || !isLit(opt(m, a[1], 'redirect'), false)) return m.then(m.request({ node, what: name, write: true, value: TRUE, none: TRUE, err: FALSE }), native('left', ([v]) => { m.note(isLit(v, true) ? 'go' : 'tell', { key: name, name: 'the error page of next-auth', val: UNDEF, args: [], node }); return UNDEF; }), null);
+    if (a[1]?.k !== 'obj' || !isLit(opt(m, a[1], 'redirect'), false)) return m.then(m.request({ node, what: name, write: true, value: TRUE, none: TRUE, err: FALSE }), native('left', ([v]) => { const e = { key: name, name: 'the error page of next-auth', val: UNDEF, args: [], node }; if (!isLit(v, true)) m.note('tell', e); m.note('go', { ...e }); return UNDEF; }), null);
     const end = (good) => obj({ ok: bool(good), error: good ? NULL : ERROR, status: good ? lit(200) : BROKEN, url: good ? sym('url', { t: true }) : NULL });
     return m.request({ node, what: name, write: true, value: end(true), none: end(true), err: end(false) });
   });
@@ -100,7 +100,7 @@ function fromLib(m, spec, name) {
 }
 
 function dispatcher(m) { // `dispatch(c ? one() : other())` is followed down both sides
-  const d = native('dispatch', ([a = UNDEF], node) => { a = m.settle(a); return a.k === 'cond' ? m.choose(a.c, () => d.call([a.a], node), () => d.call([a.b], node)) : a.k === 'fn' || a.thunk ? m.callValue(a, [d, native('getState', () => sym('store'))], node, null) : (m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`)); });
+  const d = native('dispatch', ([a = UNDEF], node) => { a = m.settle(a); return a.k === 'cond' ? m.choose(a.c, () => d.call([a.a], node), () => d.call([a.b], node)) : a.k === 'fn' || a.thunk ? m.callValue(a, [d, native('getState', () => sym('store'))], node, null) : (SHOWS.test(typeOf(a) || '') ? m.note('tell', { name: typeOf(a), args: [a.props.get('payload')?.v ?? a], node }) : m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`)); });
   return d;
 }
 // Redux Toolkit. What createAsyncThunk makes, dispatched, runs its payload creator. The promise dispatch gives back
@@ -108,6 +108,8 @@ function dispatcher(m) { // `dispatch(c ? one() : other())` is followed down bot
 // action keeps the failure in the store, for screens to read; which screen does, the scan does not follow. A `condition`
 // is read as a guard against a second send while the first is under way only when it reads the loading state through
 // `getState()`; any other is noted, for a doubt where a second press would send again. The first is taken as sent.
+// An action whose type says that it shows a message: `@message/create`, `toast/show`, `ADD_NOTIFICATION`.
+const SHOWS = /(?:^|[@/:_-])(?:toast|snackbar|alert|notification|message|flash|banner)s?(?:[/:_-](?:show|add|push|create|open|display|enqueue|set|error)\w*)$|(?:show|add|push|enqueue|open|display)_?(?:toast|snackbar|alert|notification|message|error)$/i;
 const typeOf = (a) => { const t = a?.k === 'obj' ? a.props.get('type')?.v : null; return t?.k === 'lit' ? t.v : null; };
 const action = (type) => { const a = native(type, ([payload = UNDEF]) => obj({ type: lit(type), payload })); a.action = type; a.props = new Map([['type', { v: lit(type) }], ['match', { v: native('match', ([x]) => { const t = typeOf(x); return t === null ? sym(`is ${type}`, { bool: true }) : bool(t === type); }) }]]); return a; };
 // isRejected(save), isAnyOf(a, b) and the like: a predicate on an action's type, unknown when that is not known.
@@ -193,8 +195,8 @@ function react(m, name) {
     });
     // A ref that starts at null is taken to hold an element, as most do, until the code fills it itself (`unset`).
     case 'useRef': case 'createRef': return native(name, ([init = name === 'useRef' ? UNDEF : NULL], node) => {
-      const key = `ref ${m.place(node)}`; if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : init }, { ref: true }));
-      const box = m.boxes.get(key); if (isFn(init)) m.write(box.props.get('current'), init); return box; // a function kept in a ref is the one of this render: that is what such a ref is for
+      const key = `ref ${m.place(node)}${isFn(init) && init.node ? ` ${spot(init.node)}` : ''}`; /* one component given two functions keeps each in a ref of its own */ if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : init }, { ref: true }));
+      return m.boxes.get(key);
     });
     case 'useMemo': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));
     case 'useCallback': case 'useEffectEvent': case 'useDeferredValue': return native(name, ([f = UNDEF]) => f);
@@ -628,6 +630,8 @@ function list(m, v, n, node) {
 
 // ---------- calls to what nobody here knows ----------
 
+// Packages that work on this device: storage, databases in the browser, translations, files. No server is asked.
+export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util)(?:[/-][^:]*)?:/;
 export const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {
   if (f.k === 'signal' || f.k === 'lit') return UNDEF;
@@ -664,7 +668,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   const bad = ran.find((p) => p?.s === 'fail' && p.f); const wait = ran.find((p) => p?.s === 'pending');
   if (QUIET.test(id)) return /^(?:localStorage|sessionStorage)/.test(id) && name === 'getItem' ? sym(`${id}(${args.map((x) => m.ser(x))})`) : out();
   if (/(?:^|\.)classList\b|^location\b|\.location\b/.test(id)) { m.note(/location/.test(id) ? 'go' : 'dom', { key: `${id}()`, val: args[0] ?? UNDEF, node }); return UNDEF; }
-  if (TELLS.test(name) && !/^(?:use|is|get|to)[A-Z]/.test(name)) { m.note('tell', { name: id, args, node }); return out(); }
+  if ((TELLS.test(name) && !/^(?:use|is|get|to)[A-Z]/.test(name)) || (name === 'fire' && /^(?:new )?sweetalert2/.test(id))) { m.note('tell', { name: id, args, node }); return out(); }
   if (GOES.test(name)) { m.note('go', { key: name, val: args[0] ?? UNDEF, node }); return ok(UNDEF); }
   if (/^#|^<|^document\b|^the element of/.test(id)) { if (/^(?:append|prepend|replaceChildren|insertBefore|insertAdjacent\w*|replaceWith|remove|showModal|show|close|setAttribute|removeAttribute|toggleAttribute|hidePopover|showPopover)$/.test(name)) m.note('dom', { key: `${id}()`, val: args[0] ?? UNDEF, node }); return out(); }
   if (name === 'setQueryData') { m.note('cache', { node }); return out(); }

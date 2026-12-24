@@ -7,7 +7,7 @@
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
 import { spot } from './source.mjs';
-import { OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, member, settleClient } from './library.mjs';
+import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, member, settleClient } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
 export const UNDEF = lit(undefined); export const NULL = lit(null); export const TRUE = lit(true); export const FALSE = lit(false);
@@ -21,7 +21,7 @@ export const fail = (v) => ({ k: 'promise', s: 'fail', v, f: true });
 export const PENDING = { k: 'promise', s: 'pending', v: UNDEF, f: false };
 export const ERROR = sym('the error', { t: true, err: true, whole: true });
 // Whatever is made of a failure keeps these words in its name, so a condition on it can be told from any other.
-const NEARBY = /form|field|router|navigat|storage|cache|clipboard|audio|video|sound|player|editor|camera|recorder|worker|lock|queue|map\.|set\.|\bdb\b|window|document|props\.$/i; // what a thing is called that waits for something of this page or this machine, not of a server
+const CLIENTS = /(?:^|\.|[a-z])(?:[cC]lient|[aA]pi|API|[sS]dk|SDK|[sS]ervice|[rR]epository|[bB]ackend|[gG]ateway)\b(?<!query[cC]lient)/; // what a thing is called that asks a server
 export const HINGE = /the error|error@/;
 
 export class Thrown { constructor(value, crash = null) { this.value = value; this.crash = crash; } }
@@ -570,9 +570,10 @@ export class Machine {
         if (this.writing) return this.wait(this.request({ node: node.argument, what: 'call', write: true }));
         // A package this scan does not know, or a client that was handed over (`client.cancelTasks()`), waited for in a
         // `try` with a `catch`: the code itself says that this can fail.
-        const path = called(node.argument); const name = path.split('.').pop(); const handed = path.includes('.') && !NEARBY.test(path.slice(0, -name.length)) && !/^props of [^.]*\.[^.]*$/.test(v.id);
-        if (this.initial || this.inner || !(handed || OUTSIDE.test(v.id.replace(/^new /, ''))) || !REMOTE.test(name)) return this.wait(v);
-        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name) }));
+        const path = called(node.argument); const name = path.split('.').pop(); const from = v.id.replace(/^new /, '');
+        const handed = CLIENTS.test(path.slice(0, -name.length)) && !/^props of [^.]*\.[^.]*$/.test(v.id);
+        if (this.initial || this.inner || !(handed || OUTSIDE.test(from)) || LOCAL.test(from) || !REMOTE.test(name)) return this.wait(v);
+        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /^[^(:]*:use[A-Z]/.test(from) }));
       }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;
       case 'NewExpression': return this.make(node, env);
@@ -687,7 +688,12 @@ export class Machine {
     } else if (v.k === 'sym') { out.open = true; out.id = v.id; }
   }
   // Is this a call of a service client the file holds, whether or not anything led there?
-  service(n) { const own = n.type === 'CallExpression' && n.callee.type === 'Identifier'; const o = own ? n.callee : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && (own ? v.kind === 'axios' : v.kind === 'rpc'); }
+  service(n) {
+    if (n.type !== 'CallExpression') return false; let root = n.callee; while (root.type === 'MemberExpression') root = root.object;
+    const at = root.type === 'Identifier' && n.mod.env && this.slot(root.name, n.mod.env); const from = at && (at.from ? this.read(at, root.name) : this.readSlot(at));
+    if (from?.k === 'client' && from.kind === 'auth') return !/(?:^|\.)(?:use[A-Z]|\$)/.test(called(n)); // better-auth: `auth.signIn.email()`, or `signOut()` taken out of it
+    const own = n.type === 'CallExpression' && n.callee.type === 'Identifier'; const o = own ? n.callee : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && (own ? v.kind === 'axios' : v.kind === 'rpc');
+  }
   readSlot(s) { return s.get ? s.get() : s.state ? this.readState(s) : s.v; }
 
   // ---------- reaching into a value ----------
@@ -730,9 +736,14 @@ export class Machine {
       default:
     }
   }
+  // An object filled under names nobody knows is open from then on, until what the run did is put back.
+  fill(o, node) {
+    if (!o.filled) { o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), enumerable: true }); }
+    this.write(o.filled, TRUE);
+  }
   put(o, name, v, node) {
     o = this.settle(o);
-    if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') { if (!o.dom && !o.open) { o.open = true; o.id ||= `filled@${spot(node)}`; } this.note('var', { name: '[]', val: v, node }); } return; } // something is in it from here on, and nobody can say what
+    if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') { if (!o.dom && !o.open) this.fill(o, node); this.note('var', { name: '[]', val: v, node }); } return; } // something is in it from here on, and nobody can say what
     if (o.k === 'signal') { if (name === 'value' && o.slot) this.setState(o.slot, v, node); return; }
     if (o.k === 'cond') { this.put(o.a, name, v, node); this.put(o.b, name, v, node); return; }
     if (o.k === 'fn') { if (!o.props) return; let p = o.props.get(String(name)); if (!p) { p = { v: member(this, o, name, node) ?? UNDEF }; o.props.set(String(name), p); } this.write(p, v); return; } // put back with the rest: an instance made on first use is made again by the next run
@@ -874,9 +885,9 @@ export class Machine {
   // The name of an answer; the one the scan asks about can be told from every other that comes the same way.
   answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
-  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false }) {
+  request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
-    this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, frames: this.frames.slice(), given: this.assume });
+    this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, frames: this.frames.slice(), given: this.assume });
     const full = sym(this.answerId(node), { t: true, full: true });
     if (this.mode?.key !== key) return ok(value ?? full);
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);

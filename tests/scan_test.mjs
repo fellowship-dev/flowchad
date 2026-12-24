@@ -1490,14 +1490,24 @@ export default function Cup() { const [error, setError] = useState(null); const 
   put('src/Cup.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /Save cup/.test(f.says)), JSON.stringify(r.unsure));
 });
 
+test('a dialog of SweetAlert, and an action that shows a message, tell the person', ({ app, scan }) => {
+  const page = (head, caught) => `${head}
+export function Cup() { const dispatch = useDispatch(); return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${caught} } }}>Delete cup</button>; }`; const deps = { react: '19', 'react-redux': '9', '@reduxjs/toolkit': '2', sweetalert2: '11' };
+  const swal = "import { useDispatch } from 'react-redux'; import Swal from 'sweetalert2'; const Ask = Swal.mixin({ customClass: { popup: 'cup' } });"; const redux = "import { useDispatch } from 'react-redux'; import { createAction } from '@reduxjs/toolkit'; const say = createAction('@message/create'); const note = createAction('cups/failed');";
+  for (const [head, caught] of [[swal, "Swal.fire({ title: 'Error', text: 'Could not delete the cup.' });"], [swal, "Ask.fire({ title: 'Error', text: 'Could not delete the cup.' });"], [redux, "dispatch(say({ level: 'error', message: 'Could not delete the cup.' }));"], [redux, "dispatch({ type: 'ADD_NOTIFICATION', payload: 'Could not delete the cup.' });"]]) {
+    app(page(head, caught), deps); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] }, caught);
+  }
+  app(page(redux, 'dispatch(note(e));'), deps); assert.equal(scan().unsure.length, 1); // what the store makes of any other action is not followed
+  only(app(page(swal, 'console.error(e);'), deps), 'quiet');
+});
 test('a client that was handed to the component, waited for in a try: told is told, silent is silent, and what is of this page asks nobody', ({ put, run, scan }) => {
   put('package.json', { dependencies: { react: '19', sonner: '2' } });
   const page = (call, caught, given = '{ client, form, onSave, save }') => `import { toast } from 'sonner'; import { useCallback } from 'react'; import { useClient } from 'some-search-kit';
 export function Tasks(${given}) { const cancel = useCallback(async (id) => { try { ${call}; toast.success('Cancelled'); } catch (e) { ${caught} } }, []); return <button onClick={() => cancel(1)}>Cancel task</button>; }`;
   put('src/Tasks.tsx', page('await client.cancelTasks({ ids: [id] })', "toast.error('Could not cancel.')")); let r = scan(); assert.deepEqual([r.findings.length, r.read.asks, r.read.followed], [0, 1, 1], JSON.stringify(r));
   put('src/Tasks.tsx', page('await client.cancelTasks({ ids: [id] })', 'console.warn(e)')); r = scan(); assert.deepEqual(r.findings.map((f) => f.kind), ['quiet'], JSON.stringify(r.findings)); assert.match(r.findings[0].says, /Cancel task/);
-  put('src/Tasks.tsx', page('await store.index.update({ id })', 'console.warn(e)', '{ store }')); r = scan(); assert.deepEqual(r.findings.map((f) => f.kind), ['quiet']);
-  for (const [call, given] of [['await form.submit()'], ['await onSave(id)'], ['await save(id)'], ['await props.save(id)', 'props'], ['await form.fields.update(id)']]) { put('src/Tasks.tsx', page(call, 'console.warn(e)', given)); assert.deepEqual(JSON.parse(run('--json').stdout).findings.map((f) => f.says), [], call); }
+  put('src/Tasks.tsx', page('await kit.searchApi.update({ id })', 'console.warn(e)', '{ kit }')); r = scan(); assert.deepEqual(r.findings.map((f) => f.kind), ['quiet']);
+  for (const [call, given] of [['await form.submit()'], ['await onSave(id)'], ['await save(id)'], ['await props.save(id)', 'props'], ['await form.fields.update(id)'], ['await chat.sendMessage(id)', '{ chat }']]) { put('src/Tasks.tsx', page(call, 'console.warn(e)', given)); assert.deepEqual(JSON.parse(run('--json').stdout).findings.map((f) => f.says), [], call); }
 });
 
 test('what a screen loads once somebody is signed in is followed, though the store starts with nobody', ({ put, scan }) => {
@@ -1679,9 +1689,55 @@ test('signIn of next-auth leaves the page, unless it is told not to; then what i
   const page = (then) => `import { signIn } from 'next-auth/react'; import { toast } from 'sonner';
 export function Door() { return <button onClick={async () => { ${then} }}>Sign in</button>; }`; const deps = { react: '19', sonner: '2', 'next-auth': '4' };
   assert.deepEqual(kinds(app(page("await signIn('github');"), deps)), []);
+  assert.deepEqual(kinds(app(page("setBusy(true); await signIn('github');").replace('export function Door() {', 'export function Door() { const [busy, setBusy] = useState(false);').replace('<button', '<button disabled={busy}').replace('import { toast', "import { useState } from 'react'; import { toast"), deps)), []); // the page is left, busy or not
   only(app(page("await signIn('credentials', { redirect: false });"), deps), 'quiet');
   app(page("const r = await signIn('credentials', { redirect: false }); if (r?.error) toast.error('Wrong password.');"), deps); assert.deepEqual(made(scan()).faults, []);
   app(page("const r = await signIn('credentials', { redirect: false }); if (r && !r.ok) toast.error('Wrong password.');"), deps); assert.deepEqual(made(scan()).faults, []);
+});
+const TRIED = (head, call, name = 'Send') => `import { useState } from 'react'; ${head}
+export function Cup() { HOOK const [text, setText] = useState(''); return <button onClick={async () => { try { await ${call}; } catch (e) { console.error(e); } }}>${name}</button>; }`;
+test('a function that a hook of a package gives back keeps its failure in that hook: a doubt, never a fault', ({ app, scan }) => {
+  for (const [spec, hook, take, call] of [['@ai-sdk/react', 'useChat', '{ sendMessage }', 'sendMessage({ text })'], ['wagmi', 'useSendTransaction', '{ sendTransactionAsync }', 'sendTransactionAsync({ to: text })'], ['wagmi', 'useSendTransaction', 'tx', 'tx.sendTransactionAsync({ to: text })']]) {
+    none(app(TRIED(`import { ${hook} } from '${spec}';`, call).replace('HOOK', `const ${take} = ${hook}();`), { react: '19', [spec]: '2' })); const { unsure, read } = scan(); assert.deepEqual([unsure.length, read.asks, read.followed], [1, 1, 0], `${spec} ${take}: ${JSON.stringify(unsure)}`);
+  }
+});
+test('a package that works on this device asks no server', ({ app, scan }) => {
+  for (const [spec, head, call] of [['dexie', "import Dexie from 'dexie'; const db = new Dexie('cups');", 'db.cups.delete(1)'], ['dexie', "import { Dexie } from 'dexie'; class Cups extends Dexie { cups; } const db = new Cups('cups');", 'db.cups.delete(1)'], ['@react-native-async-storage/async-storage', "import AsyncStorage from '@react-native-async-storage/async-storage';", "AsyncStorage.removeItem('cup')"], ['i18next', "import i18next from 'i18next';", "i18next.loadNamespaces('cups')"], ['idb-keyval', "import { update } from 'idb-keyval';", "update('cup', () => 1)"]]) {
+    assert.deepEqual(kinds(app(`${TRIED(head, call, 'Delete cup').replace('HOOK', '')}\nexport const Pot = () => <button onClick={async () => { try { const r = await fetch('/api/pot', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not delete the pot.'); } }}>Delete pot</button>;`, { react: '19', [spec]: '2' })), [], spec); assert.equal(scan().read.asks, 1, spec);
+  }
+});
+test('each place that asks counts once: chained, or through a generated client and the helper behind it', ({ app, put, scan }) => {
+  const count = () => { const { asks, followed } = scan().read; return [asks, followed]; };
+  app(`import { createClient } from '@connectrpc/connect'; import { createConnectTransport } from '@connectrpc/connect-web'; import { CupService } from './gen/cup_pb';
+const cups = createClient(CupService, createConnectTransport({ baseUrl: '/' }));
+export function Cup() { return <button onClick={() => { cups.deleteCup({ id: 1 }).then(() => {}).catch(() => {}); }}>Delete cup</button>; }`, { react: '19', '@connectrpc/connect': '2' }); assert.deepEqual(count(), [1, 1]);
+  const gen = (body) => `/* eslint-disable */\n// Generated by orval. Do not edit manually.\n${body}`;
+  const page = (n) => `import { dropCup } from './api/cups.gen';\nexport const Cup = () => <button onClick={() => { dropCup(1).catch(() => {}); }}>Delete cup</button>;${n > 1 ? "\nexport const Pot = () => <button onClick={() => { dropCup(2).catch(() => {}); }}>Delete pot</button>;" : ''}`;
+  for (const [body, more] of [["export const dropCup = (id) => fetch(`/api/cups/${id}`, { method: 'DELETE' });", null], ["import { send } from './send';\nexport const dropCup = (id) => send({ url: `/api/cups/${id}`, method: 'DELETE' });", "import axios from 'axios'; const api = axios.create({ timeout: 5 }); export const send = (config) => api(config).then(({ data }) => data);"]]) for (const n of [1, 2]) {
+    app({ 'src/App.tsx': page(n), 'src/api/cups.gen.ts': gen(body), ...(more ? { 'src/api/send.ts': more } : {}) }, { react: '19', axios: '1' }); assert.deepEqual(count(), [n, n], `${body} ${n}`);
+  }
+  put('src/App.tsx', `${page(1)}\nexport const away = () => dropCup(3);`); assert.deepEqual(count(), [2, 1]); // a call no screen leads to is one the scan did not follow
+  put('src/api/send.ts', ''); app(`import { createAuthClient } from 'better-auth/react'; const auth = createAuthClient(); export const { signOut } = auth;
+export const leave = () => auth.signIn.email({ email: 'a' }); export const go = () => signOut(); export const who = () => auth.useSession();
+export function Cup() { return <button onClick={async () => { await fetch('/api/cup', { method: 'DELETE' }); }}>Delete cup</button>; }`, { react: '19', 'better-auth': '1' }); assert.deepEqual(count(), [3, 1]);
+});
+test('what one press puts in an object under a name nobody knows is gone when the next one is tried', ({ app, scan }) => {
+  const mark = '<button onClick={() => { pending[id] = true; }}>Mark</button>'; const save = "<button onClick={async () => { if (Object.keys(pending).length === 0) return; await fetch('/api/cups', { method: 'POST' }); }}>Save cup</button>"; const drop = "<button onClick={async () => { await fetch('/api/pot', { method: 'DELETE' }); }}>Delete pot</button>";
+  const says = (...all) => { const found = app(`const pending = {};\nexport function Cup({ id }) { return <>${all.join('')}</>; }`, { react: '19' }).map((f) => f.says).sort(); return [found, scan().read.followed]; };
+  assert.deepEqual(says(mark, save, drop), says(save, mark, drop));
+});
+test('a state that a failure leaves on is a busy screen only if it looks or is named like one', ({ app }) => {
+  const page = (name, shows) => `import { useState } from 'react'; import { toast } from 'sonner';
+export function Cup() { const [cup, setCup] = useState(''); const [${name}, set] = useState(false);
+  return <><input value={cup} onChange={(e) => setCup(e.target.value)} />${shows}<button onClick={async () => { set(true); try { const r = await fetch('/api/cup', { method: 'PUT', body: cup }); if (!r.ok) throw new Error('no'); set(false); } catch { toast.error('Could not save the cup.'); } }}>Save cup</button></>; }`; const deps = { react: '19', sonner: '2' };
+  assert.deepEqual(kinds(app(page('submitted', "{submitted && cup === '' && <p>Give the cup a name.</p>}"), deps)), []);
+  for (const [name, shows] of [['submitted', '{submitted && <p>Saving…</p>}'], ['submitted', '{submitted && <span className="animate-spin" />}'], ['saving', '{saving && <p>One moment</p>}']]) only(app(page(name, shows), deps), 'stuck');
+});
+test('a function kept in a ref is the one the parent gives in this render', ({ app, scan }) => {
+  const f = only(app(`import { useRef } from 'react'; import { toast } from 'sonner';
+function Ask({ onYes, what }) { const yes = useRef(onYes); return <button onClick={() => { yes.current(); }}>{what}</button>; }
+export const Cup = () => <Ask what="Delete cup" onYes={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { toast.error('Could not delete the cup.'); } }} />;
+export const Pot = () => <Ask what="Delete pot" onYes={async () => { try { const r = await fetch('/api/pot', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { console.error(e); } }} />;`, { react: '19', sonner: '2' }), 'quiet'); assert.match(f.says, /Delete pot/); const { read } = scan(); assert.deepEqual([read.asks, read.followed], [2, 2]);
 });
 // One hook of the app in two components: each has its own state and its own function.
 const SEND = `import { useCallback, useEffect, useRef, useState } from 'react';
