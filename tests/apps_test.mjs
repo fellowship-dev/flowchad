@@ -40,6 +40,10 @@ await test('two builds: what is gone and what is new; of a held app only how man
   const both = { was: run([f('a', 'secret one')]), now: run([f('b', 'secret two')]) }; const open = report({ 'x/y': { set: 'open', ...both } }).join('\n'); const held = report({ 'x/y': { set: 'held', ...both } }).join('\n');
   assert.match(open, /- a\.tsx:1 \[quiet\] secret one\n {2}\+ a\.tsx:1 \[quiet\] secret two/); assert.doesNotMatch(held, /secret/); assert.match(held, /held: 1 gone, 1 new/); assert.match(held, /followed 3 of 4 places that ask a server \(75%\)/);
 });
+await test('a build that takes much longer on an app is named, a second or two is not', () => {
+  const said = (was, now) => /SLOWER: 27\.0s before/.test(report({ 'x/y': { set: 'held', was: { ...run([]), ms: was }, now: { ...run([]), ms: now } } }).join('\n'));
+  assert.ok(said(27000, 119000)); assert.ok(!said(27000, 30000)); assert.ok(!said(1000, 2500));
+});
 await test('planted faults: the places nothing was said of are named for an open app, never for a held one', () => {
   const row = (set, end) => ({ repo: 'x/y', set, of: 9, end, file: 'src/a.tsx', line: 7, name: 'alert', how: 'catch' });
   assert.match(planted([row('open', 'silent'), row('open', 'found')]).join('\n'), /silent src\/a\.tsx:7 alert[\s\S]*2 planted: found 1 \(50%\)/); assert.doesNotMatch(planted([row('held', 'silent')]).join('\n'), /a\.tsx/);

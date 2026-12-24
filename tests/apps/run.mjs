@@ -86,6 +86,7 @@ export function report(all) {
     out.push(line(repo, now)); if (now.broke) continue;
     sum.apps++; for (const k of ['asks', 'followed', 'doubts']) sum[k] += now[k]; sum.findings += now.findings.filter((f) => !f.aside).length;
     if (!was) continue; if (was.broke) { out.push(`  base broke: ${was.broke.split('\n')[0]}`); continue; }
+    if (now.ms > was.ms * 1.5 && now.ms - was.ms > 3000) out.push(`  SLOWER: ${(was.ms / 1000).toFixed(1)}s before`);
     const d = differ(was, now); if (was.followed !== now.followed || was.doubts !== now.doubts) out.push(`  was: followed ${was.followed}, doubts ${was.doubts}`);
     if (set === 'held') { if (d.gone.length || d.fresh.length) out.push(`  held: ${d.gone.length} gone, ${d.fresh.length} new`); continue; }
     for (const [mark, list] of [['-', d.gone], ['+', d.fresh]]) for (const f of list) out.push(`  ${mark} ${f.file}:${f.line} [${f.kind}${f.aside ? ', apart' : ''}] ${f.says}`);
