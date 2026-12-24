@@ -28,7 +28,7 @@ Node 18 or later. It stops after 10 minutes unless `--minutes` says otherwise, a
 | Exit | Headline |
 |------|----------|
 | 0 | Scanned. The faults found, or how many places were looked at and that none of the eight faults was found there |
-| 4 | The same, but only a part was scanned: time ran out, or a file could not be read (a page template that asks no server is named, and does not count) |
+| 4 | The same, but only a part was scanned: time ran out, or a file could not be read (a page template whose script calls nothing is named, and does not count) |
 | 1 | Not an app it understands; it says why |
 | 2 | Bad input |
 | 3 | The scan itself broke and judged nothing |

@@ -1429,10 +1429,10 @@ test('files that do not parse are named, the first five of them, and more of tho
   const r = run(); assert.equal(r.status, 1); assert.match(r.stdout, /src\/e\.ts \(.*; and 2 more\./); assert.doesNotMatch(r.stdout, /src\/f\.ts|None of/); assert.match(r.stdout, /Not scanned\. More files failed to parse than were read/);
 });
 
-test('a page template that asks no server is named, and the app counts as read; one that asks is a part not read', ({ app, put, run }) => {
+test('a page template that calls nothing is named, and the app counts as read; one that calls is a part not read', ({ app, put, run }) => {
   app(TELLS, { react: '19' }); const page = (code) => put('dev.html', `<html><head><script>${code}</script></head></html>`);
   page('window.__ACTION__ = <%= htmlWebpackPlugin.options.action %>;'); const one = run(); assert.equal(one.status, 0); assert.doesNotMatch(one.stdout, /Only a part/); assert.match(one.stdout, /Could not read: dev\.html \(a page template/);
-  for (const code of ["const id = <%= id %>; fetch('/api/x/' + id, { method: 'DELETE' });", "const id = <%= id %>; const x = new XMLHttpRequest(); x.open('POST', '/a'); x.send();", "const id = <%= id %>; $.ajax('/a');", "import './src/main.js'; const id = <%= id %>;", 'const = 4;', '<%'.repeat(500_000)]) { page(code); const r = run(); assert.equal(r.status, 4, code.slice(0, 80)); assert.match(r.stdout, /Only a part was scanned: 1 file could not be read/); }
+  for (const code of ["const id = <%= id %>; $('#list').load('/orders/' + id + '/remove');", "const id = <%= id %>; new WebSocket('/live');", 'const id = <%= id %>; document.forms[0].submit();', 'const id = <%= id %>; removeOrder(id);', 'const id = <%= id %>; ask`/orders`;', "const id = <%= id %>; fetch('/api/x/' + id, { method: 'DELETE' });", "const id = <%= id %>; const x = new XMLHttpRequest(); x.open('POST', '/a'); x.send();", "const id = <%= id %>; $.ajax('/a');", "import './src/main.js'; const id = <%= id %>;", 'const = 4;', '<%'.repeat(500_000)]) { page(code); const r = run(); assert.equal(r.status, 4, code.slice(0, 80)); assert.match(r.stdout, /Only a part was scanned: 1 file could not be read/); }
   page(''); put('src/b.ts', 'const a = <%= b %>;'); assert.equal(run().status, 4); // a template of code is code
 });
 
