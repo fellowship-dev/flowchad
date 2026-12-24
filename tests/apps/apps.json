@@ -7,7 +7,7 @@
  {
   "repo": "Rabithua/Rote",
   "sha": "a9ca5bd570a7b3595cc7604a2fff02d7a9cc8839",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "boxyhq/saas-starter-kit",
@@ -17,7 +17,7 @@
  {
   "repo": "Alice39s/kuma-mieru",
   "sha": "da8fb4fc357231ca1e6fc663e4f38aaf2648a1a0",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "Sunagatov/Iced-Latte-Frontend",
@@ -27,7 +27,7 @@
  {
   "repo": "MarcosCamara01/ecommerce-template",
   "sha": "9e70bd3a1077656840bbddacfda38ed235ef5a11",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "connorgallopo/Tracearr",
@@ -38,7 +38,7 @@
  {
   "repo": "dittofeed/dittofeed",
   "sha": "91277939a9afcee797ab2562025f6b02d823b00c",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "yourselfhosted/slash",
@@ -48,7 +48,7 @@
  {
   "repo": "Grashjs/cmms",
   "sha": "e27599803ad37c1972d9ecc85312423d8c113bcc",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "superloglabs/superlog",
@@ -59,7 +59,7 @@
  {
   "repo": "denho/faved",
   "sha": "50263ab016a63a38342b127925a582367ce0f42e",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "eyeix/meilisearch-ui",
@@ -69,7 +69,7 @@
  {
   "repo": "saleor/storefront",
   "sha": "e6d340a5173a0bad79f5105698b6d22a0fa96feb",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "AnthonyGress/lab-dash",
@@ -79,7 +79,7 @@
  {
   "repo": "pdovhomilja/nextcrm-app",
   "sha": "7929954329b4775aaf007c42e37eac93ff0567de",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "Yooooomi/your_spotify",
@@ -89,7 +89,7 @@
  {
   "repo": "chriswritescode-dev/opencode-manager",
   "sha": "d24bcb5685abf3f7ddac6b1cdb5dd7f3140f11fa",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "keyshade-xyz/keyshade",
@@ -99,7 +99,7 @@
  {
   "repo": "w3bdesign/nextjs-woocommerce",
   "sha": "2cc66e33708db6d23a09aad389e085e95d26b490",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "MauriceNino/dashdot",
@@ -109,7 +109,7 @@
  {
   "repo": "Afilmory/afilmory",
   "sha": "5c9d75904114519272b279e9993a6b4831b8701e",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "mkbula/qbitwebui",
@@ -119,7 +119,7 @@
  {
   "repo": "frappe/raven",
   "sha": "765aea5828b524532cdbf9b44a2616fda9f7596c",
-  "set": "held"
+  "set": "open"
  },
  {
   "repo": "stumpapp/stump",
@@ -130,6 +130,71 @@
  {
   "repo": "drivebase/drivebase",
   "sha": "665aa7f9d76f5ec44a33ad01138548cba74ee363",
+  "set": "open"
+ },
+ {
+  "repo": "hubtype/botonic",
+  "sha": "2ff0dd455fdce5ba3e17dd3551dfa20fd5644f22",
+  "set": "held"
+ },
+ {
+  "repo": "OpenBeta/open-tacos",
+  "sha": "aa0d3f47df636e87153f619e219768e574bfcd82",
+  "set": "held"
+ },
+ {
+  "repo": "kazeyukiro/3m-ui",
+  "sha": "0b539e4e59c3e89817326f6466d13808018ab414",
+  "set": "held"
+ },
+ {
+  "repo": "linbei0/EcomGen",
+  "sha": "e70091a4d4d94149aa00b959a628706ef3baad90",
+  "set": "held"
+ },
+ {
+  "repo": "RGJorge/ContainerFlow",
+  "sha": "d187b97d7cab90de6cf5b8fb719cc3c7837ccbce",
+  "set": "held"
+ },
+ {
+  "repo": "shaongitbd/doory",
+  "sha": "87eefdac93e1ad91e193a5f5c754ac33b7ba31ef",
+  "set": "held"
+ },
+ {
+  "repo": "realchendahuang/FlareMo",
+  "sha": "321bb4634f777d6f0326b55252beecd19c96e064",
+  "set": "held"
+ },
+ {
+  "repo": "c15t/c15t",
+  "sha": "e0a8a502f9d259459420c781c741c5d5c32f514c",
+  "set": "held"
+ },
+ {
+  "repo": "chaskiq/chaskiq",
+  "sha": "9ea9bc5dc29570e64aa123b04a99acb0146d492d",
+  "set": "held"
+ },
+ {
+  "repo": "brendan-appstart/bead-me-up-scotty",
+  "sha": "ab2fd9648d78c595399ba8caf023b6624899594d",
+  "set": "held"
+ },
+ {
+  "repo": "dodopayments/billingsdk",
+  "sha": "fc8e4b07e45b26fbc08b6480e8bce3fbad01c678",
+  "set": "held"
+ },
+ {
+  "repo": "flyl1u/fly-island",
+  "sha": "3ac0682ca8b6fc62435f2507519717a452fe5043",
+  "set": "held"
+ },
+ {
+  "repo": "letterpad/letterpad",
+  "sha": "b48f5629e5794b05d8594fc9a9fb26ffc553b593",
   "set": "held"
  }
 ]
