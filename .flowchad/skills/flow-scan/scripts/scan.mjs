@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MapError, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { page } from './page.mjs';
-import { Scan, worth } from './rules.mjs';
+import { Scan, TOO_LARGE, worth } from './rules.mjs';
 import { at, plain, Repo } from './source.mjs';
 
 export const RULES = {
@@ -81,7 +81,9 @@ function trouble(read, s) {
   if (!s.components && !s.seen.handlers) return 'No React or Preact component and no page script was found.';
   if (broken(read) > read.files) return 'More files failed to parse than were read.';
   if (!read.asks && !s.seen.requests.size) return 'No request to a server was found, so there is no failure to follow.' + (read.offScreen ? ` ${many(read.offScreen, 'place that asks', 'places that ask')} one ${read.offScreen === 1 ? 'is' : 'are'} in code for a server or in scripts, and no screen led there.` : '');
-  if (!s.seen.requests.size && !s.seen.queries) return `${many(read.asks, 'place')} in it ${read.asks === 1 ? 'asks' : 'ask'} a server, and the scan could not reach any from a screen.`;
+  // A part given up as too large is said here as well: the doubts are not printed under this line.
+  const large = [...s.unsure].filter(([why]) => TOO_LARGE.test(why)).flatMap(([, places]) => [...places.values()].map((p) => p.at)).sort();
+  if (!s.seen.requests.size && !s.seen.queries) return `${many(read.asks, 'place')} in it ${read.asks === 1 ? 'asks' : 'ask'} a server, and the scan could not reach any from a screen${large.length ? `: ${many(large.length, 'part')} of it ${large.length === 1 ? 'was' : 'were'} too large to work through (${some(large)})` : ''}.`;
   return null;
 }
 
