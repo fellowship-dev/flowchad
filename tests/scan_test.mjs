@@ -1637,7 +1637,7 @@ export default function Cup() { const [error, setError] = useState(null); const 
 // An axios client whose interceptor does `fail` with every failure, and two pages that send through it: `caught` is what their own catch does.
 const THROUGH = (fail, caught = '', more = '') => { const page = (name) => `import { toast } from 'sonner'; import { api } from './api';
 export const ${name} = () => <button onClick={async () => { try { await api.post('/${name}', {}); toast.success('Saved the ${name}'); } catch (e) { ${caught} } }}>Save ${name}</button>;`;
-  return { 'src/api.ts': `import axios from 'axios'; import { toast } from 'sonner'; export const api = axios.create({});\n${more}api.interceptors.response.use((r) => r, ${fail});\n`, 'src/Cup.tsx': page('cup'), 'src/Mug.tsx': page('mug') }; };
+  return { 'src/api.ts': `import axios from 'axios'; import { toast } from 'sonner'; export const api = axios.create({});\n${more}api.interceptors.response.use((r) => r, ${fail});\n`, 'src/Cup.tsx': page('Cup'), 'src/Mug.tsx': page('Mug') }; };
 const WHY = '// a request that was called off must not look like a lost server\n'; const AXIOS = { react: '19', axios: '1', sonner: '2' };
 const PASSED_ON = {
   'on its last line': `(error) => { ${WHY} return Promise.reject(error); }`,
@@ -1648,7 +1648,7 @@ const PASSED_ON = {
   'unless it can be asked again': `async (error) => { ${WHY} if (error.config.again) return api(error.config); return Promise.reject(error); }`,
   'by a throw on one way': `(error) => { ${WHY} if (error.config.slow) throw new Error('too slow'); return Promise.reject(error); }`,
 };
-for (const [how, fail] of Object.entries(PASSED_ON)) test(`an axios interceptor that hands the failure on ${how}: each page that says nothing is named, one that tells is not`, ({ app, scan }) => {
+for (const [how, fail] of Object.entries(PASSED_ON)) test(`an axios interceptor that hands the failure on, ${how}: each page that says nothing is named, one that tells is not`, ({ app, scan }) => {
   const found = app(THROUGH(fail), AXIOS); const r = scan(); assert.deepEqual(found.map((f) => [f.file, f.kind]).sort(), [['src/Cup.tsx', 'quiet'], ['src/Mug.tsx', 'quiet']], JSON.stringify([found, r.aside].map((l) => l.map((f) => f.says)))); assert.deepEqual(r.aside, []);
   none(app(THROUGH(fail, "toast.error('That did not work');"), AXIOS)); assert.deepEqual(scan().aside, []);
 });
