@@ -127,22 +127,12 @@ export class Scan {
     this.settleQueries(); m.provided = !this.went.over;
     m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
     this.loose(); this.afterwards();
-    this.links(); this.deadStates(); this.leftovers(); this.oneCause(); this.sites();
+    this.links(); this.deadStates(); this.oneCause(); this.sites();
     for (const f of this.findings.values()) f.says = (typeof f.says === 'function' ? f.says(f) : f.says).replaceAll(GAP, '…');
     // A write that mostly follows another is housekeeping, not what the person asked for.
     for (const f of this.findings.values()) if (f.kind === 'quiet' && f.after && f.mains.size * 2 < f.acts.size) Object.assign(f, { harm: 2, final: false });
     for (const f of this.findings.values()) if (f.after) f.says += f.acts.size > 1 ? ` It runs after ${f.acts.size} different actions, ${f.after} among them.` : ` It runs after ${f.after}.`;
     return this;
-  }
-  // A fault in a component that no file uses meets nobody, unless a framework finds that file another way: a doubt.
-  leftovers() {
-    if (!this.reach.any) return; const mods = new Map([...this.repo.modules.values()].map((m) => [m.file, m]));
-    for (const [key, f] of this.findings) {
-      if (f.screens.length) continue;
-      const from = [...f.acts].filter(Boolean).map((p) => mods.get(p.replace(/:\d+$/, ''))); if (!from.length) from.push(f.node.mod);
-      if (from.some((m) => !m || this.repo.used(m))) continue;
-      this.findings.delete(key); this.doubt('a fault in a component that no file of this repository uses, so perhaps nobody meets it', f.node, f.final);
-    }
   }
   // Places in the code that ask a server, and how many of them a screen or a handler led to. Those of a server or a
   // script are only counted, unless a screen led there.
@@ -524,12 +514,13 @@ export class Scan {
       if (q.aside) { this.unsureOf('a request sent on the way out (keepalive) or put in the query cache by hand, so its failure was not judged', q); continue; }
       if (measures(q)) { this.unsureOf('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', q); continue; }
       let noticed = false; for (const how of q.http ? ['fail', 'http'] : ['fail']) {
-        const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
+        let looked = false; const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); }, look: () => { looked = true; } };
         const bad = this.together(mode, (x) => call(x, (m) => [...m.mutations.values()].filter((s) => s.v === 'error')), q, good);
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
+        // Nobody looks at what a read answered (a token that comes as a cookie), so an error in it stops nothing: the write after it is sent all the same, and judged by itself.
+        if (how === 'http' && !q.write && !looked && asked.some((x) => x.write) && !bad.log.some((e) => [e.val, e.data, ...(e.args || [])].some((v) => v?.k && /\bresponse\b/.test(this.m.ser(v))))) { this.unsureOf('a read before a write, whose answer the code does not look at', q); continue; }
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
-        if (how === 'http' && !q.write && asked.some((x) => x.write) && this.same(bad, fine, q)) continue;
         const heard = this.heard(bad, fine, r, h, q);
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
         if (heard.told) { noticed = heard.says; this.seen.told++; if (q.write) this.seen.toldWrites++; if (!stuck) continue; }
@@ -540,13 +531,6 @@ export class Scan {
       if (r && q.theirs !== true && q.what !== 'chat' && q === asked.find((x) => x.write)) this.twice(h, r, q);
     }
     return good.handlers;
-  }
-
-  // Does the press do the same whether a read is answered with an error or as it should be? Then nobody looks at that
-  // answer (a token fetched into a cookie), and what the press is for is sent all the same and judged by itself.
-  same(bad, fine, q) {
-    const did = (run) => run.log.filter((e) => e.type !== 'request' || e.key !== q.key).map((e) => `${e.type} ${e.key ?? ''} ${e.node ? spot(e.node) : ''} ${[e.val, e.data, ...(e.args || [])].map((v) => (v?.k ? this.m.ser(v) : '')).join()}`).join('\n');
-    return did(bad) === did(fine);
   }
 
   // A lost connection goes untold or leaves the screen busy. Does a server's error do the same? A fetch wrapper may tell
@@ -969,10 +953,20 @@ function now(m) { const out = new Map(); for (const j of m.journals) for (const 
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };
 // What is drawn when the request is sent: a button that says “Update” or “Activate” by the state that also decides what it does.
 const drawnAt = (tree, given) => tree.flatMap((n) => (n.t === 'if' && typeof given.get(n.c?.key) === 'boolean' ? drawnAt(given.get(n.c.key) !== !!n.c.neg ? n.a : n.b, given) : n.kids ? [{ ...n, kids: drawnAt(n.kids, given) }] : [n]));
-// The buttons that send a form: those that say so, or, where none does, those that do not say another thing.
+// The buttons that send a form: all but those that say they are for something else, or whose own press calls the sending off.
 function senders(kids) {
-  const all = nodes(kids, (n) => /button|submit/i.test(n.name) && !/^(?:button|reset)$/.test(n.props?.get('type')?.v)); const say = all.filter((n) => n.props?.get('type')?.v === 'submit');
-  return say.length ? say : all;
+  return nodes(kids, (n) => /button|submit/i.test(n.name) && !/^(?:button|reset)$/.test(n.props?.get('type')?.v) && !(n.props?.get('type')?.v !== 'submit' && prevents(n.props?.get('onClick'))));
+}
+// Does this function call preventDefault, itself or in a function of the same file that it calls by name?
+function prevents(fn, deep = 1) {
+  if (!fn?.node?.mod) return false; let yes = false;
+  visit(fn.node, (n) => {
+    if (n.type !== 'CallExpression') return !yes; const c = n.callee;
+    if (c.property?.name === 'preventDefault') yes = true;
+    else if (deep && c.type === 'Identifier') { let e = fn.env; while (e && !e.vars.has(c.name)) e = e.parent; const to = e?.vars.get(c.name)?.v; if (to?.k === 'fn' && prevents(to, 0)) yes = true; }
+    return !yes;
+  });
+  return yes;
 }
 function labelOf(h, q) {
   if (!h.label && h.el?.t === 'el' && q?.given?.size) { const then = labelOf({ ...h, el: { ...h.el, kids: drawnAt(h.el.kids, q.given) } }); if (then) return then; } // a picture then: it goes by its other words

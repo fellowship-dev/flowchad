@@ -199,16 +199,27 @@ function router(m) {
 
 // ---------- React, Preact and signals ----------
 
-// A flag that says “still on the screen”: a ref that starts at false and that an effect of the same component sets to true
-// first of all. Whoever presses a button sees a screen whose effects have run.
+// A flag that says “still on the screen”: a ref that starts at false, that an effect run once sets to true before anything
+// else, and that only that effect's clean-up writes again. Whoever presses a button sees a screen whose effects have run.
 function raised(node) {
-  let name = null; let home = null; const at = (n) => n.start <= node.start && n.end >= node.end;
-  visit(node.mod.ast.program, (n) => { if (!at(n)) return false; if (n.type === 'VariableDeclarator' && n.init === node) name = n.id.name; if (n !== node && /Function/.test(n.type)) home = n; return true; });
-  let yes = false; if (name && home) visit(home, (n) => {
-    if (n.type === 'CallExpression' && /^use(?:Layout)?Effect$/.test(called(n).split('.').pop()) && n.arguments[0]?.body?.type === 'BlockStatement') yes ||= n.arguments[0].body.body.some((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.left.object?.name === name && s.expression.left.property?.name === 'current' && s.expression.right.value === true);
-    return !yes;
+  let name = null; let home = null;
+  visit(node.mod.ast.program, (n) => {
+    if (n.start > node.start || n.end < node.end) return false;
+    if (n.type === 'VariableDeclarator' && n.init === node) name = n.id.name;
+    if (n !== node && /Function/.test(n.type)) home = n;
+    return true;
   });
-  return yes;
+  if (!name || !home) return false;
+  const writes = (n) => { const all = []; visit(n, (x) => { if ((x.type === 'AssignmentExpression' && isFlag(x.left)) || (x.type === 'UpdateExpression' && isFlag(x.argument))) all.push(x); return true; }); return all; };
+  const isFlag = (x) => x.object?.name === name && x.property?.name === 'current';
+  let up = null; let down = null;
+  visit(home, (n) => {
+    const [fn, deps] = n.type === 'CallExpression' && /^use(?:Layout)?Effect$/.test(called(n).split('.').pop()) ? n.arguments : []; const body = fn?.body?.body;
+    const first = Array.isArray(body) && deps?.type === 'ArrayExpression' && !deps.elements.length ? body[0]?.expression : null;
+    if (first?.type === 'AssignmentExpression' && isFlag(first.left) && first.right.value === true) { up = first; const last = body[body.length - 1]; down = last.type === 'ReturnStatement' ? last.argument : null; }
+    return !up;
+  });
+  return !!up && writes(home).length === 1 + (down ? writes(down).length : 0);
 }
 const effect = (m) => (a, node) => { if (isFn(a[0])) m.effects.push({ fn: a[0], node, deps: a[1], frames: m.frames.slice(), contexts: m.contexts.slice(), assume: new Map(m.assume) }); return UNDEF; };
 function setter(m, slot) { return slot.setter ||= native(`set ${slot.name || 'state'}`, ([v = UNDEF], node) => { m.setState(slot, isFn(v) ? m.callValue(v, [m.readState(slot)], node, null) : v, node); return UNDEF; }); }

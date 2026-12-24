@@ -2231,7 +2231,11 @@ test('a “still here” flag that an effect raises is up when somebody presses'
 export function Cup() { const here = useRef(${start}); useEffect(() => { ${raise} return () => { here.current = false; }; }, []);
   return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { if (!here.current) return; toast.error('Could not save'); } }}>Save</button>; }`;
   app(cup('false', 'here.current = true;'), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
-  only(app(cup('false', 'if (window.wide) here.current = true;'), { react: '19', sonner: '1' }), 'quiet'); // not always, so it is not taken for up
+  for (const raise of ['if (window.wide) here.current = true;', 'here.current = true; here.current = false;', 'if (!window.wide) return; here.current = true;']) only(app(cup('false', raise), { react: '19', sonner: '1' }), 'quiet'); // not always, so it is not taken for up
+  only(app(`import { useEffect, useRef, useState } from 'react';
+export function Cups() { const did = useRef(false); const [cups, setCups] = useState([]); useEffect(() => { if (did.current) return; did.current = true;
+  const load = async () => { try { const r = await fetch('/api/cups'); setCups(await r.json()); } catch (e) { console.error(e); } }; load(); }, []);
+  return <main>{cups.length === 0 ? <p>No cups yet</p> : cups.map((c) => <p key={c.id}>{c.name}</p>)}</main>; }`, { react: '19' }), 'none'); // a flag that says “done once” is down the first time
 });
 
 test('a read before the write whose answer nobody looks at is not the fault', ({ app, scan }) => {
@@ -2239,7 +2243,10 @@ test('a read before the write whose answer nobody looks at is not the fault', ({
 export function Cup() { const [bad, setBad] = useState(''); return <>{bad && <p role="alert">{bad}</p>}<button onClick={async () => { setBad(''); try {
   const t = await fetch('/api/token'); ${after} toast.success('Saved'); } catch (e) { setBad('Could not save'); } }}>Save</button></>; }`;
   app(send("const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no');"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
-  app(send("const list = await t.json(); const r = await fetch('/api/cup', { method: 'POST', body: list.id }); if (!r.ok) throw new Error('no');"), { react: '19', sonner: '1' }); assert.equal(scan().findings.length, 1); // what it says is used
+  const write = (a = "'/api/cup'", more = '') => `const r = await fetch(${a}, { method: 'POST'${more} }); if (!r.ok) throw new Error('no');`;
+  for (const used of [write("'/api/cup'", ', body: list.id'), write('`/api/cup/${list.id}`'), write("'/api/cup'", ", headers: { 'X-Token': list.token }"), `localStorage.setItem('list', list.id); ${write()}`, `await navigator.clipboard.writeText(list.id).catch(() => {}); ${write()}`]) {
+    app(send(`const list = await t.json(); ${used}`), { react: '19', sonner: '1' }); assert.ok(scan().findings.some((f) => f.kind === 'done'), used); // what it says is used
+  }
   app(send("await fetch('/api/cup', { method: 'POST' });"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings.map((f) => f.kind), ['done']); // the write itself still counts
 });
 
@@ -2251,14 +2258,7 @@ export function Cup() { const [busy, setBusy] = useState(false); const [bad, set
     {bad && <p>Could not save</p>}<Button ${off} type="submit">Create cup</Button><Button onClick={(e) => { e.preventDefault(); }}>GitHub</Button></form>; }`;
   app(form('disabled={busy}'), { react: '19' }); assert.deepEqual(scan().findings, []);
   app(form(''), { react: '19' }); assert.match(scan().findings[0].says, /^Sending the form with “Create cup” twice/);
-});
-
-test('a fault in a component that no file uses is a doubt', ({ app, scan }) => {
-  const del = "() => <button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch {} }}>Delete cup</button>;"; const files = (more) => ({ 'src/main.jsx': `import { createRoot } from 'react-dom/client'; import { createBrowserRouter, RouterProvider } from 'react-router-dom'; import { Home } from './Home';
-createRoot(document.body).render(<RouterProvider router={createBrowserRouter([{ path: '/', element: <Home /> }])} />);`, 'src/Home.jsx': `${more} export const Home = () => <p>Hello</p>;`, 'src/old/Cup.jsx': `export const Cup = ${del}` });
-  const deps = { react: '19', 'react-router-dom': '7' };
-  app(files(''), deps); let s = scan(); assert.deepEqual(s.findings, []); assert.match(s.unsure.map((u) => u.why).join(), /no file of this repository uses/);
-  for (const more of ["import './old/Cup';", 'export const load = (n) => import(`./old/${n}`);']) { app(files(more), deps); s = scan(); assert.deepEqual(s.findings.map((f) => f.kind), ['quiet'], more); }
+  for (const click of ['', 'onClick={() => { window.more = 1; }}']) { app(form('disabled={busy}').replace(/<Button onClick.*?<\/Button>/, `<Button ${click}>Create and add another</Button>`), { react: '19' }); assert.deepEqual(scan().findings.map((f) => f.kind), ['twice'], click); } // this one sends it too
 });
 
 test('bad input: no folder, an unknown option', ({ put, run }) => {

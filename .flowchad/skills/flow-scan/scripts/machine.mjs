@@ -770,7 +770,7 @@ export class Machine {
       case 'lit': return v.v == null ? this.crash(v, name, node) : member(this, v, name, node);
       case 'cond': { const side = (x) => () => { x = this.settle(x); return nullish(x) ? UNDEF : this.get(x, name, node); }; return this.choose(v.c, side(v.a), side(v.b)); }
       case 'obj': {
-        const s = v.props.get(String(name));
+        if (v === this.mode?.answer) this.mode.look?.(); const s = v.props.get(String(name));
         if (s) { if (s.from) return this.read(s, name); const x = this.readSlot(s); return x === undefined ? UNDEF : x; }
         return v.open ? this.prop(v.id || 'object', name) : v.cls && member(this, v, name, node) || UNDEF;
       }
@@ -968,7 +968,7 @@ export class Machine {
       case 'pause': return PENDING;
       case 'full': return ok(value ?? full);
       case 'none': return ok(none ?? { k: 'empty', id: `answer@${spot(node)}` });
-      case 'http': return http ? ok(http, true) : fail(bad);
+      case 'http': if (http) this.mode.answer = http; return http ? ok(http, true) : fail(bad);
       default: return err && err !== true ? { ...ok(err), f: true } : fail(bad);
     }
   }
