@@ -1,0 +1,132 @@
+[
+ {
+  "repo": "nextacular/nextacular",
+  "sha": "06bee752a0423faa2ba0217ea2fedd719a52bda9",
+  "set": "open"
+ },
+ {
+  "repo": "Rabithua/Rote",
+  "sha": "a9ca5bd570a7b3595cc7604a2fff02d7a9cc8839",
+  "set": "held"
+ },
+ {
+  "repo": "boxyhq/saas-starter-kit",
+  "sha": "abc9b686823cbfb4973c79bc36fea37a3244be6c",
+  "set": "open"
+ },
+ {
+  "repo": "Alice39s/kuma-mieru",
+  "sha": "da8fb4fc357231ca1e6fc663e4f38aaf2648a1a0",
+  "set": "held"
+ },
+ {
+  "repo": "Sunagatov/Iced-Latte-Frontend",
+  "sha": "eb86ef615da60f65fda709bf803c097f61a0ec7b",
+  "set": "open"
+ },
+ {
+  "repo": "MarcosCamara01/ecommerce-template",
+  "sha": "9e70bd3a1077656840bbddacfda38ed235ef5a11",
+  "set": "held"
+ },
+ {
+  "repo": "connorgallopo/Tracearr",
+  "sha": "431ea5cf91bba2b194d1c2fa10e83330e702941c",
+  "set": "open"
+ },
+ {
+  "repo": "dittofeed/dittofeed",
+  "sha": "91277939a9afcee797ab2562025f6b02d823b00c",
+  "set": "held"
+ },
+ {
+  "repo": "yourselfhosted/slash",
+  "sha": "e5a4508b797a5fbdd7c633146152b14a5aba9061",
+  "set": "open"
+ },
+ {
+  "repo": "Grashjs/cmms",
+  "sha": "e27599803ad37c1972d9ecc85312423d8c113bcc",
+  "set": "held"
+ },
+ {
+  "repo": "superloglabs/superlog",
+  "sha": "2b762abcfd0c59eec353b1ccd1c405f41d76b7ba",
+  "set": "open"
+ },
+ {
+  "repo": "denho/faved",
+  "sha": "50263ab016a63a38342b127925a582367ce0f42e",
+  "set": "held"
+ },
+ {
+  "repo": "eyeix/meilisearch-ui",
+  "sha": "ed8a2da42e1209d43e5b190e74617bb5360ce6ad",
+  "set": "open"
+ },
+ {
+  "repo": "saleor/storefront",
+  "sha": "e6d340a5173a0bad79f5105698b6d22a0fa96feb",
+  "set": "held"
+ },
+ {
+  "repo": "AnthonyGress/lab-dash",
+  "sha": "fa817bffa52d6dfa6fb4f55427aba51f9601d2a2",
+  "set": "open"
+ },
+ {
+  "repo": "pdovhomilja/nextcrm-app",
+  "sha": "7929954329b4775aaf007c42e37eac93ff0567de",
+  "set": "held"
+ },
+ {
+  "repo": "Yooooomi/your_spotify",
+  "sha": "fdd81ef89119159eac375fa2422d83e1765cff5e",
+  "set": "open"
+ },
+ {
+  "repo": "chriswritescode-dev/opencode-manager",
+  "sha": "d24bcb5685abf3f7ddac6b1cdb5dd7f3140f11fa",
+  "set": "held"
+ },
+ {
+  "repo": "keyshade-xyz/keyshade",
+  "sha": "840cf2c9f6e0a471f6b8191cbd6a94fe0aa60ffe",
+  "set": "open"
+ },
+ {
+  "repo": "w3bdesign/nextjs-woocommerce",
+  "sha": "2cc66e33708db6d23a09aad389e085e95d26b490",
+  "set": "held"
+ },
+ {
+  "repo": "MauriceNino/dashdot",
+  "sha": "5208c8b851211421fe7dffd0679274312d1c360c",
+  "set": "open"
+ },
+ {
+  "repo": "Afilmory/afilmory",
+  "sha": "5c9d75904114519272b279e9993a6b4831b8701e",
+  "set": "held"
+ },
+ {
+  "repo": "mkbula/qbitwebui",
+  "sha": "a45d1d4ba7e2e4098e3197dd2fb843c9913842ef",
+  "set": "open"
+ },
+ {
+  "repo": "frappe/raven",
+  "sha": "765aea5828b524532cdbf9b44a2616fda9f7596c",
+  "set": "held"
+ },
+ {
+  "repo": "stumpapp/stump",
+  "sha": "5e0d290efc60504e6c5f76d68713e601b1739fda",
+  "set": "open"
+ },
+ {
+  "repo": "drivebase/drivebase",
+  "sha": "665aa7f9d76f5ec44a33ad01138548cba74ee363",
+  "set": "held"
+ }
+]
