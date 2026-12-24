@@ -198,7 +198,8 @@ export class Scan {
   handed() {
     const uses = new Map(); const made = new Map();
     for (const mod of this.repo.modules.values()) { for (const [name, s] of mod.env?.vars || []) if (!s.from && s.v?.k === 'fn' && /^[A-Z]/.test(name)) made.set(name, (made.get(name) || 0) + 1);
-      visit(mod.ast.program, (n) => { if (n.type !== 'JSXOpeningElement' || n.name.type !== 'JSXIdentifier' || !/^[A-Z]/.test(n.name.name)) return true;
+      visit(mod.ast.program, (n, up) => { if (n.type === 'Identifier' && /^[A-Z]/.test(n.name) && ((up?.type === 'ObjectProperty' && up.value === n) || up?.type === 'JSXExpressionContainer' || (up?.type === 'CallExpression' && up.arguments[0] === n && /createElement$/.test(called(up))))) uses.set(n.name, new Set()); // handed on as it is, to a router say: nobody gives it anything there
+        if (n.type !== 'JSXOpeningElement' || n.name.type !== 'JSXIdentifier' || !/^[A-Z]/.test(n.name.name)) return true;
         const here = new Set(n.attributes.filter((a) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(a.name.name) && /^(?:ArrowFunction|Function)Expression$/.test(a.value?.expression?.type)).map((a) => a.name.name)); const was = uses.get(n.name.name);
         uses.set(n.name.name, was ? new Set([...was].filter((x) => here.has(x))) : here); return true; }); }
     return (label) => Object.fromEntries(made.get(label) === 1 ? [...uses.get(label) || []].map((n) => [n, sym(`props of ${label}.${n}`, { t: true })]) : []);

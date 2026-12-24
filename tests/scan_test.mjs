@@ -2081,7 +2081,7 @@ test('what is drawn only where two things hold is pressed with each of them know
 test('a component drawn alone has the functions that every place gives it', ({ app, scan }) => {
   const rail = "export function Rail({ onSend }) { const go = async () => { if (onSend) { onSend('x'); return; } try { await fetch('/api/x', { method: 'POST' }); } catch {} }; return <button onClick={go}>Send</button>; }";
   const page = (two = '') => app({ 'src/Rail.tsx': rail, 'src/Page.tsx': `import { Rail } from './Rail';\nexport const Page = () => <main><Rail onSend={async (p) => { try { const r = await fetch('/api/p', { method: 'POST', body: p }); if (!r.ok) throw 1; } catch { alert('No'); } }} />${two}</main>;` });
-  page(); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []); page('<Rail />'); assert.equal(scan().findings.find((f) => f.kind === 'quiet')?.line, 1);
+  page(); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []); for (const other of ['<Rail />', '<Show as={Rail} />']) { page(other); assert.equal(scan().findings.find((f) => f.kind === 'quiet')?.line, 1); }
 });
 
 test('a button is named as it is drawn when it sends', ({ app, scan }) => {
