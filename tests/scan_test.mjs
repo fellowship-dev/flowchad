@@ -1467,6 +1467,17 @@ export default function Cups() { const [list, setList] = useState([]); const [er
   put('src/Cups.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => f.kind === 'quiet-read'), JSON.stringify(r.findings)); assert.doesNotMatch(JSON.stringify(r.findings.map((f) => f.says)), /axios|create/);
 });
 
+test('an axios interceptor that signs in again after a 401 and passes the rest on hides nothing', ({ put, scan }) => {
+  put('package.json', { dependencies: { react: '19', axios: '1' } }); put('src/client.ts', "import axios from 'axios'; export const api = axios.create({ timeout: 5 });");
+  put('src/Auth.tsx', `import { useEffect } from 'react'; import { api } from './client';
+export default function Auth({ children }) { useEffect(() => { const id = api.interceptors.response.use((r) => r, async (error) => { const was = error.config; if (!was) { throw error; }
+  if (error.response?.status === 401 && !was.again) { was.again = true; await api.post('/api/refresh'); return api.request(was); } throw error; }); return () => api.interceptors.response.eject(id); }, []); return <>{children}</>; }`);
+  const page = (caught) => `import { useState } from 'react'; import { api } from './client';
+export default function Cup() { const [error, setError] = useState(null); const save = async () => { setError(null); try { await api.post('/api/cups', {}); } catch { ${caught} } }; return <div>{error && <p>{error}</p>}<button onClick={save}>Save cup</button></div>; }`;
+  put('src/Cup.tsx', page("setError('Failed to save the cup.');")); let r = scan(); assert.deepEqual(r.findings.map((f) => f.says), []); assert.ok(!r.unsure.some((u) => u.where.some((w) => w.startsWith('src/Cup'))), JSON.stringify(r.unsure));
+  put('src/Cup.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /Save cup/.test(f.says)), JSON.stringify(r.unsure));
+});
+
 test('what a screen loads once somebody is signed in is followed, though the store starts with nobody', ({ put, scan }) => {
   put('package.json', { dependencies: { react: '19', zustand: '5' } });
   put('src/auth.ts', "import { create } from 'zustand'; export const useAuth = create((set) => ({ status: 'loading', user: null, signIn: (user) => set({ status: 'in', user }) }));");

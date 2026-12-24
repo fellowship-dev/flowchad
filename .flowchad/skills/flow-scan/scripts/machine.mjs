@@ -713,7 +713,7 @@ export class Machine {
   prop(id, name, of = {}) { const s = this.heap.get(`${id}.${String(name)}`); if (s) this.reads?.add(s); if (s && s.v !== null) return s.v;
     if (of.whole && of.from && of.from !== 'axios' && !/^(?:message|name|stack|cause)$/.test(String(name))) return MISSING; // a plain error, given nothing more
     if (of.err && /^the error\b/.test(id) && /^(?:status|statusCode|httpStatus)$/.test(String(name))) return BROKEN;
-    return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && /^(?:message|name|stack)$/.test(String(name)) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
+    return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && (/^(?:message|name|stack)$/.test(String(name)) || (of.from === 'axios' && name === 'config')) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
   crash(v, name, node) { throw new Thrown(ERROR, { node, name }); }
 
   assign(target, v, env) {
