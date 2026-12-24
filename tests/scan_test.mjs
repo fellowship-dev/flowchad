@@ -2100,10 +2100,14 @@ test('what a press adds to an object is gone from it on the next screen', ({ app
   assert.equal(o.props.get('x').v.k, 'cond'); both.open(); both.put(o, 'y', lit(1), null); both.close(); assert.deepEqual([...o.props.keys()], ['x']);
 });
 
-test('a panel opened by an early press does not set how it starts on the next screen', ({ app }) => {
-  const dialog = "function Dlg({ start }) { const [show, setShow] = useState(start); return <div>{show && <p>Could not save</p>}<button onClick={async () => { setShow(false); try { const r = await fetch('/save', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { setShow(true); } }}>Go</button></div>; }";
-  const said = (first) => app(`import { useRef, useState } from 'react';\nimport { useQuery } from '@tanstack/react-query';\nimport { createRoot } from 'react-dom/client';\n${dialog}\nexport function One() { return <main><button onClick={() => { ${first} }}>Open</button></main>; }\nexport function Two() { const { data, error } = useQuery({ queryKey: ['x'], queryFn: () => fetch('/x').then((r) => r.json()) }); return <main><Dlg start={false} />{error && <p>Could not load</p>}{data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>}</main>; }`).map((f) => `${f.kind} ${f.says}`);
-  assert.deepEqual(said("createRoot(document.getElementById('d')).render(<Dlg start={true} />);"), said(''));
+test('what an early press leaves behind is not there for the screens drawn after it', ({ app }) => {
+  const orders = (more, says) => `export function Two() { const { data, error } = useQuery({ queryKey: ['x'], queryFn: () => fetch('/x').then((r) => r.json()) }); return <main>${more}{error && ${says}<p>Could not load</p>}{data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>}</main>; }`;
+  const said = (top, press, two, end = '') => app(`import { useState } from 'react';\nimport { useQuery } from '@tanstack/react-query';\nimport { createRoot } from 'react-dom/client';\n${top}\nexport function One() { return <main><button onClick={() => { ${press} }}>Open</button></main>; }\n${two}\n${end}`).map((f) => `${f.kind} ${f.says}`);
+  // The first value of a state: a panel that starts otherwise on the next screen.
+  const panel = "function Dlg({ start }) { const [show, setShow] = useState(start); return <div>{show && <p>Could not save</p>}<button onClick={async () => { setShow(false); try { const r = await fetch('/save', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { setShow(true); } }}>Go</button></div>; }";
+  for (const [one, two] of [[true, false], [false, true]]) assert.deepEqual(said('', `createRoot(document.getElementById('d')).render(<Dlg start={${one}} />);`, orders(`<Dlg start={${two}} />`, ''), panel), said('', '', orders(`<Dlg start={${two}} />`, ''), panel));
+  // What is in a list.
+  assert.deepEqual(said('const seen = [];', 'seen.push(1);', orders('', 'seen.length === 0 && ')), said('const seen = [];', '', orders('', 'seen.length === 0 && ')));
 });
 
 test('past half of the memory all that is kept is let go, and below it nothing is', () => {

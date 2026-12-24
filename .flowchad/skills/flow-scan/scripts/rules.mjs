@@ -578,12 +578,14 @@ export class Scan {
     try { return sameValue(k.h.fn, h.fn, [k.h.turn, h.turn]); } catch (e) { if (!(e instanceof RangeError)) throw e; return false; }
   }
   // A screen that loads nothing itself and whose buttons ask, change and open nothing leaves nothing to judge, and most
-  // are like that: they are found while they are drawn, and not drawn again. What this makes and learns on the way (who
-  // tells of failures; the first value of a state, a ref or a mutation) is taken out again: other screens are still to be drawn.
+  // are like that: they are found while they are drawn, and not drawn again. Other screens are still to be drawn, so what a
+  // press leaves behind (who tells of failures; the first value of a state, a ref or a mutation; what is in a list) is taken
+  // out again. A screen whose buttons left any of it is pressed later, in its turn, as the next ones may meet it then.
   idles(r) {
     if (r.effect || r.tooMuch || !r.handlers || r.effects.some((e) => e.frames.length <= 1)) return;
     const { telling, tellers, states, boxes, heap, mutations } = this.m;
     const sizes = [telling, tellers, states, boxes, heap, mutations].map((x) => [x, x.size]);
+    const left = this.m.left = [];
     const was = this.learnt();
     const { now } = this;
     const ids = new Set();
@@ -594,11 +596,14 @@ export class Scan {
       ids.add(id);
       this.now = h.node;
       const got = this.tap(h, null, null, kept);
-      return !got.tooMuch && !got.handlers.length && !got.log.some((e) => e.type === 'request' || e.type === 'mutate') && telling.size === kept.told && this.learnt() === was;
+      return !got.tooMuch && !got.handlers.length && !got.log.some((e) => e.type === 'request' || e.type === 'mutate') && this.learnt() === was;
     });
     this.now = now;
+    this.m.left = null;
+    const clean = !left.length && sizes.every(([all, size]) => all.size === size);
+    for (const undo of left.reverse()) undo();
     for (const [all, size] of sizes) if (all.size > size) for (const x of [...all.keys()].slice(size)) all.delete(x);
-    if (quiet) r.idle = { ...kept, ids: [...ids] };
+    if (quiet && clean) r.idle = { ...kept, ids: [...ids] };
   }
   // The handler is called once. `more`: what to take from the machine before all is put back.
   tap(h, mode = null, more = null, watch = null, listen = false) {

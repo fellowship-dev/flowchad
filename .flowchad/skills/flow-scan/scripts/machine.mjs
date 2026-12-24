@@ -189,6 +189,7 @@ export class Machine {
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
     this.wondered = null; this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
+    this.left = null; // while the scan listens: how to take out what a run leaves behind and no journal puts back
     this.leaned = false; // the run read something that stands around a handler: a context, or who made what is drawn
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
   }
@@ -859,7 +860,11 @@ export class Machine {
   }
   // An object filled under names nobody knows is open from then on, until what the run did is put back.
   fill(o, node) {
-    if (!o.filled) { o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), enumerable: true }); }
+    if (!o.filled) {
+      const was = ['open', 'id'].filter((n) => n in o).map((n) => [n, o[n]]);
+      this.left?.push(() => { for (const n of ['filled', 'open', 'id']) delete o[n]; Object.assign(o, Object.fromEntries(was)); });
+      o.filled = { v: FALSE }; o.id ||= `filled@${spot(node)}`; Object.defineProperty(o, 'open', { get: () => !isLit(o.filled.v, false), enumerable: true, configurable: true });
+    }
     this.write(o.filled, TRUE);
   }
   put(o, name, v, node) {
@@ -867,7 +872,7 @@ export class Machine {
     if (typeof name === 'object') { if (o.k === 'sym') this.note('dom', { key: `${o.id}[]`, val: v, node }); else if (o.k === 'obj') { if (!o.dom && !o.open) this.fill(o, node); this.note('var', { name: '[]', val: v, node }); } return; } // something is in it from here on, and nobody can say what
     if (o.k === 'signal') { if (name === 'value' && o.slot) this.setState(o.slot, v, node); return; }
     if (o.k === 'cond') { this.put(o.a, name, v, node); this.put(o.b, name, v, node); return; }
-    if (o.k === 'fn') { if (!o.props) return; let p = o.props.get(String(name)); if (!p) { p = { v: member(this, o, name, node) ?? UNDEF }; o.props.set(String(name), p); } this.write(p, v); return; } // put back with the rest: an instance made on first use is made again by the next run
+    if (o.k === 'fn') { if (!o.props) return; let p = o.props.get(String(name)); if (!p) { p = { v: member(this, o, name, node) ?? UNDEF }; o.props.set(String(name), p); this.left?.push(() => o.props.delete(String(name))); } this.write(p, v); return; } // put back with the rest: an instance made on first use is made again by the next run
     if (o.k === 'obj' && !o.dom) { let s = o.props.get(String(name)); if (s?.state) return this.setState(s, v, node); if (!s) s = this.added(o.props, String(name)); if (s.get || s.from) return; this.write(s, v); if (!o.ref) this.note('var', { name: String(name), slot: s, val: v, node }); return; }
     if (o.k !== 'sym' && o.k !== 'obj') return;
     const key = `${o.id}.${String(name)}`;
