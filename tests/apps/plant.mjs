@@ -68,8 +68,13 @@ export function tells(text, file) {
 // The file without that line. A `;` stays, since it may be all that an `if` without braces does.
 export const blank = (text, t) => `${text.slice(0, t.start)};${text.slice(t.start + 1, t.end).replace(/[^\n]/g, ' ')}${text.slice(t.end)}`;
 
+// What is kept of one planted fault. Of a held app only how it ended.
+export const row = ({ a, of, t, end, fresh }) => ({ repo: a.repo, set: a.set, of, end, ...(a.set === 'open' ? { file: t.file, line: t.line, name: t.name, how: t.how, fresh } : {}) });
+const ENDS = ['found', 'doubt', 'known', 'silent', 'none'];
+
 // The report on a run: `all` is what --out keeps.
 export function report(all) {
+  const odd = all.find((r) => !ENDS.includes(r.end)); if (odd) throw new Error(`a planted fault ended as “${odd.end}”, which is none of ${ENDS.join(', ')}`);
   const count = (list, end) => list.filter((r) => r.end === end).length; const share = (n, of) => `${n} (${Math.round((100 * n) / Math.max(1, of))}%)`; const out = [];
   for (const repo of new Set(all.map((r) => r.repo))) {
     const of = all.filter((r) => r.repo === repo); out.push(`${repo.padEnd(36)} planted ${String(of.length).padStart(2)} of ${String(of[0].of).padEnd(3)}  found ${count(of, 'found')}  doubt ${count(of, 'doubt')}  known ${count(of, 'known')}  silent ${count(of, 'silent')}${count(of, 'none') ? `  NOT TRIED ${count(of, 'none')}: the scan broke or ran out of time` : ''}`);
@@ -107,7 +112,7 @@ async function main() {
     return { ...j, ...outcome(j.was, now) };
   });
   fs.rmSync(tmp, { recursive: true });
-  const kept = res.map((r) => ({ repo: r.a.repo, set: r.a.set, of: r.of, end: r.end, ...(r.a.set === 'open' ? { ...r.t, fresh: r.fresh } : {}) })); // of a held app only how it ended
+  const kept = res.map(row);
   for (const l of report(kept)) console.log(l);
   console.log(`Took ${((Date.now() - start) / 1000).toFixed(0)}s.`); keep(o.out, kept);
 }

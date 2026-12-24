@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { HERE, chosen, differ, loadApps, report, scanApp, veiled, ROOT } from './apps/run.mjs';
-import { blank, outcome, pick, report as planted, said, tells } from './apps/plant.mjs';
+import { blank, outcome, pick, report as planted, row, said, tells } from './apps/plant.mjs';
 
 let failed = 0; const test = async (name, fn) => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.stack}`); } };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apps-test-'));
@@ -52,8 +52,8 @@ await test('what a build says of a function decides if a fault there is tried, n
   const all = Array.from({ length: 20 }, (_, i) => ({ file: 'a.tsx', line: i })); assert.deepEqual(pick('x/y', all, 5), pick('x/y', [...all].reverse(), 5)); assert.equal(pick('x/y', all, 5).length, 5);
 });
 await test('what is kept of a held app says nothing of it; the report comes out the same', () => {
-  const said = { ...run([{ ...f('k1', 'secret says'), code: 'x' }]), where: { why: ['src/secret.tsx:4'] } }; const all = { 'x/y': { set: 'held', now: said, was: { ms: 1, broke: 'secret stack' } }, 'x/z': { set: 'open', now: said } }; const kept = veiled(all);
-  assert.doesNotMatch(JSON.stringify(kept['x/y']), /secret|a\.tsx/); assert.deepEqual(kept['x/z'], all['x/z']); assert.equal(report(kept)[0], report(all)[0]);
+  const said = { ...run([{ ...f('k1', 'secret says'), code: 'x' }]), where: { why: ['src/secret.tsx:4'] }, trouble: 'too large (src/secret.tsx:4)' }; const all = { 'x/y': { set: 'held', now: said, was: { ms: 1, broke: 'secret stack' } }, 'x/z': { set: 'open', now: said } }; const kept = veiled(all);
+  assert.doesNotMatch(JSON.stringify(kept['x/y']), /secret|a\.tsx/); assert.deepEqual(kept['x/z'], all['x/z']); assert.equal(report(kept)[0].split('  the scan')[0], report(all)[0].split('  too large')[0]);
 });
 await test('a line taken out leaves a file that can still be read, each line where it was', () => {
   const text = "async function f() {\n  try { await go(); } catch (e) {\n    if (on) toast.error(\n      'no');\n  }\n}\n"; const [t] = tells(text, 'a.tsx'); const now = blank(text, t);
@@ -69,9 +69,14 @@ await test('a build that takes much longer on an app is named, a second or two i
   assert.ok(said(27000, 119000)); assert.ok(!said(27000, 30000)); assert.ok(!said(1000, 2500));
 });
 await test('planted faults: the places nothing was said of are named for an open app, never for a held one', () => {
-  const row = (set, end) => ({ repo: 'x/y', set, of: 9, end, file: 'src/a.tsx', line: 7, name: 'alert', how: 'catch' });
+  const kept = (set, end) => ({ repo: 'x/y', set, of: 9, end, file: 'src/a.tsx', line: 7, name: 'alert', how: 'catch' });
   assert.match(planted([row('open', 'silent'), row('open', 'found')]).join('\n'), /silent src\/a\.tsx:7 alert[\s\S]*2 planted: found 1 \(50%\)/); assert.doesNotMatch(planted([row('held', 'silent')]).join('\n'), /a\.tsx/);
   assert.match(planted([row('open', 'none'), row('open', 'known')]).join('\n'), /NOT TRIED 1[\s\S]*1 planted: .*known 1 \(100%\).* 1 more NOT TRIED/);
+});
+await test('what is kept of a planted fault is how it ended, with its place for an open app only; an end nobody knows stops the report', () => {
+  const [t] = tells("const f = () => go().catch((e) => { setError('no'); });", 'src/a.tsx'); const made = (set, end) => row({ a: { repo: 'x/y', set }, of: 3, t, end, fresh: [] });
+  assert.deepEqual(made('held', 'found'), { repo: 'x/y', set: 'held', of: 3, end: 'found' }); assert.equal(made('open', 'silent').end, 'silent');
+  assert.match(planted([made('open', 'silent'), made('open', 'found')]).join('\n'), /silent src\/a\.tsx:1 setError[\s\S]*2 planted: found 1 \(50%\)/); assert.throws(() => planted([made('open', 41)]), /none of/);
 });
 const CUP = (tell) => `import { toast } from 'sonner'; export const Cup = () => <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${tell} } }}>Delete cup</button>;`;
 await test('a file read as another text: the scan sees the fault, and the file stays as it was', async () => {
