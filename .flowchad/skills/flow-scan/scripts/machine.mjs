@@ -247,7 +247,9 @@ export class Machine {
         const a = this.truth(v.a); const b = this.truth(v.b);
         if (a === b && typeof a === 'boolean') return a;
         if (typeof a === 'boolean' && typeof b === 'boolean') return a ? v.c : { ...v.c, neg: !v.c.neg };
-        return this.known({ key: `(${this.ser(v)})` });
+        // `a && b` holds only where both do, and `a || b` fails only where both do: either side of it, each half is known too.
+        const end = typeof a === 'boolean' ? a : b; const rest = typeof a === 'boolean' ? b : a;
+        return this.known({ key: `(${this.ser(v)})`, ...(typeof end === 'boolean' ? { halves: { side: !end, of: [[v.c, rest === a], [rest, !end]] } } : {}) });
       }
       case 'signal': return true;
       default: return true;
@@ -325,6 +327,7 @@ export class Machine {
   hinges() { return (this.assume.when ||= [...this.assume].filter(([k, v]) => typeof v === 'boolean' && HINGE.test(k) && !k.startsWith('='))); }
   given(c, yes) { // what is taken for granted, and this side of one more condition
     const side = yes !== !!c.neg; const when = this.hinges(); const out = new Map(this.assume).set(c.key, side);
+    if (c.halves?.side === side) for (const [half, holds] of c.halves.of) if (!out.has(half.key)) out.set(half.key, holds !== !!half.neg);
     out.when = HINGE.test(c.key) ? [...when.filter((w) => w[0] !== c.key), [c.key, side]] : when; return out;
   }
 
