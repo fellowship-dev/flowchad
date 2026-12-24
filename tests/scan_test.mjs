@@ -280,7 +280,7 @@ test('a cell that needs more than the scan can give it costs that cell, not the 
   const other = "<button onClick={async () => { try { await fetch('/api/pot', { method: 'DELETE' }); } catch {} }}>Delete pot</button>"; const page = (columns) => `${T}export const Cups = ({ cups }) => <>${other}<Table dataSource={cups} columns={[${columns}]} /></>;`;
   none(app(`${T}export const Cups = ({ cups }) => <Table dataSource={cups} columns={[{ render: (_, cup, __, action) => <a onClick={${send("action.reload(); toast.success('Gone.');")}}>Delete</a> }]} />;`, deps));
   for (const column of ["{ render: (_, cup, __, { loading }) => <i>{String(loading)}</i> }", '{ render: () => { throw new Error("not here"); } }', '{ render: () => undefined.name }']) assert.match(only(app(page(column), deps), 'quiet').says, /Delete pot/, column);
-  none(app(`${T}export const Cup = () => <Menu items={[{ label: 'Delete cup', disabled: true, onClick: async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch {} } }]} />;`, deps));
+  none(app(`${T}export const Cup = () => <Menu items={[{ label: 'Delete cup', disabled: true, onClick: async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch {} } }, { label: 'Delete pot', onClick: ${send('')} }]} />;`, deps));
 });
 test('a router, a form and a table are no lists, and a text comes from the nearest app', ({ app, put, scan }) => {
   none(app("import { useForm } from 'some-forms'; export function Cup() { const form = useForm(); return <button onClick={async () => { const r = await fetch('/api/cup', { method: 'POST' }).catch(() => null); if (!r?.ok) form.some((x) => alert('Could not save it.')); }}>Save cup</button>; }", { react: '19' }));
