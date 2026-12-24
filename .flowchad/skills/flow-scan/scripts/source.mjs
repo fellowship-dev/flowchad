@@ -18,7 +18,7 @@ export const DEPTH = 1000; // how deep code may be nested; no file a person wrot
 const TESTS = 'tests, stories and mocks'; const BUILT = 'built or minified'; const BORROWED = "other people's code"; const GENERATED = 'generated'; const HIDDEN = 'in folders whose name starts with a dot';
 const LEFT_FILES = [
   [/\.d\.[cm]?ts$/, 'type declarations'], [/\.min\.[cm]?js$/, BUILT], [/\.(?:\w*tests?|\w*spec|stories|story|fixture|mock|bench)\.[cm]?[jt]sx?$/, TESTS],
-  [/\.(?:gen|generated)\.[jt]sx?$/, GENERATED], [/\.config\.[cm]?[jt]s$/, 'configuration'],
+  [/\.config\.[cm]?[jt]s$/, 'configuration'],
 ];
 const TEST_DIR = new Set(['__tests__', '__mocks__', '__fixtures__', 'test', 'tests', 'e2e', 'cypress', 'playwright', 'fixtures', 'mocks']);
 // These are also ordinary names for a part of an app (src/vendors, app/build), so they are left out only
@@ -92,7 +92,9 @@ export function looseJson(text) {
 export const plain = (s) => String(s ?? '').replace(/\t/g, '  ').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, '\ufffd');
 
 const reason = (e) => `does not parse: ${e instanceof RangeError ? 'nested too deep' : String(e.message).slice(0, 120)}`;
-const generated = (text) => (/@generated|DO NOT EDIT|eslint-disable \*\/\s*\/\/ @ts-nocheck/i.test(text.slice(0, 600)) ? GENERATED : text.length > 5000 && text.length / (text.split('\n').length) > 400 ? BUILT : null);
+const generated = (text, name = '') => (/\.(?:gen|generated)\.[jt]sx?$/.test(name) || /@generated|do not (?:manually )?edit|eslint-disable \*\/\s*\/\/ @ts-nocheck/i.test(text.slice(0, 600)) ? GENERATED : text.length > 5000 && text.length / (text.split('\n').length) > 400 ? BUILT : null);
+// A generated file that asks a server is an app's client, and is read once something imports it. The rest is types and tables.
+const CLIENT = /\b(?:fetch|axios\w*|ky|request|\w*[mM]utator)\s*(?:<[^;]{0,200}>)?\(|\buse(?:Query|Mutation)\b|\burl\s*:\s*[`'"]|\.(?:get|post|put|patch|delete)\s*(?:<[^;]{0,200}>)?\(/;
 
 function parseCode(text, ext, from = {}) {
   const ts = /ts/.test(ext);
@@ -110,6 +112,7 @@ export class Repo {
     walk(this.root, found, this.root);
     this.other = found.other; this.unread = found.unread; this.unfollowed = found.unfollowed;
     this.modules = new Map(); // path -> { file, text, ast, exports }
+    this.clients = new Map(); // path of a generated client -> its text, until it is imported
     this.unreached = found.unreached; this.late = late;
     for (const [list, read] of [[found.code, (p) => this.read(p)], [found.html, (p) => this.readPage(p)]]) for (const p of list) { if (late()) this.unreached++; else read(p); }
     this.deps = new Set(); this.parts = []; /* each package of the repository, the innermost first: is it a server? */ this.packages = new Map(); // workspace package name -> { dir, json }
@@ -151,7 +154,7 @@ export class Repo {
 
   read(p) {
     const text = this.text(p); if (text === null) return;
-    const why = generated(text); if (why) { this.leave(why, this.rel(p)); return; }
+    const why = generated(text, p); if (why) { this.leave(why, this.rel(p)); if (why === GENERATED && CLIENT.test(text)) this.clients.set(p, text); return; }
     try { this.add(p, text, parseCode(text, path.extname(p))); } catch (e) { this.unread.push({ file: this.rel(p), why: reason(e) }); }
   }
 
@@ -194,7 +197,15 @@ export class Repo {
   file(p) {
     const tries = [p, ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mts', '.cjs'].map((x) => p + x), ...['index.ts', 'index.tsx', 'index.js', 'index.jsx', 'index.mjs'].map((x) => path.join(p, x))];
     if (/\.[cm]?jsx?$/.test(p)) tries.push(p.replace(/\.([cm]?)js(x?)$/, '.$1ts$2'), p.replace(/\.js$/, '.tsx'));
-    return this.modules.get(tries.find((t) => this.modules.has(t))) || null;
+    const hit = tries.find((t) => this.modules.has(t) || this.clients.has(t)); if (this.clients.has(hit)) this.open(hit);
+    return this.modules.get(hit) || null;
+  }
+  // Read to follow what goes through it, never to be judged: nobody writes in it by hand.
+  open(p) {
+    const text = this.clients.get(p); this.clients.delete(p); if (this.late()) return;
+    try { this.add(p, text, parseCode(text, path.extname(p))); } catch { return; }
+    const list = this.left.get(GENERATED).filter((x) => x.file !== this.rel(p)); if (list.length) this.left.set(GENERATED, list); else this.left.delete(GENERATED);
+    this.modules.get(p).made = true;
   }
 
   // The module an import means, or null when it is not in this repository.
