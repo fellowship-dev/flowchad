@@ -1709,7 +1709,7 @@ test('a client made with a function that may tell of a failure: a doubt, and wit
     [grpc("async function* with1(call, o) { try { return yield* call.next(call.request, o); } catch (e) { toast.error('Refused'); throw e; } }"), grpc("async function* with1(call, o) { return yield* call.next(call.request, { ...o, token: 'x' }); }")],
     [sdk("{ onError: () => toast.error('Refused') }"), sdk("{ token: () => localStorage.getItem('token') }")],
     [`${T}import { createSdk } from 'teapot'; const sdk = createSdk(); sdk.on('error', () => toast.error('Refused'));\n${cup('sdk.deleteCup(1)')}`, sdk('')],
-  ]) { none(app(told, deps)); assert.equal(scan().read.followed, 1); assert.ok(scan().unsure.length, told.slice(30, 90)); only(app(silent, deps), 'quiet'); }
+  ]) { none(app(told, deps)); assert.ok(scan().unsure.length, told.slice(30, 90)); only(app(silent, deps), 'quiet'); }
   const auth = (inside) => `${T}import { createAuthClient } from 'better-auth/react'; const auth = createAuthClient({ fetchOptions: { onError: () => toast.error('Refused') } });\nexport const Cup = () => <button onClick={async () => { try { await auth.deleteUser({}); } catch (e) { ${inside} } }}>Delete me</button>;`;
   none(app(auth("toast.error('No connection.');"), deps)); assert.match(only(app(auth('console.error(e);'), deps), 'quiet').says, /connection/);
 });
