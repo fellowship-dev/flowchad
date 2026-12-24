@@ -137,7 +137,8 @@ function main(argv) {
   }
   if (o.help) { process.stdout.write(`${USAGE}\n`); return; }
   o.repo ??= '.';
-  if (o.html && !fs.existsSync(path.dirname(o.html))) throw new BadInput(`no folder ${path.dirname(o.html)} to write ${path.basename(o.html)} in`);
+  const kind = (p) => fs.statSync(p, { throwIfNoEntry: false }); if (o.html && !kind(path.dirname(o.html))?.isDirectory()) throw new BadInput(`no folder ${path.dirname(o.html)} to write ${path.basename(o.html)} in`);
+  if (o.html && kind(o.html)?.isDirectory()) throw new BadInput(`${o.html} is a folder: --html needs the name of a file`);
   const r = scan(o.repo, o.minutes);
   if (o.html) fs.writeFileSync(o.html, page(r, o.doubts));
   process.stdout.write(`${o.json ? JSON.stringify(r, null, 2).replace(/[\u007f-\uffff]/g, (c) => (plain(c) === c ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)) : report(r, o.top, o.doubts)}\n`);

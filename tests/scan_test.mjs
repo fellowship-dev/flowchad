@@ -1527,7 +1527,7 @@ export function Cups() {
 });
 
 test('bad input: no folder, an unknown option', ({ run }) => {
-  for (const args of [['--nope'], ['--html'], ['--html', 'no/such/folder/out.html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
+  for (const args of [['--nope'], ['--html'], ['--html', 'no/such/folder/out.html'], ['--html', '.'], ['--html', 'package.json/out.html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
   assert.equal(spawnSync('node', [SCRIPT, '/no/such/folder']).status, 2);
   const help = spawnSync('node', [SCRIPT, '--help'], { encoding: 'utf8' }); assert.equal(help.status, 0); assert.match(help.stdout, /^usage: flowchad \[folder\]/);
 });
