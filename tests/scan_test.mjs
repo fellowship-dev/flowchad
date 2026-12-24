@@ -266,6 +266,8 @@ test('a tree that draws itself for its children is worked through, and what stan
   const page = (told) => `import { toast } from 'sonner'; function Row({ item }) { return <li>{item.name}<button onClick={async () => { try { const r = await fetch('/api/cups/' + item.id, { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { ${told ? "toast.error('Could not delete it.');" : ''} } }}>Delete cup</button>{item.children?.length ? <ul>{item.children.map((x) => (x.last ? <Row key={x.id} item={x} /> : <Shelf key={x.id} item={x} />))}</ul> : null}</li>; }
 function Shelf({ item }) { return <Row item={item} />; } export const Cups = ({ cups }) => <ul>{cups.map((x) => <Row key={x.id} item={x} />)}</ul>;`;
   assert.match(only(app(page(false), { react: '19', sonner: '2' }), 'quiet').says, /Delete cup/); none(app(page(true), { react: '19', sonner: '2' })); assert.deepEqual(scan().unsure, []);
+  const box = (inside) => `const Box = ({ children }) => <div>{children}</div>; export const Cup = () => <Box><Box><Box><Box><Box>${inside}</Box></Box></Box></Box></Box>;`;
+  assert.match(only(app(box("<button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch {} }}>Delete cup</button>"), { react: '19' }), 'quiet').says, /Delete cup/); // a box in a box is no tree
 });
 test('a list whose name holds "form" or "table" is a list', ({ app }) => {
   for (const name of ['platforms', 'tables']) only(app(`export function Shelf({ ${name} }) { return <ul>{${name}.map((x) => <li key={x.id}><button onClick={async () => { await fetch('/api/cup/' + x.id, { method: 'DELETE' }); }}>Delete cup</button></li>)}</ul>; }`, { react: '19' }), 'quiet');
