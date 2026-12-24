@@ -45,6 +45,7 @@ export const MINUTES = 10;
 export function scan(root, minutes = MINUTES, say = undefined) {
   const start = Date.now(); const end = start + minutes * 60_000;
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new BadInput(`not a folder: ${root}`);
+  say?.('Reading the source. A large app can take minutes.');
   const repo = new Repo(root, start + (end - start) / 4); const s = new Scan(repo, { start, end, say }).run();
   const ui = [...repo.deps].filter((d) => /^(?:react|preact|@preact\/signals(?:-react)?|@tanstack\/react-query|swr|next|react-router(?:-dom)?|@tanstack\/react-router)$/.test(d)).sort();
   const read = {
@@ -158,9 +159,9 @@ function main(argv) {
   o.repo ??= '.';
   const folder = (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(); if (o.html && !folder(path.dirname(o.html))) throw new BadInput(`no folder ${path.dirname(o.html)} to write ${path.basename(o.html)} in`);
   if (o.html && folder(o.html)) throw new BadInput(`${o.html} is a folder: --html needs the name of a file`);
-  // A large app takes a minute or two: a person at a terminal sees how far it is, and a pipe sees nothing of it.
-  const { stderr } = process; let last = 0; const say = stderr.isTTY ? (text) => { if (Date.now() - last > 200) { last = Date.now(); stderr.write(`\r\x1b[K${text}`); } } : undefined;
-  const r = scan(o.repo, o.minutes, say); if (last) stderr.write('\r\x1b[K');
+  // A large app takes minutes: a terminal shows how far it is on one line, and anything else gets a plain line now and then.
+  const { stderr } = process; const tty = stderr.isTTY; let last = 0; const say = (text) => { if (Date.now() - last > (tty ? 200 : 15_000)) { last = Date.now(); stderr.write(tty ? `\r\x1b[K${text}` : `${text}\n`); } };
+  const r = scan(o.repo, o.minutes, say); if (tty && last) stderr.write('\r\x1b[K');
   if (o.html) { fs.writeFileSync(o.html, page(r, o.doubts)); stderr.write(`The page is in ${o.html}\n`); }
   process.stdout.write(`${o.json ? JSON.stringify(r, null, 2).replace(/[\u007f-\uffff]/g, (c) => (plain(c) === c ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)) : report(r, o.top, o.doubts)}\n`);
   process.exitCode = r.trouble ? 1 : r.headline.partial ? 4 : 0;

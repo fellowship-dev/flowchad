@@ -1427,6 +1427,14 @@ test('a component too large to work through is a doubt, not a pass', ({ app, sca
   assert.ok(scan().unsure.some((u) => /a component too large/.test(u.why) && u.where.includes('src/App.tsx:27')), JSON.stringify(scan().unsure));
 });
 
+test('with no terminal it says on the side that it works: when it starts and every 15 seconds or so', ({ app, dir, run }) => {
+  app(TELLS, { react: '19' }); const quick = run('--json'); assert.match(quick.stderr, /^Reading the source\. [^\n\r\x1b]+\n$/);
+  const clock = 'const was = Date.now; let more = 0; Date.now = () => was() + (more += 4000);'; // each look at the clock is four seconds later
+  const slow = spawnSync('node', ['--import', `data:text/javascript,${encodeURIComponent(clock)}`, SCRIPT, '.', '--json', '--minutes', '100000'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(slow.stdout, quick.stdout); assert.match(slow.stderr, /^Reading the source\. [^\n\r\x1b]+\n(?:(?:Drawing screens|Pressing buttons): \d+ of \d+ components\n)+$/);
+  const lost = spawnSync('node', [SCRIPT, 'nowhere'], { cwd: dir, encoding: 'utf8' }); assert.equal(lost.status, 2); assert.equal(lost.stderr, 'scan: not a folder: nowhere\n');
+});
+
 test('equal scores are told apart by harm, then by how sure, then by file and line', () => {
   const f = (o) => ({ score: 6, harm: 3, sure: 'high', file: 'a.tsx', line: 1, ...o }); const order = (...list) => list.slice().reverse().sort(worse).map((x) => list.indexOf(x));
   assert.deepEqual(order(f({ score: 9, harm: 2 }), f({ harm: 5, sure: 'medium', file: 'z.tsx' }), f({ file: 'b.tsx', line: 9 }), f({ sure: 'medium' }), f({ sure: 'medium', line: 10 }), f({ sure: 'medium', file: 'b.tsx' })), [0, 1, 2, 3, 4, 5]);
@@ -2210,7 +2218,7 @@ test('a picture made smaller on the device asks no server', ({ app, scan }) => {
 test('the page of findings says where it is written, and the feature stands before the shared button', ({ app, run, put }) => {
   put('src/ui/Button.tsx', 'export const Button = ({ onClick, children }) => <button onClick={async () => { await onClick(); }}>{children}</button>;');
   app({ 'src/Cup.tsx': "import { Button } from './ui/Button';\nexport const Cup = () => <Button onClick={() => fetch('/api/cup', { method: 'DELETE' })}>Delete cup</Button>;" });
-  const said = run('--html', 'out.html'); assert.match(said.stderr, /The page is in out\.html/); assert.equal(run().stderr, '');
+  const said = run('--html', 'out.html'); assert.match(said.stderr, /The page is in out\.html/); assert.doesNotMatch(run().stderr, /page/);
   const used = said.stdout.indexOf('Used at'); if (used > 0) assert.ok(used < said.stdout.indexOf('src/', said.stdout.indexOf('\n', used)));
 });
 
@@ -2238,7 +2246,7 @@ test('it runs with nothing but its own folder, on the folder it stands in, and s
   app("export const Cup = () => <button onClick={async () => { await fetch('/api/cup', { method: 'DELETE' }); }}>Delete cup</button>;", { react: '19' });
   const alone = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-alone-')); fs.cpSync(path.dirname(SCRIPT), path.join(alone, 'flow-scan', 'scripts'), { recursive: true });
   const named = run(); const here = spawnSync('node', [path.join(alone, 'flow-scan', 'scripts', 'scan.mjs')], { cwd: dir, encoding: 'utf8' });
-  assert.equal(here.stderr, ''); assert.equal(here.stdout, named.stdout); assert.match(here.stdout, /Delete cup/); fs.rmSync(alone, { recursive: true });
+  assert.match(here.stderr, /^Reading the source\. [^\n]+\n$/); assert.equal(here.stdout, named.stdout); assert.match(here.stdout, /Delete cup/); fs.rmSync(alone, { recursive: true });
 });
 
 test('the page loads nothing, and what came from the repository is text', ({ app, dir, run }) => {
