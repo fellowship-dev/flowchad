@@ -1668,7 +1668,7 @@ export function Cup() { return <button onClick={() => { cups.deleteCup({ id: 1 }
   put('src/App.tsx', `${page(1)}\nexport const away = () => dropCup(3);`); assert.deepEqual(count(), [2, 1]); // a call no screen leads to is one the scan did not follow
   put('src/api/send.ts', ''); app(`import { createAuthClient } from 'better-auth/react'; const auth = createAuthClient(); export const { signOut } = auth;
 export const leave = () => auth.signIn.email({ email: 'a' }); export const go = () => signOut(); export const who = () => auth.useSession();
-export function Cup() { return <p>Cup</p>; }`, { react: '19', 'better-auth': '1' }); assert.deepEqual(count(), [2, 0]);
+export function Cup() { return <button onClick={async () => { await fetch('/api/cup', { method: 'DELETE' }); }}>Delete cup</button>; }`, { react: '19', 'better-auth': '1' }); assert.deepEqual(count(), [3, 1]);
 });
 test('what one press puts in an object under a name nobody knows is gone when the next one is tried', ({ app }) => {
   const mark = '<button onClick={() => { pending[id] = true; }}>Mark</button>'; const save = "<button onClick={async () => { if (Object.keys(pending).length > 0) return; await fetch('/api/cups', { method: 'POST' }); }}>Save cup</button>";
