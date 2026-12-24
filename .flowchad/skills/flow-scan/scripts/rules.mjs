@@ -404,11 +404,11 @@ export class Scan {
           continue;
         }
         const over = this.fills(r, { id: `answer@${spot(q.node)}*`, path: q.path, names: q.stack.map((n) => called(n)), run: (how, m) => { m.mode = { key: q.key, how, mark: true }; } });
-        if (over) { this.addFill(over, thing({ node: where(q), options: UNDEF, url: q.url, what: q.what }, this.m), r, { node: where(q), asks: where(q), key: spot(where(q)) }); continue; }
+        if (over) { this.addFill(over, thing({ node: where(q), options: UNDEF, url: q.url || q.path, what: q.what }, this.m), r, { node: where(q), asks: where(q), key: spot(where(q)) }); continue; }
         const v = judge(s, spot(q.node));
         if (v.kind === 'before') this.unsureOf(GRANTED, q);
         if (v.kind === 'same' || v.kind === 'before' || v.kind === 'told' || v.kind === 'flash') continue;
-        this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url, what: q.what }, verdict: v, r }, this.reach.screens(r.node));
+        this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url || q.path, what: q.what }, verdict: v, r }, this.reach.screens(r.node));
       }
     }
   }

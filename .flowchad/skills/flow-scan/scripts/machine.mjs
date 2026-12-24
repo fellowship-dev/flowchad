@@ -684,7 +684,7 @@ export class Machine {
     } else if (v.k === 'sym') { out.open = true; out.id = v.id; }
   }
   // Is this a call of a service client the file holds, whether or not anything led there?
-  service(n) { const o = n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && v.kind === 'rpc'; }
+  service(n) { const own = n.type === 'CallExpression' && n.callee.type === 'Identifier'; const o = own ? n.callee : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && (own ? v.kind === 'axios' : v.kind === 'rpc'); }
   readSlot(s) { return s.get ? s.get() : s.state ? this.readState(s) : s.v; }
 
   // ---------- reaching into a value ----------

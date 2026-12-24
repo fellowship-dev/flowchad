@@ -1456,6 +1456,17 @@ export default function Orders() { const [list, setList] = useState([]); const [
   assert.deepEqual(r.read.left.filter((l) => l.why === 'generated').map((l) => l.where), [['src/other.gen.ts']]); assert.equal(r.read.asks, r.read.followed);
 });
 
+test('a client made by axios.create and called itself is one request, named by its address, not two', ({ put, scan }) => {
+  put('package.json', { dependencies: { react: '19', axios: '1' } });
+  put('src/client.ts', "import axios from 'axios'; const api = axios.create({ timeout: 5 }); export const send = (config, options) => api({ ...config, ...options }).then(({ data }) => data);");
+  const page = (caught) => `import { useState } from 'react'; import { send } from './client';
+export default function Cups() { const [list, setList] = useState([]); const [error, setError] = useState(null);
+  const load = async () => { setError(null); try { const l = await send({ url: '/api/cups', method: 'GET' }).then((a) => a.map((x) => ({ id: x.id ?? '' }))); setList(l); } catch { ${caught} } };
+  return error ? <div><p>{error}</p><button onClick={() => void load()}>Try again</button></div> : <div><button onClick={load}>Show</button><ul>{list.map((o) => <li key={o.id}>{o.name}</li>)}</ul></div>; }`;
+  put('src/Cups.tsx', page("setError('Failed to load cups.');")); let r = scan(); assert.deepEqual(r.findings.map((f) => f.says), []); assert.deepEqual([r.read.asks, r.read.followed], [1, 1]);
+  put('src/Cups.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => f.kind === 'quiet-read'), JSON.stringify(r.findings)); assert.doesNotMatch(JSON.stringify(r.findings.map((f) => f.says)), /axios|create/);
+});
+
 test('what a screen loads once somebody is signed in is followed, though the store starts with nobody', ({ put, scan }) => {
   put('package.json', { dependencies: { react: '19', zustand: '5' } });
   put('src/auth.ts', "import { create } from 'zustand'; export const useAuth = create((set) => ({ status: 'loading', user: null, signIn: (user) => set({ status: 'in', user }) }));");

@@ -424,7 +424,7 @@ const isKind = (m, name, x) => { const is = /^is(?:AxiosError|Error|\w*(?:Abort|
 function clientCall(m, c, a, node) {
   const name = c.path.split('.').pop();
   if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, path: `${c.path}()`, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
-  if (name === 'create' || name === 'extend') return client(c.kind, c.path);
+  if (name === 'create' || name === 'extend') return client(c.kind, c.path.replace(/\.\w+$/, '')); // it can be called itself, as axios can
   if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
   if (c.kind === 'rpc') { m.rpc.add(spot(node)); return m.request({ node, what: name, write: !READS.test(name), path: `/${name}`, data: arr(a) }); }
   if (c.kind === 'auth') return authCall(m, name, a, node);
