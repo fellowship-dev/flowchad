@@ -53,7 +53,7 @@ const words = (tree, may = false, out = []) => { // what can be read, one line f
 };
 const nodes = (tree, test, out = []) => { for (const n of tree) { if (n.t === 'el' && test(n)) out.push(n); if (n.kids) nodes(n.kids, test, out); if (n.a) { nodes(n.a, test, out); nodes(n.b, test, out); } } return out; };
 const sure = (tree, test) => tree.some((n) => test(n) || (n.kids && sure(n.kids, test)));
-const WAITS = /\b(?:busy|loading|pending|saving|sending|submitting|processing|waiting|working|running|in (?:flight|progress)|\w{3,}ing)\b/i; // the name of a state that is on while something is under way
+const WAITS = /\b(?:busy|loading|pending|saving|sending|submitting|processing|waiting|working|running|creating|adding|deleting|removing|updating|uploading|downloading|importing|exporting|publishing|connecting|disconnecting|refreshing|syncing|generating|fetching|searching|signing|logging|joining|leaving|inviting|copying|moving|renaming|archiving|restoring|cancell?ing|paying|checking|verifying|testing|starting|stopping|installing|posting|in (?:flight|progress))\b/i; // the name of a state that is on while something is under way
 const busyNode = (n) => n.t === 'el' && (BUSY_NAME.test(n.name) || isLit(n.props?.get('aria-busy') ?? FALSE, true) || n.props?.get('aria-busy')?.v === 'true' || /animate-(?:spin|pulse)|skeleton|spinner|loading/i.test(classes(n)));
 const classes = (n) => { const c = n.props?.get('className') ?? n.props?.get('class'); return c?.k === 'lit' ? String(c.v) : ''; };
 const leaves = (v) => (v.k === 'cond' ? [...leaves(v.a), ...leaves(v.b)] : [v]);
@@ -101,9 +101,9 @@ export class Scan {
   unsureOf(why, q) { this.doubt(why, where(q), q.write); }
   mark(q, by = where(q)) {
     const id = spot(by); if (!this.met.has(id)) this.met.set(id, new Set());
-    for (const n of q ? [...q.stack, q.node] : [by]) if (n?.mod) { this.tried.add(spot(n)); this.met.get(id).add(spot(n)); }
+    for (const n of q ? [...q.stack, q.node, q.by] : [by]) if (n?.mod) { this.tried.add(spot(n)); this.met.get(id).add(spot(n)); }
     if (!q) return; const way = [...q.stack, q.node].filter((n) => n?.mod); const to = way.findIndex((n) => n.mod.made);
-    if (to > 0) this.into.set(spot(way[to - 1]), { mod: way[to].mod, writes: q.write });
+    if (to > 0 || (to === 0 && q.by)) this.into.set(spot(q.by || way[to - 1]), { mods: way.filter((n) => n.mod.made).map((n) => n.mod), writes: q.write });
     for (const n of to < 0 ? way : way.slice(to + 1)) if (!n.mod.made) (to < 0 ? this.direct : this.behind).add(spot(n));
   }
 
@@ -139,7 +139,7 @@ export class Scan {
     this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure].filter(([why]) => why !== STORED).flatMap(([, places]) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
     for (const mod of mods) { if (mod.made && stoodFor.has(mod)) continue; const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
       const id = spot(n); if (counted.has(id) || (mod.made && !this.tried.has(id)) || (this.behind.has(id) && !this.direct.has(id))) return true;
-      const into = this.into.get(id) || this.madeCall(n); if (into) stoodFor.add(into.mod); const ask = into || asking(n) || (rpc.has(id) || this.m.service(n) ? { writes: true } : null);
+      const into = this.into.get(id) || this.madeCall(n); if (into) for (const m of into.mods) stoodFor.add(m); const ask = into || asking(n) || (rpc.has(id) || this.m.service(n) ? { writes: true } : null);
       if (!ask) { if (/CallExpression$/.test(n.type) && this.m.outside.has(id) && !off && !this.tried.has(id) && REMOTE.test(called(n).split('.').pop()) && (up.type === 'AwaitExpression' || /^(?:then|catch|finally)$/.test(up.property?.name) || /\..*\.(?:delete|remove|update|save|upsert|insert|mutate|submit|invite|revoke|publish|archive)(?:[A-Z]\w*)?$/.test(called(n)))) this.outside.push({ call: called(n), at: at(n) }); return true; }
       counted.add(id);
       if (this.tried.has(id)) { this.asks.all++; if (led.has(id)) this.asks.led++; } else if (off) this.asks.off++; else { this.asks.all++; this.doubt(UNLED, n, ask.writes); }
@@ -155,7 +155,7 @@ export class Scan {
     let v = this.m.read(slot, o.name); const name = c === o ? null : c.property.name;
     if (name) v = v.k === 'ns' ? this.m.exported(v.mod, name) : v.k === 'obj' ? v.props.get(name)?.v : v.cls ? { node: v.node.body.body.find((x) => x.key?.name === name) } : null;
     if (!v?.node?.mod?.made) return null; const text = v.node.mod.text.slice(v.node.start, v.node.end);
-    return CLIENT.test(text) ? { mod: v.node.mod, writes: /\bmethod\s*:\s*['"`](?:post|put|patch|delete)|\.(?:post|put|patch|delete)\s*[<(]|useMutation/i.test(text) } : null;
+    return CLIENT.test(text) ? { mods: [v.node.mod], writes: /\bmethod\s*:\s*['"`](?:post|put|patch|delete)|\.(?:post|put|patch|delete)\s*[<(]|useMutation/i.test(text) } : null;
   }
 
   // ---------- running something, and putting everything back ----------

@@ -1665,6 +1665,13 @@ export function Cup() { return <button onClick={() => { cups.deleteCup({ id: 1 }
   for (const [body, more] of [["export const dropCup = (id) => fetch(`/api/cups/${id}`, { method: 'DELETE' });", null], ["import { send } from './send';\nexport const dropCup = (id) => send({ url: `/api/cups/${id}`, method: 'DELETE' });", "import axios from 'axios'; const api = axios.create({ timeout: 5 }); export const send = (config) => api(config).then(({ data }) => data);"]]) for (const n of [1, 2]) {
     app({ 'src/App.tsx': page(n), 'src/api/cups.gen.ts': gen(body), ...(more ? { 'src/api/send.ts': more } : {}) }, { react: '19', axios: '1' }); assert.deepEqual(count(), [n, n], `${body} ${n}`);
   }
+  const hooks = "import { useMutation, useQuery } from '@tanstack/react-query';\nexport const dropCup = (id) => fetch(`/api/cups/${id}`, { method: 'DELETE' });\nconst dropOptions = () => ({ mutationFn: (id) => dropCup(id) });\nexport const useDropCup = () => useMutation(dropOptions());\nexport const useCups = () => useQuery({ queryKey: ['cups'], queryFn: () => fetch('/api/cups').then((r) => r.json()) });";
+  const press = "const drop = useDropCup(); return <><p>Cups</p><button onClick={() => drop.mutate(1)}>Delete cup</button></>;"; const deps = { react: '19', '@tanstack/react-query': '5' };
+  app({ 'src/App.tsx': `import { useDropCup } from './api/cups.gen';\nexport function Cup() { ${press} }`, 'src/api/cups.gen.ts': gen(hooks), 'src/api/send.ts': '' }, deps); assert.deepEqual(count(), [1, 1]);
+  app({ 'src/App.tsx': `import { useCups, useDropCup } from './api/cups.gen';\nexport function Cup() { const { data } = useCups(); ${press.replace('Cups', '{data?.name}')} }`, 'src/api/cups.gen.ts': gen(hooks) }, deps); assert.deepEqual(count(), [2, 2]);
+  const twoFiles = { 'src/api/runtime.gen.ts': gen("export class BaseAPI { request(path, init) { return fetch(`/api${path}`, init); } }"), 'src/api/cups.gen.ts': gen("import { BaseAPI } from './runtime.gen';\nexport class CupsApi extends BaseAPI { drop(id) { return this.request(`/cups/${id}`, { method: 'DELETE' }); } list() { return this.request('/cups', { method: 'GET' }); } }") };
+  app({ 'src/App.tsx': "import { CupsApi } from './api/cups.gen'; const cups = new CupsApi();\nexport const Cup = () => <><button onClick={() => { cups.drop(1); }}>Delete cup</button><button onClick={() => { cups.drop(2); }}>Delete pot</button></>;", ...twoFiles }, { react: '19' }); assert.deepEqual(count(), [2, 2]);
+  app({ 'src/App.tsx': page(1), 'src/api/cups.gen.ts': gen("export const dropCup = (id) => fetch(`/api/cups/${id}`, { method: 'DELETE' });"), 'src/api/runtime.gen.ts': '' }, { react: '19' });
   put('src/App.tsx', `${page(1)}\nexport const away = () => dropCup(3);`); assert.deepEqual(count(), [2, 1]); // a call no screen leads to is one the scan did not follow
   put('src/api/send.ts', ''); app(`import { createAuthClient } from 'better-auth/react'; const auth = createAuthClient(); export const { signOut } = auth;
 export const leave = () => auth.signIn.email({ email: 'a' }); export const go = () => signOut(); export const who = () => auth.useSession();
@@ -1680,7 +1687,16 @@ test('a state that a failure leaves on is a busy screen only if it looks or is n
 export function Cup() { const [cup, setCup] = useState(''); const [${name}, set] = useState(false);
   return <><input value={cup} onChange={(e) => setCup(e.target.value)} />${shows}<button onClick={async () => { set(true); try { const r = await fetch('/api/cup', { method: 'PUT', body: cup }); if (!r.ok) throw new Error('no'); set(false); } catch { toast.error('Could not save the cup.'); } }}>Save cup</button></>; }`; const deps = { react: '19', sonner: '2' };
   assert.deepEqual(kinds(app(page('submitted', "{submitted && cup === '' && <p>Give the cup a name.</p>}"), deps)), []);
+  assert.deepEqual(kinds(app(page('rating', '{rating && <p>Thank you</p>}'), deps)), []);
   for (const [name, shows] of [['submitted', '{submitted && <p>Saving…</p>}'], ['submitted', '{submitted && <span className="animate-spin" />}'], ['saving', '{saving && <p>One moment</p>}']]) only(app(page(name, shows), deps), 'stuck');
+});
+test('an object filled under a name nobody knows, and then from another, is still sent', ({ app }) => {
+  only(app(`export function Cup({ name, value, extra }) { return <button onClick={async () => { const headers = {}; headers[name] = value; Object.assign(headers, extra); try { await fetch('/api/cups', { method: 'POST', headers }); } catch (e) { console.error(e); } }}>Save cup</button>; }`, { react: '19' }), 'quiet');
+});
+test('a hook reached through something else a package makes is still a hook of that package', ({ app }) => {
+  for (const [head, take] of [["import { createHooks } from 'teapot'; const { useCups } = createHooks({ url: '/' });", 'useCups()'], ["import { createClient } from 'teapot'; const pot = createClient();", 'pot.useCups({ onError: alert })']]) {
+    assert.deepEqual(app(`${head}\nexport function Cup() { const { deleteCup, error } = ${take}; return <>{error && <p>Could not delete it.</p>}<button onClick={async () => { try { await deleteCup(1); } catch (e) { console.error(e); } }}>Delete cup</button></>; }\nexport const Pot = () => <button onClick={async () => { try { const r = await fetch('/api/pot', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not delete the pot.'); } }}>Delete pot</button>;`, { react: '19', teapot: '1' }).map((f) => f.says), [], take);
+  }
 });
 test('a function kept in a ref is the one the parent gives in this render', ({ app, scan }) => {
   const f = only(app(`import { useRef } from 'react'; import { toast } from 'sonner';
