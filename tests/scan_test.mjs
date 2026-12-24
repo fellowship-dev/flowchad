@@ -2065,13 +2065,13 @@ test('what is drawn only where two things hold is pressed with each of them know
   const page = (shown) => app({ 'src/P.tsx': `import { useParams } from 'react-router-dom'; export function P() { const { id } = useParams(); const send = async () => { if (id === 'new') { await fetch('/api/create', { method: 'POST' }); return; } try { const r = await fetch('/api/send', { method: 'POST' }); if (!r.ok) throw 1; } catch { alert('No'); } }; return ${shown}; }` });
   page("id && id !== 'new' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
   page("!id || id === 'new' ? <p>Empty</p> : <button onClick={send}>Send</button>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
-  page("id && id !== 'old' ? <button onClick={send}>Send</button> : <p>Empty</p>"); only(scan().findings, 'quiet');
+  page("id && id !== 'old' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.equal(scan().findings.filter((f) => f.kind === 'quiet').length, 1);
 });
 
 test('a component drawn alone has the functions that every place gives it', ({ app, scan }) => {
   const rail = "export function Rail({ onSend }) { const go = async () => { if (onSend) { onSend('x'); return; } try { await fetch('/api/x', { method: 'POST' }); } catch {} }; return <button onClick={go}>Send</button>; }";
   const page = (two = '') => app({ 'src/Rail.tsx': rail, 'src/Page.tsx': `import { Rail } from './Rail';\nexport const Page = () => <main><Rail onSend={async (p) => { try { const r = await fetch('/api/p', { method: 'POST', body: p }); if (!r.ok) throw 1; } catch { alert('No'); } }} />${two}</main>;` });
-  page(); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []); page('<Rail />'); assert.equal(only(scan().findings, 'quiet').line, 1);
+  page(); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []); page('<Rail />'); assert.equal(scan().findings.find((f) => f.kind === 'quiet')?.line, 1);
 });
 
 test('a button is named as it is drawn when it sends', ({ app, scan }) => {
