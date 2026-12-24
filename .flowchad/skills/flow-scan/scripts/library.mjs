@@ -619,6 +619,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
     for (const a of args) if (isFn(a)) tryOnce(m, a, node);
     return sym(`new ${id}@${spot(node)}`, { t: true });
   }
+  if (!/^use[A-Z]/.test(name)) for (const a of args) offers(m, a, node);
   if (f.toast || /^(?:sonner|react-hot-toast|react-toastify):/.test(id) || (/(?:toast|snackbar)/i.test(id) && /^(?:add|show|open|create|push|present|error|warning|success|message|toast\w*|enqueue\w*)$/i.test(name))) { m.note('tell', { name: id, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
   if (/Promise\.(?:all|allSettled|race|any)$/.test(id)) return together(m, name, args[0]);
   if (id === 'Promise.resolve') return ok(args[0] ?? UNDEF);
@@ -649,6 +650,14 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (bad) return bad; if (wait) return wait;
   if (!QUIET_CALL.test(name) || (m.failed.v && HANDS_ON.test(name) && args.some((x) => x.err || /the error/.test(m.ser(x, 2))))) m.note('unknown', { name: id, args, node });
   return out();
+}
+// Buttons a library is asked to draw: `Modal.confirm({ okText: 'Delete', onOk })`, `toast('Gone', { action: { label: 'Undo', onClick } })`.
+function offers(m, o, node, deep = 0) {
+  if (o?.k !== 'obj') return; const text = (...names) => { for (const n of names) { const v = o.props.get(n)?.v; if (v?.k === 'lit' && typeof v.v === 'string' && v.v.trim()) return v.v.trim(); } return ''; };
+  for (const [attr, s] of o.props) {
+    if (/^on(?:Ok|Confirm|Accept|Continue|Proceed|Click|Press|Submit)$/.test(attr) && isFn(s.v)) m.listen({ fn: s.v, attr, node: s.v.node || node, label: text('okText', 'confirmText', 'confirmLabel', 'confirmButtonText', 'okLabel', 'label', 'title') });
+    else if (!deep && /^(?:action|cancel)$/.test(attr)) offers(m, s.v, node, 1);
+  }
 }
 function tryOnce(m, f, node) { if (f.k !== 'fn' || m.depth > 25) return null; return m.later(false, () => m.callFn(f, [sym('given', {}), sym('given 2'), sym('given 3')], node, null)); }
 function together(m, name, list) {

@@ -131,7 +131,7 @@ export class Scan {
     const rpc = new Set(this.m.rpc); // counted once each: a call and what it is called on start at the same place
     this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure].filter(([why]) => why !== STORED).flatMap(([, places]) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
     for (const mod of this.repo.modules.values()) { const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
-      const id = spot(n); const ask = asking(n) || (rpc.delete(id) ? { writes: true } : null);
+      const id = spot(n); const ask = asking(n) || (rpc.delete(id) || this.m.service(n) ? { writes: true } : null);
       if (!ask) { if (/CallExpression$/.test(n.type) && this.m.outside.has(id) && !off && !this.tried.has(id) && REMOTE.test(called(n).split('.').pop()) && (up.type === 'AwaitExpression' || /^(?:then|catch|finally)$/.test(up.property?.name) || /\..*\.(?:delete|remove|update|save|upsert|insert|mutate|submit|invite|revoke|publish|archive)(?:[A-Z]\w*)?$/.test(called(n)))) this.outside.push({ call: called(n), at: at(n) }); return true; }
       if (this.tried.has(id)) { this.asks.all++; if (led.has(id)) this.asks.led++; } else if (off) this.asks.off++; else { this.asks.all++; this.doubt(UNLED, n, ask.writes); }
       return true;
@@ -407,8 +407,14 @@ export class Scan {
   // ---------- requests made by a person ----------
 
   handlersOf(r) {
-    const done = new Set();
-    for (const h of [...r.handlers || []].sort((a, b) => first(a) - first(b))) { const id = `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) : h.fn.name}`; if (done.has(id)) continue; done.add(id); this.press(h, r); }
+    const done = new Set(); const todo = [...r.handlers || []].sort((a, b) => first(a) - first(b)).map((h) => [h, r, 0]);
+    while (todo.length) {
+      const [h, on, deep] = todo.shift(); const id = `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) : h.fn.name}`; if (done.has(id)) continue; done.add(id);
+      const more = this.press(h, on) || []; if (deep > 1 || !more.length) continue;
+      // The press opened something with buttons of its own: a dialog the app draws there and then, or one of a library.
+      const open = { ...on, effect: true, draw: (m) => { const under = on.draw(m); m.drawn = []; const a = m.assume; m.assume = new Map(h.assume); try { m.callValue(h.fn, [sym('event', { t: true })], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; } m.assume = a; return [...under, ...m.drawn]; } };
+      for (const x of more) todo.push([x, x.el?.t ? open : on, deep + 1]);
+    }
   }
   // Handlers hung on elements by hand, and those that appear once another was used.
   loose() {
@@ -783,6 +789,7 @@ const unique = (list) => [...new Map(list.map((x) => [x.key, x])).values()];
 function now(m) { const out = new Map(); for (const j of m.journals) for (const slot of j.keys()) if ((slot.state || slot.key) && slot.v !== null && typeof slot.v === 'object') out.set(slot, slot.v); return out; }
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };
 function labelOf(h) {
+  if (h.label) return h.label;
   if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = nodes(h.el.kids, (n) => /button|submit/i.test(n.name)).filter((n) => n.props?.get('type')?.v !== 'button').pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } return words(h.el.kids).find((w) => !BUSY_WORD.test(w.s))?.s || v('aria-label') || v('label') || v('title') || ''; }
   return '';
 }
@@ -793,6 +800,7 @@ function press(h) {
   if (h.attr === 'effect') return 'What this screen sends without a button';
   if (/key/i.test(h.attr)) return 'Pressing a key here';
   if (/click|press|action/i.test(h.attr)) return short ? `Pressing “${short}”` : `Pressing ${frameOf(h) && !h.fn.name ? `a button in ${(h.fn.node?.mod && owner(h.fn.node)) || frameOf(h)}` : 'this button'}${h.fn.name && h.fn.name.length > 2 && h.fn.node ? ` (${h.fn.name})` : h.el?.k === 'sym' && h.el.id.startsWith('#') ? ` (${h.el.id})` : ''}`;
+  if (/^on(?:ok|confirm|accept|continue|proceed)$/i.test(h.attr)) return short ? `Confirming “${short}”` : 'Confirming this';
   return `Using this control (${h.attr})`;
 }
 const first = (h) => (/submit/i.test(h.attr) ? 0 : /click|press/i.test(h.attr) ? 1 : 2); // the plainest way in names the finding

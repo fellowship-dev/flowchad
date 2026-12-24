@@ -1554,6 +1554,41 @@ for (const [name, { deps, files }] of Object.entries(ASKS)) {
     app(files("toast.error('Could not do that. Try again.');"), { react: '19', sonner: '2', ...deps }); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
   });
 }
+// A press that opens a dialog: what the dialog's own button sends is followed too.
+const ERASE = (lost) => `async () => { try { const r = await fetch('/api/cup/1', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${lost} } }`;
+const DIALOGS = {
+  'a dialog the app draws in a root of its own': [(drop) => ({ 'src/ask.tsx': `import { createRoot } from 'react-dom/client';
+const Ask = ({ title, onConfirm }) => <div role="dialog"><h2>{title}</h2><button onClick={async () => { if (onConfirm) onConfirm(); }}>Confirm</button></div>;
+export const ask = (props) => { const at = document.createElement('div'); const root = createRoot(at); document.body.append(at); root.render(<Ask {...props} onConfirm={() => { if (props.onConfirm) props.onConfirm(); root.unmount(); }} />); };`, 'src/Cup.tsx': `import { toast } from 'sonner'; import { ask } from './ask';
+export function Cup() { return <button onClick={() => ask({ title: 'Delete cup?', onConfirm: ${drop} })}>Delete</button>; }` }), /Pressing “Confirm”/],
+  'a dialog of antd': [(drop) => ({ 'src/Cup.tsx': `import { Modal } from 'antd'; import { toast } from 'sonner';
+export function Cup() { return <button onClick={() => { Modal.confirm({ title: 'Delete cup?', okText: 'Delete', onOk: ${drop} }); }}>Remove</button>; }` }), /Confirming “Delete”/],
+  'a dialog of mantine': [(drop) => ({ 'src/Cup.tsx': `import { modals } from '@mantine/modals'; import { toast } from 'sonner';
+export function Cup() { return <button onClick={() => modals.openConfirmModal({ title: 'Delete cup?', onConfirm: ${drop} })}>Remove</button>; }` }), /Confirming “Delete cup\?”/],
+  'the button in a toast': [(drop) => ({ 'src/Cup.tsx': `import { toast } from 'sonner';
+export function Cup() { return <button onClick={() => { toast('Cup sold', { action: { label: 'Delete it', onClick: ${drop} } }); }}>Sell</button>; }` }), /Pressing “Delete it”/],
+};
+for (const [name, [files, says]] of Object.entries(DIALOGS)) {
+  test(`${name}: a failure told to nobody, and told`, ({ app, scan }) => {
+    const deps = { react: '19', 'react-dom': '19', sonner: '2', antd: '5', '@mantine/modals': '7' };
+    assert.match(only(app(files(ERASE('console.error(e);')), deps), 'quiet').says, says);
+    app(files(ERASE("toast.error('Could not delete it.');")), deps); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+  });
+}
+test('a dialog that shows the failure itself', ({ app, scan }) => {
+  app({ 'src/ask.tsx': `import { useState } from 'react'; import { createRoot } from 'react-dom/client';
+const Ask = ({ title, onConfirm }) => { const [bad, setBad] = useState(false); return <div role="dialog"><h2>{title}</h2>{bad && <p>Could not do that.</p>}<button onClick={async () => { try { await onConfirm(); } catch { setBad(true); } }}>Confirm</button></div>; };
+export const ask = (props) => { const root = createRoot(document.createElement('div')); root.render(<Ask {...props} />); };`, 'src/Cup.tsx': `import { ask } from './ask';
+export function Cup() { return <button onClick={() => ask({ title: 'Delete cup?', onConfirm: async () => { const r = await fetch('/api/cup/1', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } })}>Delete</button>; }` }, { react: '19', 'react-dom': '19' });
+  assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] });
+});
+test('a service client called where no screen leads is counted, and named as not followed', ({ app, scan }) => {
+  app({ 'src/rpc.ts': "import { createClient } from '@connectrpc/connect'; import { CupService } from './gen/cup_pb'; export const cups = createClient(CupService, {});", 'src/Cup.tsx': `import { useState } from 'react'; import { cups } from './rpc';
+export const forget = async () => { await cups.deleteCup({ id: 1 }); };
+export function Cup() { const [bad, setBad] = useState(false); return <>{bad && <p>Could not save it.</p>}<button onClick={async () => { try { await cups.saveCup({ id: 1 }); } catch { setBad(true); } }}>Save</button></>; }` }, { react: '19', '@connectrpc/connect': '2' });
+  const s = scan(); assert.deepEqual([s.read.asks, s.read.followed, s.findings.length], [2, 1, 0]); assert.match(s.unsure[0].where[0], /Cup\.tsx:2$/);
+});
+
 test('what a file hangs on a component for good stays there', ({ app }) => {
   only(app(`const Menu = ({ children }) => <div>{children}</div>;
 Menu.Item = ({ id }) => <button onClick={async () => { try { await fetch('/api/x/' + id, { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Delete</button>;
