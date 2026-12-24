@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { page } from './page.mjs';
 import { Scan, TOO_LARGE, worth } from './rules.mjs';
-import { at, plain, Repo } from './source.mjs';
+import { at, plain, Repo, TEMPLATE } from './source.mjs';
 
 const USAGE = 'usage: flowchad [folder] [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]\nReads the source of a React app (this folder when none is named) and lists what leaves a person stuck, misled or untold. Nothing is installed or run, and nothing leaves the machine.';
 class BadInput extends Error {} // this skill runs with no other skill beside it, so it borrows nothing from them
@@ -45,6 +45,7 @@ export const MINUTES = 10;
 export function scan(root, minutes = MINUTES, say = undefined) {
   const start = Date.now(); const end = start + minutes * 60_000;
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new BadInput(`not a folder: ${root}`);
+  say?.('Reading the source. A large app can take minutes.');
   const repo = new Repo(root, start + (end - start) / 4); const s = new Scan(repo, { start, end, say }).run();
   const ui = [...repo.deps].filter((d) => /^(?:react|preact|@preact\/signals(?:-react)?|@tanstack\/react-query|swr|next|react-router(?:-dom)?|@tanstack\/react-router)$/.test(d)).sort();
   const read = {
@@ -81,7 +82,7 @@ export const short = (f) => { const after = / It runs after (.*?)\.?$/.exec(f.sa
 
 // The one place that says how the scan went, for the terminal, the page and the JSON: what was looked for and what
 // was found, never that the app is fine.
-const broken = (read) => read.unread.filter((u) => !/\.json$/.test(u.file)).length;
+const broken = (read) => read.unread.filter((u) => !/\.json$/.test(u.file) && u.why !== TEMPLATE).length;
 function headline(read, findings, why) {
   if (why) return { kind: 'trouble', partial: false, text: `Not scanned. ${why}` };
   const n = read.followed; const cut = [read.stopped && 'it ran out of time', broken(read) && `${many(broken(read), 'file')} could not be read`].filter(Boolean);
@@ -126,6 +127,10 @@ export function doubtLines(r, all) {
     ...(all ? r.unsure.map((u) => `${u.why} (${u.count}): ${u.where.join(', ')}`) : r.look.map((d) => `${d.at}: ${d.why}`))];
 }
 
+// What is listed apart, and why: a few are told one by one, more are only counted.
+export const FEW = 5;
+export const apartLine = (r) => `${many(r.aside.length, 'place')} where a failure is not told. Often meant, so not ranked`;
+
 // Every line may hold words of the repository, so every line is made plain here, at the last moment.
 const print = (lines) => lines.map(plain).join('\n');
 const SAME = 8; // how many of the others the terminal names
@@ -142,7 +147,7 @@ function report(r, top, doubts) {
     out.push('');
   });
   const more = all.slice(top).reduce((n, g) => n + 1 + g.more.length, 0); if (more) out.push(`${many(more, 'more fault')}: use --top, --json or --html.`, '');
-  if (r.aside.length) out.push(`Apart: ${many(r.aside.length, 'part')} of a screen quietly missing when a request fails. Often meant; listed in --json and --html.`);
+  if (r.aside.length) out.push(...(r.aside.length > FEW ? [`Apart: ${apartLine(r)}; listed in --json and --html.`] : [`Apart: ${apartLine(r)}:`, ...r.aside.map((f) => `   ${place(f)}: ${f.says}`)]));
   doubtLines(r, doubts).forEach((l, i) => out.push(i ? `   ${l}` : l));
   out.push('', ...rest);
   return print(out);
@@ -158,9 +163,9 @@ function main(argv) {
   o.repo ??= '.';
   const folder = (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(); if (o.html && !folder(path.dirname(o.html))) throw new BadInput(`no folder ${path.dirname(o.html)} to write ${path.basename(o.html)} in`);
   if (o.html && folder(o.html)) throw new BadInput(`${o.html} is a folder: --html needs the name of a file`);
-  // A large app takes a minute or two: a person at a terminal sees how far it is, and a pipe sees nothing of it.
-  const { stderr } = process; let last = 0; const say = stderr.isTTY ? (text) => { if (Date.now() - last > 200) { last = Date.now(); stderr.write(`\r\x1b[K${text}`); } } : undefined;
-  const r = scan(o.repo, o.minutes, say); if (last) stderr.write('\r\x1b[K');
+  // A large app takes minutes: a terminal shows how far it is on one line, and anything else gets a plain line now and then.
+  const { stderr } = process; const tty = stderr.isTTY; let last = 0; const say = (text) => { if (Date.now() - last > (tty ? 200 : 15_000)) { last = Date.now(); stderr.write(tty ? `\r\x1b[K${text}` : `${text}\n`); } };
+  const r = scan(o.repo, o.minutes, say); if (tty && last) stderr.write('\r\x1b[K');
   if (o.html) { fs.writeFileSync(o.html, page(r, o.doubts)); stderr.write(`The page is in ${o.html}\n`); }
   process.stdout.write(`${o.json ? JSON.stringify(r, null, 2).replace(/[\u007f-\uffff]/g, (c) => (plain(c) === c ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)) : report(r, o.top, o.doubts)}\n`);
   process.exitCode = r.trouble ? 1 : r.headline.partial ? 4 : 0;

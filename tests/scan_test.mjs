@@ -169,6 +169,19 @@ test('7: “Copied” drawn without waiting for the copy fires; a copy that only
   none(app(page('navigator.clipboard.writeText(text).then(() => setDone(true));'))); assert.equal(scan().aside.length, 1);
 });
 
+test('7: a copy given a promise fails when the promise does, so what waits for it is told', ({ app }) => {
+  const page = (body, send = "fetch('/api/text').then((r) => { if (!r.ok) throw new Error('no'); return r.text(); })") => `import { toast } from 'sonner';\nexport const Copy = () => <button onClick={async () => { const text = ${send}; ${body} }}>Copy</button>;`;
+  const item = "new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t])) })"; const told = (write) => `try { ${write}; toast.success('Copied'); } catch { toast.error('Could not copy'); }`;
+  none(app(page(told(`await navigator.clipboard.write([${item}])`))));
+  none(app(page(told(`const item = ${item}; const all = [item]; await navigator.clipboard.write(all)`))));
+  none(app(page(told("await navigator.clipboard.write([new window.ClipboardItem({ 'text/html': new Blob(['a']), 'text/plain': text })])"))));
+  none(app(page(`navigator.clipboard.write([${item}]).then(() => toast.success('Copied'), () => toast.error('Could not copy'));`)));
+  // Not waited for, a failure caught on the way, and an error answer nobody looks at are still said to have worked.
+  assert.match(only(app(page(`navigator.clipboard.write([${item}]).catch(() => {}); toast.success('Copied');`)), 'done').says, /Copied/);
+  assert.match(only(app(page(told("await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.catch(() => '') })])"))), 'done').says, /Copied/);
+  assert.match(only(app(page(told(`await navigator.clipboard.write([${item}])`), "fetch('/api/text').then((r) => r.text())")), 'done').says, /the server answers with an error/);
+});
+
 test('7: “saved” said before a second, smaller request fails was about the first', ({ app }) => {
   const page = (between) => `import { toast } from 'sonner';\nexport const Save = () => <button onClick={async () => { const r = await fetch('/api/me', { method: 'PUT' }).catch(() => null); if (!r || !r.ok) return toast.error('Not saved'); ${between} }}>Save</button>;`;
   none(app(page("toast.success('Saved'); try { const p = await fetch('/probe'); if (!p.ok) throw new Error('x'); } catch { toast.warning('No access to the store'); }")));
@@ -1454,8 +1467,16 @@ test('of the doubts only the count and the five most worth a look are shown; the
   for (const s of [text, page()]) { assert.match(s, /src\/a\.ts:4/); assert.doesNotMatch(s, /src\/a\.ts:[156]/); } const all = run('--doubts', '--html', 'out.html').stdout; for (const s of [all, page()]) assert.match(s, /to its failure \(6\): src\/a\.ts:2, .*src\/a\.ts:1/);
 });
 
-test('parts of a screen quietly missing are said to be listed apart', ({ app, run }) => {
-  app(LIST('return <div><h1>Shop</h1>{data && <p>You have {data.count} orders</p>}</div>;')); assert.match(run().stdout, /\nApart: 1 part of a screen quietly missing/);
+test('what is listed apart is told one by one when there are few, under words that are true of all of it', ({ app, run, dir }) => {
+  const quiet = (n) => `export const Copy${n} = ({ text }) => <button onClick={() => navigator.clipboard.writeText(text)}>Copy ${n}</button>;`;
+  const files = { 'src/App.tsx': LIST('return <div><h1>Shop</h1>{data && <p>You have {data.count} orders</p>}</div>;'), 'src/Copy1.tsx': quiet(1) };
+  const open = () => { run('--html', 'out.html'); return /<h2>Apart<\/h2><details open>/.test(fs.readFileSync(path.join(dir, 'out.html'), 'utf8')); };
+  app(files); let said = run().stdout; assert.match(said, /\nApart: 2 places where a failure is not told\. Often meant, so not ranked:\n/); assert.doesNotMatch(said, /quietly missing/);
+  const { aside } = JSON.parse(run('--json').stdout); assert.equal(aside.length, 2); for (const f of aside) assert.ok(said.includes(`\n   ${f.usedAt || `${f.file}:${f.line}`}: ${f.says}\n`), said);
+  assert.match(said, /src\/Copy1\.tsx:1: .*if the browser refuses to copy, nothing on the screen says so/); assert.ok(open());
+  for (const n of [2, 3, 4]) files[`src/Copy${n}.tsx`] = quiet(n);
+  app(files); assert.match(run().stdout, /\nApart: 5 places .*:\n   src/); files['src/Copy5.tsx'] = quiet(5);
+  app(files); said = run().stdout; assert.match(said, /\nApart: 6 places where a failure is not told\. Often meant, so not ranked; listed in --json and --html\.\n/); assert.doesNotMatch(said, /refuses to copy/); assert.ok(!open());
 });
 
 test('files that do not parse are named, the first five of them, and more of those than were read is not a scan', ({ put, run }) => {
@@ -1463,6 +1484,13 @@ test('files that do not parse are named, the first five of them, and more of tho
   put('src/a.ts', 'const = 4;'); const one = run(); assert.equal(one.status, 4); assert.match(one.stdout, /Could not read: src\/a\.ts \(does not parse: [^)]+/);
   for (const n of 'bcdefg') put(`src/${n}.ts`, 'const = 4;');
   const r = run(); assert.equal(r.status, 1); assert.match(r.stdout, /src\/e\.ts \(.*; and 2 more\./); assert.doesNotMatch(r.stdout, /src\/f\.ts|None of/); assert.match(r.stdout, /Not scanned\. More files failed to parse than were read/);
+});
+
+test('a page template that calls nothing is named, and the app counts as read; one that calls is a part not read', ({ app, put, run }) => {
+  app(TELLS, { react: '19' }); const page = (code) => put('dev.html', `<html><head><script>${code}</script></head></html>`);
+  page('window.__ACTION__ = <%= htmlWebpackPlugin.options.action %>;'); const one = run(); assert.equal(one.status, 0); assert.doesNotMatch(one.stdout, /Only a part/); assert.match(one.stdout, /Could not read: dev\.html \(a page template/);
+  for (const code of ["const id = <%= id %>; $('#list').load('/orders/' + id + '/remove');", "const id = <%= id %>; new WebSocket('/live');", 'const id = <%= id %>; document.forms[0].submit();', 'const id = <%= id %>; removeOrder(id);', 'const id = <%= id %>; ask`/orders`;', "const id = <%= id %>; fetch('/api/x/' + id, { method: 'DELETE' });", "const id = <%= id %>; const x = new XMLHttpRequest(); x.open('POST', '/a'); x.send();", "const id = <%= id %>; $.ajax('/a');", "import './src/main.js'; const id = <%= id %>;", 'const = 4;', '<%'.repeat(500_000)]) { page(code); const r = run(); assert.equal(r.status, 4, code.slice(0, 80)); assert.match(r.stdout, /Only a part was scanned: 1 file could not be read/); }
+  page(''); put('src/b.ts', 'const a = <%= b %>;'); assert.equal(run().status, 4); // a template of code is code
 });
 
 test('following less than half of the places that ask is said, from eight places on', ({ app, run, put }) => {
@@ -1482,6 +1510,14 @@ test('a component too large to work through is a doubt, not a pass', ({ app, sca
   const deep = Array.from({ length: 24 }, (_, i) => `const F${i} = () => <div>{[1,2,3].map((x) => <F${i + 1} key={x} />)}</div>;`).join('\n');
   none(app(`${HOOKS}${deep}\nconst F24 = () => <p>x</p>;\nexport function Big() { const [rows, setRows] = useState([]); useEffect(() => { fetch('/api/rows').then((r) => r.json()).then(setRows).catch(() => {}); }, []); return <div><F0 />{rows.length ? rows.map((r) => <p key={r}>{r}</p>) : <p>No rows yet</p>}</div>; }`, { react: '19' }).filter((f) => f.rule !== 5));
   assert.ok(scan().unsure.some((u) => /a component too large/.test(u.why) && u.where.includes('src/App.tsx:27')), JSON.stringify(scan().unsure));
+});
+
+test('with no terminal it says on the side that it works: when it starts and every 15 seconds or so', ({ app, dir, run }) => {
+  app(TELLS, { react: '19' }); const quick = run('--json'); assert.match(quick.stderr, /^Reading the source\. [^\n\r\x1b]+\n$/);
+  const clock = 'const was = Date.now; let more = 0; Date.now = () => was() + (more += 4000);'; // each look at the clock is four seconds later
+  const slow = spawnSync('node', ['--import', `data:text/javascript,${encodeURIComponent(clock)}`, SCRIPT, '.', '--json', '--minutes', '100000'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(slow.stdout, quick.stdout); assert.match(slow.stderr, /^Reading the source\. [^\n\r\x1b]+\n(?:(?:Drawing screens|Pressing buttons): \d+ of \d+ components\n)+$/);
+  const lost = spawnSync('node', [SCRIPT, 'nowhere'], { cwd: dir, encoding: 'utf8' }); assert.equal(lost.status, 2); assert.equal(lost.stderr, 'scan: not a folder: nowhere\n');
 });
 
 test('equal scores are told apart by harm, then by how sure, then by file and line', () => {
@@ -2267,7 +2303,7 @@ test('a picture made smaller on the device asks no server', ({ app, scan }) => {
 test('the page of findings says where it is written, and the feature stands before the shared button', ({ app, run, put }) => {
   put('src/ui/Button.tsx', 'export const Button = ({ onClick, children }) => <button onClick={async () => { await onClick(); }}>{children}</button>;');
   app({ 'src/Cup.tsx': "import { Button } from './ui/Button';\nexport const Cup = () => <Button onClick={() => fetch('/api/cup', { method: 'DELETE' })}>Delete cup</Button>;" });
-  const said = run('--html', 'out.html'); assert.match(said.stderr, /The page is in out\.html/); assert.equal(run().stderr, '');
+  const said = run('--html', 'out.html'); assert.match(said.stderr, /The page is in out\.html/); assert.doesNotMatch(run().stderr, /page/);
   const used = said.stdout.indexOf('Used at'); if (used > 0) assert.ok(used < said.stdout.indexOf('src/', said.stdout.indexOf('\n', used)));
 });
 
@@ -2318,7 +2354,7 @@ test('it runs with nothing but its own folder, on the folder it stands in, and s
   app("export const Cup = () => <button onClick={async () => { await fetch('/api/cup', { method: 'DELETE' }); }}>Delete cup</button>;", { react: '19' });
   const alone = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-alone-')); fs.cpSync(path.dirname(SCRIPT), path.join(alone, 'flow-scan', 'scripts'), { recursive: true });
   const named = run(); const here = spawnSync('node', [path.join(alone, 'flow-scan', 'scripts', 'scan.mjs')], { cwd: dir, encoding: 'utf8' });
-  assert.equal(here.stderr, ''); assert.equal(here.stdout, named.stdout); assert.match(here.stdout, /Delete cup/); fs.rmSync(alone, { recursive: true });
+  assert.match(here.stderr, /^Reading the source\. [^\n]+\n$/); assert.equal(here.stdout, named.stdout); assert.match(here.stdout, /Delete cup/); fs.rmSync(alone, { recursive: true });
 });
 
 test('the page loads nothing, and what came from the repository is text', ({ app, dir, run }) => {
