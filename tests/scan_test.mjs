@@ -196,6 +196,14 @@ const NET = "let response; try { response = await fetch('/api' + url, options); 
 const REMOVE = "import { api } from './lib/api-client';\nexport const Remove = ({ id }) => <button onClick={() => { api.delete(`/x/${id}`); }}>Remove</button>;";
 const ZUSTAND = { react: '19', zustand: '4' };
 
+test('a button left busy by a lost connection alone says so, and one left busy by any failure names the request', ({ app }) => {
+  const page = (body) => `import { useState } from 'react'; import { toast } from 'sonner'; export function Cup() { const [busy, setBusy] = useState(false); return <button disabled={busy} onClick={async () => { setBusy(true); ${body} }}>{busy ? 'Saving…' : 'Save cup'}</button>; }`;
+  const send = "const r = await fetch('/api/cup', { method: 'POST' });"; const deps = { react: '19', sonner: '2' };
+  assert.match(only(app(page(`${send} setBusy(false); if (!r.ok) toast.error('Could not save it.');`), deps), 'stuck').says, /: if the connection fails, the button stays switched off.* until the page is reloaded, and nothing says why; the server's own errors are shown\.$/);
+  assert.match(only(app(page(`${send} setBusy(false);`), deps), 'stuck').says, /: if the connection fails, .* and nothing says why\.$/);
+  assert.match(only(app(page(`${send} if (r.ok) setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and nothing says why\.$/);
+  assert.match(only(app(page(`${send} if (!r.ok) { toast.error('Could not save it.'); return; } setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and over a lost connection nothing says why\.$/);
+});
 test('1: the !ok path tells and throws, the rejected fetch reaches no catch: the fault names the lost connection and not the server', ({ app }) => {
   const f = only(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(BARE), 'src/App.tsx': REMOVE }, ZUSTAND), 'quiet');
   assert.equal(f.rule, 1); assert.equal(f.harm, 4);
