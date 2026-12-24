@@ -6,7 +6,7 @@
 // A condition on a symbol takes both sides and keeps both answers. One request
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
-import { spot } from './source.mjs';
+import { spot, visit } from './source.mjs';
 import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, madeSo, member, settleClient, tableCells } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
@@ -75,6 +75,55 @@ export function kindOf(m, v, name, cls) {
 export const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id; }; // what a value was reached through, without what was given on the way; a lone bracket in a text leaves some of that in
 const SHORT = Symbol('optional chain stopped');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
+
+// What a server action hands back when its work failed, and when it went well: `return { error }` from a `catch` around the
+// work, or behind `if (error)` / `if (!result.ok)` on what the work gave back. Known only when all that is waited for fails
+// that way (before a write that does, a look-up or a check of rights may throw) and every good answer is written out as an
+// object, or there is none; otherwise null: the action is taken to throw.
+const ASIDE_WORK = /^(?:auth|cookies|headers|params|searchParams|json|text|formData|spa|\w*(?:parse|validate|limit)\w*|(?:get|require|check|verify|assert|ensure|current|has|is|can)\w*(?:session|user|auth|access|permission|role|translations|locale|org)\w*)$/i; // who asks and whether the form is right: not the work
+const LEAD_WORK = /^(?:(?:require|assert|check|verify|ensure|can|has|is)[A-Z]|(?:find|get|count|load|fetch|select|read|list)(?:[A-Z]|$))/; // looked up or allowed on the way to a write
+const WRITES = /\b(?:create|delete|remove|update|insert|upsert|save|set|send|issue|cancel|revoke|reset|mark|add|charge|pay|drop|verify (?:email|phone|otp|code|token)|check (?:in|out))\b/i;
+const kind = (name) => (WRITES.test(name.replace(/([a-z])([A-Z])/g, '$1 $2')) ? 'write' : ASIDE_WORK.test(name) ? 'aside' : LEAD_WORK.test(name) ? 'lead' : 'write'); // what is waited for, by its name
+const workName = (n) => called(bare(n)).replace(/\(\)$/, '').split('.').pop();
+const bare = (n) => { while (n && /^TS(?:As|Satisfies|NonNull)|^Parenthesized/.test(n.type)) n = n.expression; return n; };
+const written = (n) => { n = bare(n); return n?.type === 'ConditionalExpression' ? [...written(n.consequent), ...written(n.alternate)] : [n]; }; // what a `return` can give
+const refuses = (o) => o.properties.some((p) => { const k = p.key?.name; const v = bare(p.value); if (!v) return false; if (/^(?:ok|success)$/.test(k || '')) return v.type === 'BooleanLiteral' && !v.value; return /^errors?$/.test(k || '') && !(v.type === 'NullLiteral' || v.name === 'undefined' || (/^(?:Boolean|String)Literal$/.test(v.type) && !v.value) || (v.type === 'ArrayExpression' && !v.elements.length)); });
+// An `error` or `ok` that is worked out: this one return may be either answer.
+const either = (o) => o.properties.some((p) => { const k = p.key?.name; const v = bare(p.value); return !!v && (/^(?:ok|success)$/.test(k || '') ? v.type !== 'BooleanLiteral' : /^errors?$/.test(k || '') && !/Literal$|^(?:Object|Array)Expression$/.test(v.type) && v.name !== 'undefined'); });
+function outcomes(f) {
+  const body = f.node.body; if (body.type !== 'BlockStatement') return null;
+  const inside = (node, fn) => visit(node, (n) => (n !== node && /Function|Method/.test(n.type) ? false : fn(n)));
+  const back = (st) => { const all = []; inside(st, (n) => { if (n.type === 'ReturnStatement') for (const o of written(n.argument)) if (o?.type === 'ObjectExpression' && refuses(o)) all.push(o); return true; }); return all; };
+  const caught = new Set(); const said = []; const checked = new Set(); let leaves = false; let work = false; let wrote = false; let whole = true; let lead = false;
+  const given = new Set(); inside(body, (n) => { if (n.type === 'VariableDeclarator' && n.init?.type === 'AwaitExpression' && kind(workName(n.init.argument)) !== 'aside') visit(n.id, (x) => { if (x.type === 'Identifier') given.add(x.name); return true; }); return true; });
+  inside(body, (n) => { if (n.type === 'VariableDeclarator' && n.init && n.init.type !== 'AwaitExpression') { let from = false; inside(n.init, (x) => { if (x.type === 'Identifier' && given.has(x.name)) from = true; return true; }); if (from) visit(n.id, (x) => { if (x.type === 'Identifier') given.add(x.name); return true; }); } return true; }); // and what is taken out of it
+  inside(body, (n) => {
+    if (n.type === 'TryStatement' && n.handler) {
+      const end = n.handler.body.body.find((x) => x.type === 'ReturnStatement'); let again = false; inside(n.handler.body, (x) => { if (x.type === 'ThrowStatement') again = true; return true; });
+      if (end && !again && back(end).length) { caught.add(n.block); said.push(...back(end)); }
+    }
+    if (n.type === 'IfStatement') {
+      const names = []; inside(n.test, (x) => { if (x.type === 'Identifier' && /err/i.test(x.name)) names.push(x.name); if (/MemberExpression$/.test(x.type) && x.object.type === 'Identifier' && /^(?:errors?|ok|success|serverError)$/.test(x.property.name || '')) names.push(x.object.name); return true; });
+      const out = names.some((x) => given.has(x)) ? back(n.consequent) : []; if (out.length) { said.push(...out); for (const x of names) checked.add(x); }
+    }
+    if (n.type === 'CallExpression' && /^(?:redirect|permanentRedirect|notFound)$/.test(called(n))) leaves = true;
+    return true;
+  });
+  if (!said.length) return null;
+  const good = [];
+  const walk = (node, safe) => visit(node, (n, up) => {
+    if (n !== node && /Function|Method/.test(n.type)) return false;
+    if (n !== node && caught.has(n)) { walk(n, true); return false; }
+    const what = n.type === 'AwaitExpression' ? kind(workName(n.argument)) : 'aside'; if (what !== 'aside') {
+      const ids = []; if (up?.type === 'VariableDeclarator') visit(up.id, (x) => { if (x.type === 'Identifier') ids.push(x.name); return true; });
+      if (safe || ids.some((x) => checked.has(x))) { work = true; if (what === 'write') wrote = true; } else if (what === 'lead') lead = true; else whole = false;
+    }
+    if (n.type === 'ReturnStatement') for (const o of written(n.argument)) { if (!o || o.name === 'undefined') continue; if (o.type !== 'ObjectExpression' || o.properties.some((p) => p.type !== 'ObjectProperty' || p.computed)) whole = false; else if (!said.includes(o) && either(o)) whole = false; else if (!refuses(o)) good.push(o); }
+    return true;
+  });
+  walk(body, false); if (!work || !whole || (lead && !wrote) || (!good.length && leaves)) return null;
+  return { bad: said[0], good };
+}
 
 export class Machine {
   constructor(repo) {
@@ -802,7 +851,7 @@ export class Machine {
     if (f.bound) { self = f.bound; }
     const name = f.name || '';
     if (TOAST.test(name) || TOAST.test(called(node).split('.').pop())) { this.note('tell', { name, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
-    if (f.remote) { this.stack.push(node); try { return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true }); } finally { this.stack.pop(); } }
+    if (f.remote) { this.stack.push(node); try { return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true, ...this.answers(f, node) }); } finally { this.stack.pop(); } }
     if (f.cls) return this.instance(f, args, node);
     const n = f.node; const busy = this.active.get(n) || 0;
     if (busy > 1 || this.depth > 40 || n.generator) return n.async ? ok(sym(`${name}()@${spot(n)}`)) : sym(`${name}()@${spot(n)}`);
@@ -889,6 +938,16 @@ export class Machine {
   anyway(p, run) { p = this.flat(p); if (p.s !== 'pending' && run) this.later(p.s === 'fail' || p.f, () => this.callValue(run, [], run.node || this.stack[this.stack.length - 1], null)); return p; }
 
   // The name of an answer; the one the scan asks about can be told from every other that comes the same way.
+  // The answers of a server action whose returns are written out: what its caller holds when the work failed, and when not.
+  answers(f, node) {
+    const all = (f.node.outcomes ??= { is: outcomes(f) }).is; if (!all) return {};
+    const id = this.answerId(node); const plain = (v) => (v.type === 'NullLiteral' ? NULL : /^(?:Boolean|Numeric|String)Literal$/.test(v.type) ? lit(v.value) : v.type === 'ArrayExpression' && !v.elements.length ? arr([]) : v.name === 'undefined' ? UNDEF : null);
+    const bad = obj(Object.fromEntries(all.bad.properties.map((p) => { const k = p.key.name ?? p.key.value; const v = plain(bare(p.value)); return [k, /^errors?$/.test(k) ? ERROR : v && v.k === 'lit' && typeof v.v !== 'string' ? v : /message|reason|detail/i.test(k) ? sym('the error.message', { t: true, err: true }) : sym(`refused.${k}`)]; })));
+    if (!all.good.length) return { http: bad, value: UNDEF, none: UNDEF };
+    const names = new Set(all.good.flatMap((o) => o.properties.map((p) => p.key.name ?? p.key.value))); const good = {};
+    for (const k of names) { const vs = all.good.map((o) => { const p = o.properties.find((x) => (x.key.name ?? x.key.value) === k); return p ? plain(bare(p.value)) : UNDEF; }); good[k] = vs.every((v) => v && this.ser(v) === this.ser(vs[0])) ? vs[0] : sym(`${id}.${k}`, all.good.length === 1 ? { t: true } : {}); }
+    return { http: bad, value: obj(good, { id }) };
+  }
   answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
   request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false, theirs = false }) {
