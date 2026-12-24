@@ -93,6 +93,7 @@ async function framed(page, url, key, state, height) {
 async function one(browser, size, { file, dir, out, states, no }) {
   const viewport = SIZES[size]; const asked = []; const alone = await serveOne(file, asked); const builds = await serve(path.resolve(dir), POLICY);
   const { page, host, bad } = await openClosed(browser, alone.url, viewport); const other = await (await browser.newContext({ viewport, hasTouch: size === 'phone', isMobile: size === 'phone', deviceScaleFactor: size === 'phone' ? 2 : 1 })).newPage(); await other.goto(builds.url);
+  await rested(host); // the app is still coming up, and the bar with it changes size: a press now may land on nothing
   let right = 0; let all = 0; let most = 0; const save = (name, bytes) => fs.writeFileSync(path.join(out, `${name}.png`), bytes);
   const check = async (state, key, note = '') => {
     all++; const name = `${note}${state.id}-${size}-${key === 'before' ? 'today' : 'fix'}`; await away(page); await page.waitForTimeout(60);
