@@ -154,7 +154,7 @@ export class Repo {
     const first = (list, name) => { for (const x of list) { const s = dig(x.texts, name); if (s !== null) return s; } return null; };
     const look = (name) => {
       for (const part of parts) { const s = first(files.filter((x) => x.name === part), name) ?? first(files.filter((x) => !x.name), `${part}.${name}`); if (s !== null) return s; }
-      if (parts.length) return null; const main = files.filter((x) => !x.name || x.name === 'translation'); if (main.length) return first(main, name);
+      if (parts.length) return null; const main = files.filter((x) => !x.name || x.name === 'translation'); if (main.length) { const best = near(main[0]); return first(main.filter((x) => near(x) === best), name); }
       const said = new Set(files.map((x) => dig(x.texts, name)).filter((s) => s !== null)); return said.size === 1 ? [...said][0] : null;
     };
     return look(key) ?? look(`${key}_other`);

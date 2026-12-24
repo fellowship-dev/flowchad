@@ -683,10 +683,11 @@ function list(m, v, n, node) {
 // stays unknown, unless the call brings a text of its own.
 function translate(m, part = UNDEF, prefix = UNDEF) {
   const parts = (part.k === 'arr' ? part.items : [part]).filter((x) => x.k === 'lit' && typeof x.v === 'string').map((x) => x.v); const first = prefix.k === 'lit' && prefix.v ? `${prefix.v}.` : '';
+  const open = [part, prefix].some((x) => !isLit(x, undefined) && x.k !== 'lit' && !(x.k === 'arr' && x.items.every((y) => y.k === 'lit'))); // a part whose name nobody knows: any text could be meant
   const t = native('t', ([key = UNDEF, ...more], node) => {
     key = m.settle(key); if (key.k === 'cond') return m.choose(key.c, () => m.callValue(t, [key.a, ...more], node, null), () => m.callValue(t, [key.b, ...more], node, null));
     const given = more.map((x) => m.settle(x)); const own = given.find((x) => x.k === 'lit' && typeof x.v === 'string') || (given[0]?.k === 'obj' && m.get(given[0], 'defaultValue'));
-    const text = key.k === 'lit' && typeof key.v === 'string' ? m.repo.words(first + key.v, parts, node?.mod) ?? own?.v : null;
+    const text = key.k === 'lit' && typeof key.v === 'string' && !open ? m.repo.words(first + key.v, parts, node?.mod) ?? own?.v : open ? own?.v : null;
     if (typeof text !== 'string') return sym(`t(${[key, ...given].map((x) => m.ser(x, 2)).join()})`, { t: true });
     const values = given.find((x) => x.k === 'obj'); const pieces = text.replace(/<\/?\w+\s*\/?>/g, '').split(/\{\{?\s*([\w.]+)[^{}]*\}\}?/);
     return pieces.length < 2 ? lit(pieces[0]) : m.joinText(pieces.map((s, i) => (i % 2 ? (values ? m.get(values, s) : sym(`t.${s}`)) : lit(s))));

@@ -226,6 +226,7 @@ test('a server\'s error in an object unlike an answer is a fault when the screen
   only(app(page('setSt({ ok: r.ok, data });', '{st.data && <p>{st.data.name}</p>}'), { react: '19' }), 'body');
   assert.doesNotMatch(app(page('setSt({ ok: r.ok, data });', '{st.data && <p>{st.data.name}</p>}', ''), { react: '19' }).map((f) => f.says).join(), /server's own errors are shown/);
   const kind = "setSt(r.ok ? { kind: 'done' } : { kind: 'broken', data });"; assert.equal(app(page(kind, "{st.kind === 'taken' && <p>That cup is taken.</p>}{st.kind === 'done' && <p>Enjoy.</p>}"), { react: '19' }).length, 1);
+  for (const [use, more] of [['{null}', "useEffect(() => { if (st.kind === 'broken') toast.error('Could not pour it.'); }, [st]);"], ["<input aria-invalid={st.kind === 'broken'} />", ''], ['<Result state={st} />', '']]) none(app(page(kind, use).replace("import { useState } from 'react';", "import { useEffect, useState } from 'react'; import { toast } from 'sonner'; import { Result } from 'some-kit';").replace('return <>', `${more} return <>`), { react: '19', sonner: '2' }));
   none(app(page(kind, "{st.kind === 'broken' && <p>Could not pour it: {st.data.why}</p>}{st.kind === 'done' && <p>Enjoy.</p>}"), { react: '19' }));
 });
 test('a button is named by what it says before the press', ({ app }) => {
@@ -264,6 +265,7 @@ test('a translated text that could be another, or is none, is not guessed', ({ a
   const deps = { react: '19', 'react-i18next': '15' }; const cup = (use, label, inside = '') => `import { useState } from 'react'; import { useTranslation } from 'react-i18next'; export function Cup() { ${use} const [bad, setBad] = useState(''); return <>{bad && <p>{bad}</p>}<button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { ${inside} } }}>{t('${label}')}</button></>; }`;
   const says = (files, use, label) => only(app({ ...files, 'src/App.tsx': cup(use, label) }, deps), 'quiet').says; const two = { 'src/locales/en/common.json': '{ "drop": "Drop the cup" }', 'src/locales/en/admin.json': '{ "drop": "Drop the user", "ban": "Ban the user" }' };
   assert.match(says(two, 'const { t } = useTranslation();', 'drop'), /^Pressing a button in Cup/); assert.match(says(two, "const { t } = useTranslation('common');", 'ban'), /^Pressing a button in Cup/); assert.match(says(two, "const { t } = useTranslation('admin');", 'drop'), /“Drop the user”/);
+  assert.match(says(two, 'const { t } = useTranslation(globalThis.part);', 'ban'), /^Pressing a button in Cup/);
   assert.match(says({ ...two, 'src/locales/en/translation.json': '{ "drop": "Drop it" }' }, 'const { t } = useTranslation();', 'drop'), /“Drop it”/); assert.match(says({ 'src/locales/en/ui.json': '{ "ban": "Ban them" }' }, "const { t } = useTranslation('ui');", 'ban'), /“Ban them”/);
   assert.match(says({ 'src/locales/en/translation.json': '{ "drop": "Drop {n, plural, one {# cup} other {# cups}}" }' }, 'const { t } = useTranslation();', 'drop'), /^Pressing a button in Cup/);
 });
