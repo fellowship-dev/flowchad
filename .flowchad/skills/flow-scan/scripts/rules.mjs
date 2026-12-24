@@ -26,6 +26,7 @@ const GRANTED = 'an answer the screen takes for granted, so something has to loa
 const HINGES = 'a failure the screen tells of only on a condition, and the scan could not work out when that holds';
 const HANDED = 'a failure passed on to code that is not in this repository, or that the scan could not find; the person may be told there';
 const STORED = 'a failure kept in the store for screens to read; the scan does not follow the store to what they draw';
+const SENT = 'a link to a page the app does not have, which its settings may send on to another; the scan could not work out whether they do';
 const LOST = 'a request the scan met once and could not reach again to make it fail';
 const UNTOLD = 'a failed write this app shows nowhere: either it tells of none, or it does so in one place the scan did not find';
 const CENTRAL = "the app's own query client was not found, and it may report every failure";
@@ -833,7 +834,7 @@ export class Scan {
   links() {
     const late = () => this.late(this.end, 'where its links go'); this.linked = 0; if (late()) return;
     const d = deadLinks(this.repo, this.found, late); this.linked = d.checked;
-    for (const l of d.out) this.add({ rule: 6, kind: 'link', harm: 4, says: `This link goes to ${l.path}, and the app has no such page.`, node: l.node, component: null, screens: this.reach.screens(l.node), sure: 'high', key: `link ${spot(l.node)}` });
+    for (const l of d.out) if (l.perhaps) this.doubt(SENT, l.node); else this.add({ rule: 6, kind: 'link', harm: 4, says: `This link goes to ${l.path}, and the app has no such page.`, node: l.node, component: null, screens: this.reach.screens(l.node), sure: 'high', key: `link ${spot(l.node)}` });
   }
   deadStates() {
     for (const mod of this.repo.modules.values()) visit(mod.ast.program, (n, up) => {
@@ -856,8 +857,48 @@ export class Scan {
       if (values.size === 1 && values.has('false') && x.type === 'Identifier' && x.name === v && x !== n.id.elements[0] && ((up.type === 'LogicalExpression' && up.left === x && up.operator === '&&') || ((up.type === 'ConditionalExpression' || up.type === 'IfStatement') && up.test === x))) tests.push([up, true]);
       return true;
     });
-    const t = tests[0]; if (!t) return;
+    if (!tests.length) return; const t = tests.find(([x, is]) => this.awaited(body, is === true ? (x.left ?? x.test) : x, !/^!/.test(x.operator || ''))); if (!t) return;
     this.add({ rule: 5, kind: 'never', harm: 2, says: `A part of this screen can never appear: it waits for “${v}” to be ${t[1] === true ? 'on' : `“${t[1]}”`}, and nothing sets it.`, node: t[0], component: null, screens: this.reach.screens(n), sure: 'high', key: `never ${spot(t[0])}`, uses });
+  }
+
+  // Is there something drawn that waits for this test to hold (`yes`), or to fail?
+  awaited(body, x, yes, seen = new Set()) {
+    const up = new Map(); visit(body, (n, by) => { up.set(n, by); return true; }); const inside = (n, re) => { let hit = false; visit(n, (y) => { if (re.test(y.type)) hit = true; return !hit; }); return hit; };
+    const blank = (n) => !n || n.type === 'NullLiteral' || n.type === 'BooleanLiteral' || n.name === 'undefined' || n.value === ''; const uses = (name) => [...up.keys()].filter((n) => n.type === 'Identifier' && n.name === name && up.get(n)?.id !== n && !(up.get(n)?.key === n && !up.get(n).shorthand) && !(up.get(n)?.property === n && !up.get(n).computed));
+    // Is this value written on the screen, here or under the name it is kept by?
+    const shown = (n, met = new Set()) => { for (let c = n, p = up.get(c); p; c = p, p = up.get(c)) { if (/^JSX(?:Element|Fragment)$/.test(p.type)) return true; if (p.type === 'VariableDeclarator' && p.init === c && p.id.name) { if (met.has(p)) return false; met.add(p); return uses(p.id.name).some((u) => shown(u, met)); } if (p.type === 'JSXAttribute') return /^(?:title|label|text|message|placeholder|description|heading|caption|tooltip|content)$/i.test(p.name.name);
+      if (p.type === 'AssignmentExpression' && p.right === c && p.left.type === 'Identifier') { if (met.has(p)) return false; met.add(p); return uses(p.left.name).some((u) => shown(u, met)); }
+      if (p.type === 'ReturnStatement' || (p.type === 'ArrowFunctionExpression' && p.body === c)) {
+        let f = p; while (f && !/Function/.test(f.type)) f = up.get(f); if (!f || met.has(f)) return false; met.add(f); const by = up.get(f);
+        if (!by) return inside(body, /^JSX(?:Element|Fragment)$/) && !/^use[A-Z]/.test(f.id?.name || '');
+        if (by.type === 'CallExpression') return /^(?:use)?Memo$/i.test(by.callee.name ?? by.callee.property?.name ?? '') && shown(by, met);
+        const name = f.type === 'FunctionDeclaration' ? f.id?.name : by.type === 'VariableDeclarator' ? by.id.name : null; return !!name && uses(name).some((u) => up.get(u)?.type === 'CallExpression' && up.get(u).callee === u && shown(up.get(u), met));
+      }
+      if (!(/^(?:Logical|TS\w+|Parenthesized)Expression$|^TemplateLiteral$|^ArrayExpression$|^JSXExpressionContainer$/.test(p.type) || (p.type === 'BinaryExpression' && p.operator === '+') || (p.type === 'ConditionalExpression' && p.test !== c))) return false; } return false; };
+    const draws = (n, whole) => !blank(n) && (inside(n, /^JSX(?:Element|Fragment)$/) || shown(whole));
+    const gives = (n) => { let hit = false; visit(n, (y) => { if (/Function/.test(y.type)) return false; if ((y.type === 'ReturnStatement' && y.argument && draws(y.argument, y.argument)) || (y.type === 'AssignmentExpression' && draws(y.right, y.right))) hit = true; return !hit; }); return hit; };
+    const ends = (n) => { const last = n?.type === 'BlockStatement' ? n.body.at(-1) : n; return /^(?:Return|Throw)Statement$/.test(last?.type || ''); };
+    for (let c = x, p = up.get(c); p; c = p, p = up.get(c)) {
+      if (/^(?:TS\w+|Parenthesized)Expression$|^JSXExpressionContainer$/.test(p.type)) continue;
+      if (p.type === 'UnaryExpression' && p.operator === '!') { yes = !yes; continue; }
+      if (p.type === 'LogicalExpression') { if (p.operator !== (yes ? '&&' : '||')) return false; if (p.left === c && draws(p.right, p)) return true; continue; }
+      if (p.type === 'ConditionalExpression') return p.test === c && draws(yes ? p.consequent : p.alternate, p);
+      if (p.type === 'IfStatement') { if (p.test !== c) return false; if (yes) return gives(p.consequent); if (p.alternate) return gives(p.alternate); const list = up.get(p)?.body; return ends(p.consequent) && Array.isArray(list) && list.slice(list.indexOf(p) + 1).some(gives); }
+      if (p.type === 'SwitchStatement') { const i = p.cases.indexOf(c); return i >= 0 && !(i && !p.cases[i - 1].consequent.length) && c.consequent.some(gives); }
+      if (p.type === 'VariableDeclarator') { if (p.init !== c || !p.id.name || seen.has(p)) return false; seen.add(p); return uses(p.id.name).some((u) => this.awaited(body, u, yes, seen)); }
+      if (p.type === 'JSXAttribute') return this.handed(up.get(p), p.name.name, yes, seen);
+      return false;
+    }
+    return false;
+  }
+  // The same, for a test handed to a part: what that part draws by it, or a dialog that is open by it.
+  handed(tag, name, yes, seen) {
+    if (yes ? /^(?:is|default)?(?:open|opened|show|shown|visible|when)$/i.test(name) : name === 'hidden') return true;
+    if (tag.name.type !== 'JSXIdentifier' || !/^[A-Z]/.test(tag.name.name)) return false;
+    const [key, id] = (this.reach.refs(tag.name, tag.mod)[0] || '').split(/#(?=[^#]*$)/); const mod = this.repo.modules.get(key); if (!mod) return false; let f = null;
+    for (const s of mod.ast.program.body) { const d = s.declaration || s; if ((d.id && d.id.name === id) || (id === '*default*' && s.type === 'ExportDefaultDeclaration')) f = d; else for (const v of d.declarations || []) if (v.id.name === id) f = v.init; }
+    const own = /Function/.test(f?.type || '') && f.params[0]?.type === 'ObjectPattern' && f.params[0].properties.find((p) => p.key?.name === name)?.value; const local = own && (own.left || own); if (!local?.name || seen.has(local)) return false; seen.add(local);
+    let hit = false; visit(f.body, (n, by) => { if (!hit && n.type === 'Identifier' && n.name === local.name && !(by?.property === n && !by.computed) && !(by?.key === n && !by.shorthand)) hit = this.awaited(f, n, yes, seen); return !hit; }); return hit;
   }
 
   add(f) {

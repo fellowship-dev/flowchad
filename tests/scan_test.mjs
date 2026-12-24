@@ -1004,6 +1004,28 @@ test('5: a state that is compared and never set fires; set anywhere, or handed o
   assert.equal(app(page('onReady(setStep);') + REQUEST).filter((x) => x.rule === 5).length, 0);
 });
 
+test('5: a part can never appear only where something drawn waits for the value', ({ app }) => {
+  const page = (view, more = '') => app(`${HOOKS}import { Kit } from 'some-kit';
+const Badge = ({ done }) => <p>{done && <b>Saved</b>}</p>; const Tint = ({ done }) => <p className={done ? 'a' : 'b'}>Hi</p>;
+export function Save() {
+  const [status, setStatus] = useState('idle'); ${more}
+  return <div>${view}<button onClick={async () => { try { const r = await fetch('/api/x', { method: 'POST' }); if (!r.ok) throw new Error('no'); setStatus('idle'); } catch { setStatus('error'); } }} disabled={false}>Go</button>{status === 'error' && <p>Could not save it.</p>}</div>;
+}`, { react: '19' }).filter((f) => f.kind === 'never').length;
+  const silent = (view, more) => assert.equal(page(view, more), 0, `${view} ${more}`); const said = (view, more) => assert.equal(page(view, more), 1, `${view} ${more}`);
+  silent('', "useEffect(() => { if (status !== 'loading' && status !== 'success') document.title = status; }, [status]);");
+  silent("{status !== 'success' && <b>Not yet</b>}"); silent("{status === 'success' ? null : <b>Not yet</b>}"); silent("<i className={status === 'success' ? 'green' : 'grey'}>x</i>");
+  silent('<i>x</i>', "const done = status === 'success'; useEffect(() => { if (done) document.title = 'x'; }, [done]);"); silent("<Tint done={status === 'success'} />"); silent("<Kit tone={status === 'success'} />");
+  silent("{(status === 'success' || status === 'error') && <b>Over</b>}"); silent('', "if (status === 'success') return null;");
+  said("{status === 'success' && <b>Saved</b>}"); said("{status !== 'success' ? <i>Not yet</i> : <b>Saved</b>}"); said("{status === 'success' ? 'Saved' : 'Save'}"); said("{!(status !== 'success') && <b>Saved</b>}");
+  said('{done && <b>Saved</b>}', "const done = status === 'success';"); said('{label}', "const label = status === 'success' ? 'Saved' : 'Save';"); said("<Badge done={status === 'success'} />"); said("<Kit open={status === 'success'}>Saved</Kit>");
+  said('', "if (status === 'success') return <b>Saved</b>;"); said('<i>x</i>', "const part = () => { switch (status) { case 'success': return <b>Saved</b>; default: return null; } };");
+  said("{status !== 'success' && <i>Not yet</i>}{status === 'success' && <b>Saved</b>}");
+  // Words the screen shows by another way: filled in later, given by a function, or handed to a component as its text.
+  said('{label}', "let label = 'Save'; if (status === 'success') label = 'Saved!';"); said('{text()}', "const text = () => { switch (status) { case 'success': return 'Saved!'; default: return 'Save'; } };"); said('{text()}', "const text = () => (status === 'success' ? 'Saved!' : 'Save');");
+  said('{label}', "const label = useMemo(() => (status === 'success' ? 'Saved!' : 'Save'), [status]);"); said('', "const thanks = () => <b>Thanks</b>; if (status === 'success') return thanks();");
+  said("{'The cup ' + (status === 'success' ? 'is saved' : 'waits')}"); said("<Say text={status === 'success' ? 'Saved!' : 'Save'} />", "const Say = ({ text }) => <b>{text}</b>;");
+});
+
 // ---------- 6: links ----------
 
 test('6: a link to a page the app does not have fires; a parameter, a file and an outside link do not', ({ app }) => {
@@ -1011,6 +1033,56 @@ test('6: a link to a page the app does not have fires; a parameter, a file and a
 const Home = () => <div><Link to="/setings">Settings</Link><Link to={'/orders/' + 4}>Order</Link><Link to="/orders/7?tab=a">Seven</Link><a href="/guide.pdf">Guide</a><a href="https://example.com/x">Out</a><button onClick={() => fetch('/api/x').catch(() => alert('no'))}>x</button></div>;
 export const App = () => <Routes><Route path="/" element={<Home />} /><Route path="/settings" element={<p>Settings</p>} /><Route path="/orders/:id" element={<p>Order</p>} /></Routes>;` }, { react: '19', 'react-router-dom': '7' }).filter((x) => x.rule === 6);
   assert.deepEqual(f.map((x) => x.says), ['This link goes to /setings, and the app has no such page.']);
+});
+
+const SITE = (at, links) => ({ [`${at}package.json`]: JSON.stringify({ dependencies: { react: '19', next: '16' } }), ...Object.fromEntries(['', 'cups/', 'pots/'].map((p) => [`${at}app/${p}page.tsx`, `import { Nav } from '${p ? '../' : './'}nav'; export default function Page() { return <Nav />; }`])),
+  [`${at}app/nav.tsx`]: `import Link from 'next/link'; ${TELLS} export const Nav = () => <><Tells />${links.map((l) => (l.startsWith('<') ? l : `<Link href="${l}">Go</Link>`)).join('')}</>;` });
+const sentOn = ({ dir, put, scan }) => (files, links, at = '') => {
+  fs.rmSync(dir, { recursive: true }); for (const [f, t] of Object.entries({ 'package.json': '{}', ...SITE(at, links), ...files })) put(f, t);
+  const r = scan(); return { dead: r.findings.filter((f) => f.kind === 'link').map((f) => f.says.match(/to (\S+),/)[1]).sort(), perhaps: r.unsure.filter((u) => /settings may send on/.test(u.why)).reduce((n, u) => n + u.count, 0) };
+};
+test('6: a link that the settings of its app send on is not dead, and one beside it still is', (t) => {
+  const go = sentOn(t); const rule = (source, destination = 'https://chat.example/x', more = '') => `{ source: '${source}', destination: '${destination}', permanent: false${more} }`;
+  const config = (rules, more = '') => ({ 'next.config.mjs': `import { wrap } from 'some-kit'; const settings = { ${more} async redirects() { return [${rules}]; } }; export default wrap(settings);` });
+  const is = (got, dead, perhaps = 0) => assert.deepEqual(got, { dead, perhaps });
+  is(go(config(rule('/chat')), ['/chat', '/chatt', '/cups']), ['/chatt']);
+  is(go(config([rule('/a/:id'), rule('/b/:path*'), rule('/c/(\\\\d+)'), rule('/d/:n(\\\\d{1,})/:rest?'), rule('/e{-:tail}?')].join()), ['/a/1', '/a/1/2', '/b', '/b/1/2', '/c/12', '/c/no', '/d/1', '/d/1/x', '/d/x', '/e', '/e-f', '/eg', '/A/1']), ['/a/1/2', '/c/no', '/d/x', '/eg']);
+  is(go(config([rule('/old', '/gone'), rule('/was', '/cups'), rule('/then', '/was'), rule('/v/:id', '/gone/:id')].join()), ['/old', '/was', '/then', '/v/1']), ['/old', '/v/1']); // sent on to a page that is not there either
+  is(go(config([rule('/a', '/cups', ", has: [{ type: 'cookie', key: 'k' }]"), rule('/:path*', 'https://www.example/:path*', ", has: [{ type: 'host', value: 'example' }]")].join()), ['/a', '/b']), ['/b'], 1);
+  is(go(config([rule('/chat'), rule('/raw', 'https://chat.example/x', ', basePath: false')].join(), "basePath: '/shop',"), ['/chat', '/raw', '<a href="/shop/chat">c</a>']), ['/raw']);
+  is(go(config([rule('/chat'), rule('/fr/seul', 'https://chat.example/x', ', locale: false')].join(), "i18n: { locales: ['en', 'fr'], defaultLocale: 'en' },"), ['/chat', '/fr/chat', '/fr/seul', '/en/seul']), ['/en/seul']);
+});
+test('6: settings that send a link to no page, round in a ring or back to itself do not save it', (t) => {
+  const go = sentOn(t); const is = (got, dead, perhaps = 0) => assert.deepEqual(got, { dead, perhaps });
+  const config = (kind, ...rules) => ({ 'next.config.mjs': `export default { async ${kind}() { return ${JSON.stringify(rules.map(([source, destination]) => ({ source, destination, permanent: false })))}; } };` });
+  is(go(config('redirects', ['/old/:path*', '/gone/:path*'], ['/p/:slug', '/:slug'], ['/a', '/b'], ['/b', '/a']), ['/old/a', '/p/cups', '/p/nope', '/a']), ['/a', '/old/a', '/p/nope']);
+  is(go({ ...config('redirects', ['/old/:path*', '/:path*'], ['/jars', '/shop/jars']), 'app/shop/jars/page.tsx': 'export default function Page() { return <b>Jars</b>; }' }, ['/old/jars', '/old/nope']), ['/old/nope']); // two steps, to a longer address
+  is(go(config('rewrites', ['/:path*', '/:path*']), ['/cups', '/nope']), ['/nope']);
+  is(go({ 'vercel.json': '{ "redirects": [{ "source": "/old", "destination": "/gone" }, { "source": "/was", "destination": "/cups" }] }' }, ['/old', '/was']), ['/old']);
+});
+test('6: a router in the browser never asks the server, so its settings save no link', ({ app }) => {
+  const f = app({ 'vercel.json': '{ "redirects": [{ "source": "/chat", "destination": "https://chat.example/x" }, { "source": "/cups/old", "destination": "https://chat.example/x" }] }', 'src/App.tsx': `import { Routes, Route, Link } from 'react-router-dom'; ${TELLS} const Home = () => <p><Tells /><Link to="/chat">Chat</Link><a href="/cups/old">Old</a></p>;
+export const App = () => <Routes><Route path="/" element={<Home />} /><Route path="/cups" element={<Home />} /><Route path="/pots" element={<Home />} /></Routes>;` }, { react: '19', 'react-router-dom': '6' });
+  assert.deepEqual(f.filter((x) => x.kind === 'link').map((x) => x.says), ['This link goes to /chat, and the app has no such page.']);
+});
+test('6: settings kept in a list, in another file, or in vercel.json are read, and what cannot be read is a doubt', (t) => {
+  const go = sentOn(t); const is = (got, dead, perhaps = 0) => assert.deepEqual(got, { dead, perhaps }); const one = "{ source: '/chat', destination: 'https://chat.example/x' }"; const links = ['/chat', '/nope'];
+  const next = (text) => ({ 'next.config.ts': text });
+  is(go(next(`const list = [${one}]; const config: object = { redirects: async () => list }; export default config;`), links), ['/nope']);
+  is(go({ ...next("import { list } from './settings/list'; export default { async rewrites() { return { beforeFiles: [], afterFiles: [...list], fallback: [] }; } };"), 'settings/list.ts': `export const list = [${one}];` }, links), ['/nope']);
+  is(go({ 'next.config.js': "const list = require('./list.json'); module.exports = { redirects() { return list; } };", 'list.json': '[{ "source": "/chat", "destination": "https://chat.example/x" }]' }, links), ['/nope']);
+  is(go(next(`const list = []; list.push(${one}); export default { redirects: async () => list };`), links), ['/nope'], 1);
+  is(go(next("export default { async redirects() { return ['a', 'b'].map((x) => ({ source: `/old/${x}`, destination: '/cups' })); } };"), ['/old/a', '/nope']), ['/nope'], 1); // what the list holds is not worked out
+  is(go(next("import { load } from 'some-kit'; export default { async redirects() { return load(); } };"), links), [], 2);
+  is(go(next("import { load } from 'some-kit'; export default { async rewrites() { return [...(await load())]; } };"), links), [], 2);
+  is(go({ ...next("import { list } from './a'; const all = () => [...all(), ...all(), ...list]; export default { redirects: async () => all() };"), 'a.ts': "import { list } from './b'; export { list };", 'b.ts': "import { list } from './a'; export { list };" }, links), [], 2); // files that name each other in a ring
+  is(go({ 'vercel.json': '{ "redirects": [{ "source": "/chat", "destination": "https://chat.example/x" }], "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }' }, links), ['/nope']);
+});
+test('6: a redirect helps the links of its own app only', (t) => {
+  const go = sentOn(t); const config = "export default { async redirects() { return [{ source: '/chat', destination: 'https://chat.example/x' }]; } };";
+  const two = { ...SITE('apps/b/', ['/chat']), 'apps/a/next.config.mjs': config }; const r = go(two, ['/chat'], 'apps/a/'); assert.deepEqual(r, { dead: ['/chat'], perhaps: 0 });
+  assert.match(t.scan().findings.find((f) => f.kind === 'link').file, /^apps\/b\//);
+  assert.deepEqual(go({ ...two, 'packages/ui/package.json': '{ "name": "ui" }', 'packages/ui/src/foot.tsx': "import Link from 'next/link'; export const Foot = () => <><Link href=\"/chat\">Chat</Link><Link href=\"/nope\">No</Link></>;" }, ['/chat'], 'apps/a/'), { dead: ['/chat', '/nope'], perhaps: 0 });
 });
 
 // ---------- 8: an empty form saved over the real thing ----------
