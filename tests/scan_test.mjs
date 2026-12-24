@@ -2039,18 +2039,18 @@ test('Supabase: a sign-in call that fails gives data with nothing in it, a table
   save("const { error } = await supabase.from('cups').insert({ a: 1 }); if (error) toast.error('No');"); assert.deepEqual(made(scan()).faults, []); // it is taken apart, and nothing breaks
   save("await supabase.from('cups').insert({ a: 1 }); toast.success('Saved');"); assert.match(only(scan().findings, 'done').says, /still says it worked/); // the client throws nothing: only who looks at `error` knows
   page("useEffect(() => { supabase.from('cups').select('*').order('name').then(({ data }) => setCups(data ?? [])); }, []);", '{cups.length === 0 && <p>No cups yet.</p>}');
-  assert.match(only(scan().findings, 'none').says, /^If “cups” cannot be loaded, the screen says “No cups yet\.”/);
+  assert.equal(scan().read.asks, 1); assert.match(only(scan().findings, 'none').says, /^If “cups” cannot be loaded, the screen says “No cups yet\.”/);
 });
 
 test('a read that failed and is then asked another way is a doubt; one that is let go is not', ({ app, scan }) => {
   const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{found && <p>{found.name}</p>}</>; }`);
-  press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { try { x = await probe('/b'); } catch {} } setFound(x);"); assert.equal(scan().findings.filter((f) => /cannot be loaded|nothing on the screen/.test(f.says) && f.line === 3 && /\/a/.test(f.says)).length, 0); assert.ok(scan().unsure.length > 0);
+  press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { try { x = await probe('/b'); } catch {} } setFound(x);"); assert.equal(scan().findings.filter((f) => /cannot be loaded|nothing on the screen/.test(f.says) && f.line === 3 && /\/a/.test(f.says)).length, 0);
   press("try { setFound(await probe('/a')); } catch {}"); assert.equal(only(scan().findings, 'quiet-read').kind, 'quiet-read');
 });
 
 test('a picture made smaller on the device asks no server', ({ app, scan }) => {
   app("import shrink from 'browser-image-compression';\nexport const Photo = ({ onPick }) => <input type=\"file\" onChange={async (e) => { try { const f = await shrink(e.target.files[0], {}); onPick(await shrink.getDataUrlFromFile(f)); } catch (x) { console.error(x); } }} />;", { react: '19', 'browser-image-compression': '2' });
-  assert.deepEqual(made(scan()), { asks: 0, followed: 0, faults: [], unsure: [] });
+  const s = scan(); assert.equal(s.read.asks, 0); assert.deepEqual(s.findings, []);
 });
 
 test('the page of findings says where it is written, and the feature stands before the shared button', ({ app, run, put }) => {

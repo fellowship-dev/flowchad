@@ -498,8 +498,8 @@ function authCall(m, name, a, node, c) {
   return m.then(p, native('answered', ([v]) => { const bad = v.props.get('error').v === ERROR; say('onResponse', {}); say(bad ? 'onError' : 'onSuccess', bad ? { error: ERROR } : { data: full }); return v; }), null);
 }
 export function settleClient(m, c, node) {
-  const full = sym(m.answerId(node), { t: true, full: true });
-  return m.request({ node, what: c.of || c.path, write: c.write, value: obj({ data: full, error: NULL }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: /\.auth\.(?!admin)/.test(c.path) ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) }); // its sign-in calls give `data` with nothing in it, so that it can be taken apart
+  m.rpc.add(spot(node)); const full = sym(m.answerId(node), { t: true, full: true }); const auth = c.kind === 'supabase' && /\.auth\.(?!admin)/.test(c.path); // a sign-in call gives `data` in both cases, with the person in it or with nothing, so that it can be taken apart
+  return m.request({ node, what: c.of || c.path, write: c.write, value: obj({ data: auth ? obj({ user: full, session: full }, { open: true, id: full.id }) : full, error: NULL }), none: obj({ data: auth ? obj({ user: NULL, session: NULL }) : { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: auth ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) });
 }
 
 // ---------- the browser ----------
