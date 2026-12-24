@@ -2220,6 +2220,8 @@ test('a press that fills a shared list is heard by the presses after it', ({ app
   // A message that is switched off by a press between two screens with the same button.
   const pay = (top, tells, mute) => said(`${top}\nfunction Pay() { return <button onClick={async () => { try { const r = await fetch('/pay', { method: 'POST' }); if (!r.ok) throw 1; } catch (e) { ${tells} } }}>Pay</button>; }\nexport function One() { return <main><Pay /></main>; }\nexport function Two() { return <main><button onClick={() => { ${mute} }}>Mute</button></main>; }\nexport function Three() { return <main><Pay /></main>; }`);
   const muted = ['const muted = [];', "if (!muted.length) toast.error('Could not pay');"]; assert.equal(pay(...muted, ''), ''); assert.match(pay(...muted, "muted.push('pay');"), /“Pay”/);
+  // What a Map or a Set holds is not followed: a listener by name is not taken for one that tells, one of all of them may be.
+  const tell = "(e) => toast.error('Could not pay')"; assert.match(pay('const bus = new Map();', "bus.get('fail')?.(e);", `bus.set('fail', ${tell});`), /“Pay”/); assert.equal(pay('const subs = new Set();', 'subs.forEach((f) => f(e));', `subs.add(${tell});`), '');
 });
 
 test('an address that is a number does not stop the scan', ({ app }) => {
