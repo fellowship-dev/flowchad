@@ -1040,7 +1040,7 @@ function drops(program, call, names) {
 }
 function around(root, n) { let best = null; visit(root, (x) => { if (x.start > n.start || x.end < n.end) return x === root; if (/Function|ObjectMethod|ClassMethod/.test(x.type)) best = x; return true; }); return best; }
 // A catch with a reason written in it, not a note to come back to it.
-const passes = (n) => { const b = n.body?.body?.body ?? n.body?.body; const end = Array.isArray(b) && b[b.length - 1]; return end?.type === 'ThrowStatement' || (end?.type === 'ReturnStatement' && /(?:^|\.)rejectWithValue$/.test(called(end.argument))); }; // a catch that only hands it on, or gives it to Redux
+const passes = (n) => { const b = n.body?.body?.body ?? n.body?.body ?? n.body; const end = Array.isArray(b) ? b[b.length - 1] : b; const gives = end?.type === 'ReturnStatement' ? end.argument : end; return end?.type === 'ThrowStatement' || (/CallExpression$/.test(gives?.type) && /(?:^|\.)rejectWithValue$|^Promise\.reject$/.test(called(gives))); }; // a catch that only hands it on, or gives it to Redux
 const explained = (n) => { const c = commentIn(n); return c.split(/\s+/).length > 3 && !/todo|fixme|hack|xxx|set (?:the )?error|handle (?:the |this )?error|show (?:an? |the )?error|eslint|@ts-/i.test(c); };
 const commentIn = (n) => (n.mod.text.slice(n.start, n.end).match(/\/\/[^\n]*|\/\*[^]*?\*\//g) || []).join(' ');
 function excerpt(mod, node) { const from = node.loc.start.line; const to = Math.min(node.loc.end.line, from + 5); return mod.lines.slice(from - 1, to).map((s, i) => ({ n: from + i, s: s.length > 220 ? `${s.slice(0, 217)}…` : s })); }

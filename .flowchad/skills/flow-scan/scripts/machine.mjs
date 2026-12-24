@@ -46,6 +46,7 @@ function holds(v, seen = new Set(), deep = 0) { // each value is looked at once,
   const of = v.k === 'cond' ? [v.a, v.b] : v.k === 'arr' ? v.items : v.k === 'spread' || v.k === 'promise' ? [v.v] : v.k === 'obj' ? [...v.props.values()].map((s) => s.v) : [];
   return of.some((x) => holds(x, seen, deep + 1));
 }
+const mixed = (v) => v.k === 'cond' && [v.a, v.b].some((x) => x.k === 'promise' || mixed(x)); // a promise on one side at least
 const nullish = (v) => v.k === 'lit' && v.v == null;
 export const called = (node) => {
   const c = node?.callee ?? node;
@@ -875,7 +876,7 @@ export class Machine {
     try {
       if (!n.async) return run();
       let p;
-      try { const v = run(); p = v.k === 'promise' ? this.flat(v) : ok(v); p = { ...p, f: p.f || (this.failed.v && !was) }; } catch (e) {
+      try { p = this.promised(run()); p = { ...p, f: p.f || (this.failed.v && !was) }; } catch (e) {
         if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), f: this.failed.v || e.value.id === ERROR.id, crash: e.crash, at: e.at }; else throw e;
       }
       this.write(this.failed, was);
@@ -883,6 +884,15 @@ export class Machine {
     } finally { this.active.set(n, busy); this.stack.pop(); this.depth--; this.maker = maker; }
   }
   flat(p) { while (p.k === 'promise' && p.v.k === 'promise') p = { ...p.v, f: p.f || p.v.f }; return p; }
+  // What a function gives back, as one promise: where each side of a condition gives its own, they go together as in `choose`.
+  promised(v) {
+    if (v.k === 'promise') return this.flat(v);
+    if (!mixed(v)) return ok(v);
+    v = this.settle(v); if (v.k !== 'cond') return this.promised(v);
+    const [a, b] = [this.promised(v.a), this.promised(v.b)]; const waits = [a, b].find((p) => p.s === 'pending'); if (waits) return waits;
+    if (a.s !== b.s) return (a.s === 'fail') === !!this.failed.v ? a : b;
+    return { ...a, v: this.either(v.c, a.v, b.v), f: a.f || b.f };
+  }
 
   make(node, env) {
     const c = this.settle(this.eval(node.callee, env)); const args = this.args(node, env);
@@ -930,7 +940,7 @@ export class Machine {
   later(failed, run) { // what a .then or .catch is given, at its own time
     const was = this.failed.v; this.write(this.failed, failed || was);
     let p;
-    try { const v = run(); p = v.k === 'promise' ? this.flat(v) : ok(v); p = { ...p, f: p.f || failed }; } catch (e) { if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), crash: e.crash }; else throw e; }
+    try { p = this.promised(run()); p = { ...p, f: p.f || failed }; } catch (e) { if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), crash: e.crash }; else throw e; }
     this.write(this.failed, was);
     return p;
   }
