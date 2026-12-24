@@ -1,12 +1,13 @@
 // scan_test.mjs — flow-scan/scripts/scan.mjs: each rule has a case that must
 // fire and a near miss that must not.
-// Node built-ins only: node tests/scan_test.mjs
+// Node built-ins only: node tests/scan_test.mjs [--only <regex>]
+// It splits itself over the cores, since each test starts scans of its own: `--part 2/4` runs one share.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { worse } from '../.flowchad/skills/flow-scan/scripts/scan.mjs';
 import { looseJson } from '../.flowchad/skills/flow-scan/scripts/source.mjs';
@@ -14,8 +15,19 @@ import { Machine, lit } from '../.flowchad/skills/flow-scan/scripts/machine.mjs'
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.flowchad/skills/flow-scan');
 const SCRIPT = path.join(SKILL, 'scripts/scan.mjs');
-let failures = 0;
+const asked = (name) => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1]; };
+const ONLY = new RegExp(asked('--only') || ''); const [PART, PARTS] = (asked('--part') || '').split('/').map(Number);
+if (!PARTS) {
+  const n = Math.max(1, Math.min(8, os.availableParallelism())); const ends = await Promise.all(Array.from({ length: n }, (_, i) => new Promise((done) => {
+    const p = spawn('node', [fileURLToPath(import.meta.url), '--part', `${i + 1}/${n}`, '--only', ONLY.source], { stdio: ['ignore', 'pipe', 'inherit'] }); let out = '';
+    p.stdout.on('data', (d) => { out += d; }); p.on('close', (code) => { process.stdout.write(out); done({ code, ran: (out.match(/^(?:ok  |FAIL) /gm) || []).length, failed: (out.match(/^FAIL /gm) || []).length }); });
+  })));
+  const sum = (k) => ends.reduce((t, e) => t + e[k], 0); const bad = ends.some((e) => e.code !== 0) || !sum('ran');
+  console.log(`\n${sum('ran')} tests${bad ? `, ${sum('failed') || 'one share'} failed` : ', all passed'}`); process.exit(bad ? 1 : 0);
+}
+let failures = 0; let nth = 0;
 const test = (name, fn) => {
+  if (!ONLY.test(name) || nth++ % PARTS !== PART - 1) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   const put = (file, text) => { const f = path.join(dir, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof text === 'string' ? text : JSON.stringify(text)); };
   const run = (...args) => spawnSync('node', [SCRIPT, '.', ...args], { cwd: dir, encoding: 'utf8' });
@@ -1735,5 +1747,4 @@ test('the parser is the file its note says it is', () => {
   assert.match(fs.readFileSync(path.join(dir, 'babel-parser.LICENSE'), 'utf8'), /MIT|Permission is hereby granted/);
 });
 
-console.log(failures ? `\n${failures} failed` : '\nall passed');
 process.exitCode = failures ? 1 : 0;
