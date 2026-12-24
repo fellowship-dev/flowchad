@@ -1,7 +1,7 @@
 // rules.mjs — the questions the scan asks of each screen, and what counts as a
 // fault. One request at a time is left unanswered, refused or answered with
 // nothing; the rest of the app is taken to work.
-import { at, spot, visit } from './source.mjs';
+import { CLIENT, at, spot, visit } from './source.mjs';
 import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, lit, obj, sym, treeText } from './machine.mjs';
 import { REMOTE } from './library.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
@@ -129,12 +129,22 @@ export class Scan {
     const rpc = new Set(this.m.rpc); // counted once each: a call and what it is called on start at the same place
     this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure].filter(([why]) => why !== STORED).flatMap(([, places]) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
     for (const mod of this.repo.modules.values()) { const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
-      const id = spot(n); if (mod.made && !this.tried.has(id)) return true; const ask = asking(n) || (rpc.delete(id) || this.m.service(n) ? { writes: true } : null);
+      const id = spot(n); if (mod.made && !this.tried.has(id)) return true; const ask = asking(n) || (rpc.delete(id) || this.m.service(n) ? { writes: true } : this.madeCall(n));
       if (!ask) { if (/CallExpression$/.test(n.type) && this.m.outside.has(id) && !off && !this.tried.has(id) && REMOTE.test(called(n).split('.').pop()) && (up.type === 'AwaitExpression' || /^(?:then|catch|finally)$/.test(up.property?.name) || /\..*\.(?:delete|remove|update|save|upsert|insert|mutate|submit|invite|revoke|publish|archive)(?:[A-Z]\w*)?$/.test(called(n)))) this.outside.push({ call: called(n), at: at(n) }); return true; }
       if (this.tried.has(id)) { this.asks.all++; if (led.has(id)) this.asks.led++; } else if (off) this.asks.off++; else { this.asks.all++; this.doubt(UNLED, n, ask.writes); }
       return true;
     }); }
     for (const n of this.m.dropped) this.doubt('a part of a file too large to work through', n);
+  }
+
+  // A call into a generated client counts as one place that asks: the address stands there, and not in the caller.
+  madeCall(n) {
+    const c = n.type === 'CallExpression' && n.mod.env && !n.mod.made ? n.callee : null; const o = c?.type === 'MemberExpression' ? c.object : c;
+    const slot = o?.type === 'Identifier' ? this.m.slot(o.name, n.mod.env) : null; if (!slot?.from) return null;
+    let v = this.m.read(slot, o.name); const name = c === o ? null : c.property.name;
+    if (name) v = v.k === 'ns' ? this.m.exported(v.mod, name) : v.k === 'obj' ? v.props.get(name)?.v : v.cls ? { node: v.node.body.body.find((x) => x.key?.name === name) } : null;
+    if (!v?.node?.mod?.made) return null; const text = v.node.mod.text.slice(v.node.start, v.node.end);
+    return CLIENT.test(text) ? { writes: /\bmethod\s*:\s*['"`](?:post|put|patch|delete)|\.(?:post|put|patch|delete)\s*[<(]|useMutation/i.test(text) } : null;
   }
 
   // ---------- running something, and putting everything back ----------
@@ -819,9 +829,9 @@ function nearest(s) { let name = null; if (!s.mod) return null; visit(s.mod.ast.
 const frameOf = (h) => h.frames?.[h.frames.length - 1]?.f.name || null;
 const quoted = (e, m) => { const a = (e.args || []).map((x) => (x.k === 'lit' ? x : x.k === 'obj' ? x.props.get('title')?.v : null)).find((x) => x?.k === 'lit' && typeof x.v === 'string' && !/^(?:success|error|info|warning|default)$/.test(x.v)); void m; return a ? `: “${a.v}”` : ''; };
 // The call that names the address, not the helper every request goes through.
-const byHand = (list) => list.filter((n) => n?.mod && !n.mod.made).at(-1); // the last place that a person wrote
-function where(q, h = null) { const s = q.stack.filter((n) => n.mod); if (q.node.mod?.made) return byHand(s) || q.node; for (let i = s.length - 1; i >= 0; i--) if ((s[i].arguments || []).some((a) => /^(?:StringLiteral|TemplateLiteral)$/.test(a.type) && /^\/|^https?:/.test(a.value ?? a.quasis?.[0].value.cooked ?? ''))) return s[i]; if (owner(q.node)) return q.node; const near = h && [...s].reverse().find((n) => owner(n)); if (near) return near; return q.what === 'fetch' && s.length > 1 ? s[s.length - 2] : q.node; }
-function callIn(t, r) { const inside = [...t.stack, t.node].find((n) => n.mod === r.node.mod && n.start >= r.node.start && n.end <= r.node.end && n.type === 'CallExpression'); return inside || (t.node.mod?.made && byHand(t.stack)) || t.node; }
+const byHand = (list) => { const to = list.findIndex((n) => n?.mod?.made); return (to < 0 ? list : list.slice(0, to)).filter((n) => n?.mod).at(-1); }; // the last place a person wrote, on the way into a generated client
+function where(q, h = null) { const s = q.stack.filter((n) => n.mod); if (s.concat(q.node).some((n) => n.mod?.made)) return byHand(s) || q.node; for (let i = s.length - 1; i >= 0; i--) if ((s[i].arguments || []).some((a) => /^(?:StringLiteral|TemplateLiteral)$/.test(a.type) && /^\/|^https?:/.test(a.value ?? a.quasis?.[0].value.cooked ?? ''))) return s[i]; if (owner(q.node)) return q.node; const near = h && [...s].reverse().find((n) => owner(n)); if (near) return near; return q.what === 'fetch' && s.length > 1 ? s[s.length - 2] : q.node; }
+function callIn(t, r) { const inside = [...t.stack, t.node].find((n) => n.mod === r.node.mod && n.start >= r.node.start && n.end <= r.node.end && n.type === 'CallExpression'); return inside || ([...t.stack, t.node].some((n) => n?.mod?.made) && byHand(t.stack)) || t.node; }
 function thing(t, m) {
   const o = t.options; const key = o?.k === 'obj' ? o.props.get('queryKey')?.v : null;
   const name = key?.k === 'arr' ? key.items.find((x) => x.k === 'lit' && typeof x.v === 'string')?.v : null;
