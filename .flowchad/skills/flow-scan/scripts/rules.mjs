@@ -143,7 +143,7 @@ export class Scan {
     const { rpc } = this.m; const counted = new Set(); const stoodFor = new Set();
     const mods = [...this.repo.modules.values()]; mods.sort((a, b) => !!a.made - !!b.made);
     this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure].filter(([why]) => why !== STORED).flatMap(([, places]) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
-    for (const mod of mods) { if (mod.made && stoodFor.has(mod)) continue; const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
+    for (const mod of mods) { if (mod.made && stoodFor.has(mod)) continue; const off = this.repo.offScreen(mod) || !this.repo.byScreen(mod); visit(mod.ast.program, (n, up) => {
       const id = spot(n); if (counted.has(id) || (mod.made && !this.tried.has(id)) || (this.behind.has(id) && !this.direct.has(id))) return true;
       const into = this.into.get(id) || this.madeCall(n); if (into) for (const m of into.mods) stoodFor.add(m); const ask = into || asking(n) || (rpc.has(id) || this.m.service(n) ? { writes: true } : null);
       if (!ask) { if (/CallExpression$/.test(n.type) && this.m.outside.has(id) && !off && !this.tried.has(id) && REMOTE.test(called(n).split('.').pop()) && (up.type === 'AwaitExpression' || /^(?:then|catch|finally)$/.test(up.property?.name) || /\..*\.(?:delete|remove|update|save|upsert|insert|mutate|submit|invite|revoke|publish|archive)(?:[A-Z]\w*)?$/.test(called(n)))) this.outside.push({ call: called(n), at: at(n) }); return true; }
@@ -652,9 +652,9 @@ export class Scan {
         const free = mine.filter((x) => (x.disabled || []).every((d) => m.truth(d) === false) && !offNear(x.el, m));
         if (!free.length) return mine.length ? 'off' : 'gone';
         // A submit is also stopped by its own button.
-        if (h.attr === 'onSubmit') { const all = nodes(free[0].el.kids, (n) => /button|submit/i.test(n.name) && n.props?.get('type')?.v !== 'button'); const hosts = all.filter((n) => n.host); const buttons = hosts.length ? hosts : all;
+        if (h.attr === 'onSubmit') { const all = nodes(free[0].el.kids, (n) => /button|submit/i.test(n.name) && !/^(?:button|reset)$/.test(n.props?.get('type')?.v)); const hosts = all.filter((n) => n.host); const buttons = hosts.length ? hosts : all;
           if (buttons.length && buttons.every((b) => ['disabled', 'isDisabled', 'loading', 'isLoading', 'pending', 'isPending', 'busy'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) !== false))) return 'off';
-          if (!hosts.length || !free[0].host) return 'unseen'; } // a package's form or button may well switch itself off
+          if (!hosts.length || !free[0].host || buttons.every((b) => ['aria-busy', 'aria-disabled'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) === true))) return 'unseen'; } // a package's form or button may well switch itself off
         else if (!free[0].host) return 'unseen';
         fn = free[0].fn; m.assume = free[0].assume;
       } else if (h.el?.k === 'sym' && m.truth(m.prop(h.el.id, 'disabled')) === true) return 'off';
@@ -662,7 +662,7 @@ export class Scan {
       return !m.hit.v ? 'guarded' : m.log.some((e) => e.type === 'condition') ? 'condition' : 'again';
     }, { mode, assume: h.assume, contexts: h.contexts });
     if (got.tooMuch) { this.doubt('a handler too large to work through', h.node); return; }
-    if (got.value === 'unseen') { this.doubt("a form or button from a package, which may stop a second press itself", h.node); return; }
+    if (got.value === 'unseen') { this.doubt("a form or button that may stop a second press itself: one from a package, or one that says it is busy", h.node); return; }
     if (got.value === 'condition') { this.doubt("a second send a Redux thunk's condition may stop; the scan takes only one that reads the loading state for a guard", h.node); return; }
     if (got.value !== 'again') return;
     this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) : spot(h.node)}`, asks: where(q), usedAt: feature(q, h) });
@@ -850,7 +850,7 @@ function now(m) { const out = new Map(); for (const j of m.journals) for (const 
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };
 function labelOf(h) {
   if (h.label) return h.label;
-  if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = nodes(h.el.kids, (n) => /button|submit/i.test(n.name)).filter((n) => n.props?.get('type')?.v !== 'button').pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } const all = words(h.el.kids).filter((w) => !BUSY_WORD.test(w.s)); return (all.find((w) => !DONE.test(w.s)) || all[0])?.s /* “Copy”, not the “Copied” it turns into */ || v('aria-label') || v('label') || v('title') || ''; }
+  if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = nodes(h.el.kids, (n) => /button|submit/i.test(n.name)).filter((n) => !/^(?:button|reset)$/.test(n.props?.get('type')?.v)).pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } const all = words(h.el.kids).filter((w) => !BUSY_WORD.test(w.s)); return (all.find((w) => !DONE.test(w.s)) || all[0])?.s /* “Copy”, not the “Copied” it turns into */ || v('aria-label') || v('label') || v('title') || ''; }
   return '';
 }
 function press(h) {

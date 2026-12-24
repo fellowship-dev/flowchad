@@ -997,7 +997,9 @@ export class Machine {
   cell(f, args, node) { if (!isFn(f)) return f; try { return this.callValue(f, args, node, null); } catch (e) { if (!(e instanceof Thrown)) throw e; return NULL; } }
   drawComponent(f, props, node) {
     if (f.lazy) { const t = this.settle(f.type); return t.k === 'fn' && !t.lazy ? this.drawComponent(t, props, node) : [{ t: 'val', id: `lazy@${spot(f.node)}` }]; }
-    if (this.depth > 34 || (this.active.get(f.node) || 0) > 1) return [{ t: 'val', id: `${f.name} again` }];
+    // A tree draws itself for its children (a menu, a thread, a folder): two levels say all there is to say. Its function has
+    // returned by the time they are drawn, so the frames are counted.
+    if (this.depth > 34 || this.frames.length > 60 || this.frames.filter((x) => x.f.node === f.node).length > 1) return [{ t: 'val', id: `${f.name} again` }];
     this.frames.push({ f, node, from: this.stack.length });
     try {
       let v;

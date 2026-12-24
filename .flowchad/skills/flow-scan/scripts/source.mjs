@@ -167,6 +167,24 @@ export class Repo {
     return !!interpreter || !!part?.server || directives.some((d) => d.value.value === 'use server') || /^(?:scripts|bin)[\\/]/.test(path.relative(part?.dir || this.root, mod.path))
       || body.some((s) => s.type === 'ImportDeclaration' && s.importKind !== 'type' && (ON_SERVER.test(s.source.value) || SERVER.test(s.source.value)) && !this.resolve(mod, s.source.value));
   }
+  // Does a file that draws, or one that leads to it, import this one? A worker, a server's service or a tool that none
+  // of them imports can fail no screen. It only decides what is counted.
+  byScreen(mod) {
+    if (!this.screenFiles) {
+      const to = new Map(); const from = new Map(); const draws = new Set();
+      for (const x of this.modules.values()) {
+        to.set(x, []); if (x.page) draws.add(x); if (this.offScreen(x)) continue;
+        visit(x.ast.program, (n) => {
+          const spec = /^(?:Import|ExportNamed|ExportAll)Declaration$/.test(n.type) && n.importKind !== 'type' && n.exportKind !== 'type' ? n.source : n.type === 'ImportExpression' ? n.source : n.type === 'CallExpression' && (n.callee.type === 'Import' || n.callee.name === 'require') ? n.arguments[0] : null;
+          if (/^JSX(?:Element|Fragment)$/.test(n.type) || /^(?:react|preact|react-dom|react-native)(?:\/|$)/.test(spec?.value || '')) draws.add(x);
+          if (spec?.type !== 'StringLiteral') return true; const y = this.resolve(x, spec.value, (n.specifiers || []).map((s) => s.imported?.name ?? s.imported?.value).filter(Boolean)); if (y) { to.get(x).push(y); if (!from.has(y)) from.set(y, []); from.get(y).push(x); } return true;
+        });
+      }
+      const all = (some, next) => { const seen = new Set(some); for (const x of seen) for (const y of next.get(x) || []) seen.add(y); return seen; };
+      this.screenFiles = draws.size ? all(all(draws, from), to) : null; if (!this.screenFiles) return true;
+    }
+    return this.screenFiles.has(mod);
+  }
   leave(why, file, count = 1) { if (!this.left.has(why)) this.left.set(why, []); this.left.get(why).push({ file, count }); }
   // What a file says, or null with the reason noted.
   text(p) {

@@ -243,6 +243,25 @@ test('a translated text is read from the app\'s own file of texts', ({ app, scan
   assert.deepEqual(app({ ...texts, 'src/App.tsx': cup("const { t } = useTranslation('cups');", "'delete.one'", "toast.error(t('failed'));") }, deps).map((f) => f.says), []);
   assert.deepEqual(app({ ...texts, 'src/App.tsx': "import { useTranslations } from 'next-intl'; export function Cup() { const t = useTranslations('delete'); return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { alert(t('one')); } }}>{t('one')}</button>; }" }, { react: '19', 'next-intl': '4' }).map((f) => f.says), []);
 });
+test('a hint to the browser is no request, a reset button does not send, and a link needs no language', ({ app, put, scan }) => {
+  const told = "<button onClick={async () => { try { const r = await fetch('/api/pot', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not delete it.'); } }}>Delete pot</button>";
+  none(app(`import { preconnect } from 'react-dom'; const warm = () => { preconnect('https://api.cups.example', { crossOrigin: 'anonymous' }); }; export const Cup = () => <>${told}<button onMouseEnter={warm} onClick={warm}>Open</button></>;`, { react: '19' }));
+  const form = (send) => `${HOOKS}function Send({ busy, children }) { return <button aria-busy={busy} onClick={(e) => { if (busy) e.preventDefault(); }}>{children}</button>; } export function Cup() { const [busy, setBusy] = useState(false); return <form onSubmit={async () => { setBusy(true); try { const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not add it.'); } finally { setBusy(false); } }}>${send}<button type="reset">Create another</button></form>; }`;
+  assert.deepEqual(kinds(app(form('<Send busy={busy}>Add cup</Send>'), { react: '19' })), []); assert.match(only(app(form('<button>Add cup</button>'), { react: '19' }), 'twice').says, /Add cup/);
+  put('package.json', { dependencies: { react: '19', next: '16' } }); put('src/App.tsx', `export const Pot = () => ${told};`); for (const p of ['page', 'cups/page', 'cups/new/page', 'pots/page']) put(`app/[locale]/${p}.tsx`, "import { Pot } from '../src/App'; export default function Page() { return <Pot />; }");
+  put('app/nav.tsx', "import Link from 'next/link'; export const Nav = () => <><Link href=\"/cups/new\">New</Link><Link href=\"/cups/old/er\">Old</Link></>;"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'link').map((f) => f.says.match(/to (\S+),/)[1]), ['/cups/old/er']);
+});
+test('a file no screen imports is counted apart, and one a screen loads later is not', ({ put, scan }) => {
+  put('package.json', { dependencies: { react: '19' } }); const ask = (n) => `export const ${n} = async () => { const r = await fetch('/api/${n}', { method: 'POST' }); return r.json(); };`;
+  put('src/worker.ts', ask('grind')); put('src/providers/drive.ts', ask('upload')); put('src/later.ts', ask('pour')); put('src/index.ts', "export * from './App'; export * from './setup';"); put('src/setup.ts', ask('warm'));
+  put('src/App.tsx', "export const Cup = () => <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { alert('Could not delete it.'); } }} onFocus={() => { globalThis.x = () => import('./later'); }}>Delete cup</button>;");
+  const { read } = scan(); assert.deepEqual([read.asks, read.offScreen], [3, 2]);
+});
+test('a tree that draws itself for its children is worked through, and what stands beside it is pressed', ({ app, scan }) => {
+  const page = (told) => `import { toast } from 'sonner'; function Row({ item }) { return <li>{item.name}<button onClick={async () => { try { const r = await fetch('/api/cups/' + item.id, { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { ${told ? "toast.error('Could not delete it.');" : ''} } }}>Delete cup</button>{item.children?.length ? <ul>{item.children.map((x) => (x.last ? <Row key={x.id} item={x} /> : <Shelf key={x.id} item={x} />))}</ul> : null}</li>; }
+function Shelf({ item }) { return <Row item={item} />; } export const Cups = ({ cups }) => <ul>{cups.map((x) => <Row key={x.id} item={x} />)}</ul>;`;
+  assert.match(only(app(page(false), { react: '19', sonner: '2' }), 'quiet').says, /Delete cup/); none(app(page(true), { react: '19', sonner: '2' })); assert.deepEqual(scan().unsure, []);
+});
 test('a list whose name holds "form" or "table" is a list', ({ app }) => {
   for (const name of ['platforms', 'tables']) only(app(`export function Shelf({ ${name} }) { return <ul>{${name}.map((x) => <li key={x.id}><button onClick={async () => { await fetch('/api/cup/' + x.id, { method: 'DELETE' }); }}>Delete cup</button></li>)}</ul>; }`, { react: '19' }), 'quiet');
 });
@@ -1167,7 +1186,7 @@ test('code for a server and scripts are counted, never a doubt; they are judged 
   const api = "export const drop = () => fetch('/api/x', { method: 'DELETE' });\n"; const lost = () => scan().unsure.flatMap((u) => u.where);
   only(app({ 'src/server/x.ts': api, 'src/App.tsx': "import { drop } from './server/x';\nexport const App = () => <button onClick={() => { drop(); }}>Drop</button>;" }, { react: '19' }), 'quiet'); assert.equal(scan().read.asks, 1); assert.deepEqual(lost(), []);
   const here = { 'src/y.ts': `import fs from 'node:fs';\n${api}`, 'src/run.ts': `#!/usr/bin/env node\n${api}`, 'src/act.ts': `'use server';\n${api}`, 'scripts/z.mjs': api, 'back/src/w.ts': api }; for (const [f, t] of Object.entries(here)) put(f, t); put('back/package.json', { dependencies: { express: '5' } });
-  assert.deepEqual(lost(), []); assert.equal(scan().read.offScreen, 5); assert.match(run().stdout, /Not counted: 5 in code for a server or in scripts/);
+  assert.deepEqual(lost(), []); assert.equal(scan().read.offScreen, 5); assert.match(run().stdout, /Not counted: 5 in code for a server, in scripts/);
   put('back/index.html', '<p>hi</p>'); assert.deepEqual(lost(), ['back/src/w.ts:1']); fs.rmSync(path.join(dir, 'back/index.html')); // it serves a page, so its code may be the page's
   put('index.html', '<script src="/scripts/z.mjs?v=1"></script>'); assert.deepEqual(lost(), ['scripts/z.mjs:1']); fs.rmSync(path.join(dir, 'index.html'));
   const names = ['cli', 'server', 'services', 'splash', 'workers']; for (const f of names) put(`src/pages/${f}/v.ts`, api); assert.deepEqual(lost(), names.map((f) => `src/pages/${f}/v.ts:1`)); // a folder's name says nothing
