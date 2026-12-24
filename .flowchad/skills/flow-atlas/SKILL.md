@@ -188,6 +188,8 @@ node scripts/mockup-atlas.mjs --flows <folder> --plan plan.mjs --shots shots --o
 PLAYWRIGHT_DIR=<dir> node scripts/check-atlas.mjs --file atlas.html --out check
 ```
 
+The scripts that open a browser use Playwright's own build when it is there, else the Chrome, Chromium or Edge you have. They need the Playwright driver; `PLAYWRIGHT_DIR` is a folder that has it, 1.48 or later. When something is missing they say what to install and exit 2.
+
 Each state is taken on two phones, 390 × 844 and 360 × 640, with touch, the page's
 time standing still. A build must land in the state it was sent to wherever its
 `states.js` can tell, or the screen is not taken and the command fails; a screen no

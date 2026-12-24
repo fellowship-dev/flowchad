@@ -91,11 +91,13 @@ export function systemBrowserPaths(opts = {}) {
   ];
 }
 
-// Where Playwright keeps the browsers it downloaded (its documented defaults).
+// Where Playwright keeps the browsers it downloaded (its documented defaults). With PLAYWRIGHT_BROWSERS_PATH=0 that is
+// inside the driver's own package (opts.driver, from findPlaywright).
 export function playwrightCacheDir(opts = {}) {
   const m = machine(opts);
   const set = m.env.PLAYWRIGHT_BROWSERS_PATH;
   if (set && set !== '0') return expandHome(set, m.home);
+  if (set === '0' && opts.driver?.resolved) return m.pathApi.join(m.pathApi.dirname(opts.driver.resolved), '.local-browsers');
   if (m.platform === 'darwin') return m.pathApi.join(m.home, 'Library', 'Caches', 'ms-playwright');
   if (m.platform === 'win32') return m.pathApi.join(m.env.LOCALAPPDATA || m.pathApi.join(m.home, 'AppData', 'Local'), 'ms-playwright');
   return m.pathApi.join(m.env.XDG_CACHE_HOME || m.pathApi.join(m.home, '.cache'), 'ms-playwright');
@@ -208,7 +210,7 @@ export function walkChecks(opts = {}) {
   const nodeOk = Number(String(node).split('.')[0]) >= MIN_NODE;
   out.push({ item: 'node', ok: nodeOk, detail: `v${node}`, fix: nodeOk ? null : fixFor('node', opts) });
   const pw = findPlaywright(opts);
-  const b = findBrowser({ ...opts, revisions: pw ? pw.revisions : {} });
+  const b = findBrowser({ ...opts, driver: pw, revisions: pw ? pw.revisions : {} });
   if (b && !b.broken) {
     out.push({ item: 'browser', ok: true, detail: `${b.name} (${b.source}) ${b.path}`, found: b, fix: null });
   } else {

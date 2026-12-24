@@ -95,6 +95,10 @@ test("a browser Playwright downloaded is used only when it is the driver's own b
   assert.match(c.fix, /FLOWCHAD_BROWSER/);
   assert.equal(playwrightCacheDir(bare({ platform: 'darwin' })), path.join(EMPTY, 'Library/Caches/ms-playwright'));
   assert.equal(playwrightCacheDir(bare({ env: { PLAYWRIGHT_BROWSERS_PATH: '/srv/pw' } })), '/srv/pw');
+  const inside = { env: { PLAYWRIGHT_BROWSERS_PATH: '0' }, driver: { resolved: '/app/node_modules/playwright-core/index.js' } };
+  assert.equal(playwrightCacheDir(bare(inside)), '/app/node_modules/playwright-core/.local-browsers');
+  const kept = findBrowser(bare({ ...inside, listDir: (d) => (d === '/app/node_modules/playwright-core/.local-browsers' ? ['chromium-1179'] : []), revisions: { chromium: '1179' } }));
+  assert.equal(kept.source, 'playwright'); assert.ok(!kept.broken);
 });
 
 test("the agent's browser over CDP is the last resort, attached rather than launched", () => {
