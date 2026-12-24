@@ -106,7 +106,7 @@ export class Watched extends Map {
   get(k) { this.asked?.add(k); return super.get(k); }
 }
 
-const SHORT = Symbol('optional chain stopped'); const NONE = Symbol('nothing stood there');
+const SHORT = Symbol('optional chain stopped'); const NONE = Symbol('nothing stood there'); const CLEAN = new Map(); // of a side that has written nothing
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
 // What a server action hands back when its work failed, and when it went well: `return { error }` from a `catch` around the
@@ -185,13 +185,13 @@ export class Machine {
   // ---------- slots, and taking a side ----------
 
   write(slot, v) {
-    const j = this.journals[this.journals.length - 1];
+    const at = this.journals.length - 1; let j = this.journals[at]; if (j === CLEAN) j = this.journals[at] = new Map();
     if (j && !j.has(slot)) j.set(slot, slot.v);
     slot.v = v;
   }
-  open() { this.journals.push(new Map()); }
+  open() { this.journals.push(CLEAN); }
   close() { // what was written, with everything put back
-    const j = this.journals.pop(); const out = new Map();
+    const j = this.journals.pop(); if (j === CLEAN) return j; const out = new Map();
     for (const [slot, old] of j) { out.set(slot, slot.v); slot.v = old; }
     return out;
   }
@@ -216,7 +216,7 @@ export class Machine {
     return r.val;
   }
   merge(c, a, b) {
-    for (const slot of new Set([...a.writes.keys(), ...b.writes.keys()])) {
+    if (a.writes.size || b.writes.size) for (const slot of new Set([...a.writes.keys(), ...b.writes.keys()])) {
       let x = a.writes.has(slot) ? a.writes.get(slot) : slot.v; let y = b.writes.has(slot) ? b.writes.get(slot) : slot.v;
       if (typeof x === 'boolean' && typeof y === 'boolean') { this.write(slot, x || y); continue; }
       if (typeof x === 'string' || typeof y === 'string') { this.write(slot, y === 'idle' ? x : y); continue; }

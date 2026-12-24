@@ -297,7 +297,10 @@ export function* children(node) {
 }
 export function visit(node, fn, up = null) {
   if (fn(node, up) === false) return;
-  for (const c of children(node)) visit(c, fn, node);
+  for (const k in node) { // children(), written out: this walks every file many times
+    if (DULL.has(k)) continue; const v = node[k]; if (v === null || typeof v !== 'object') continue;
+    if (Array.isArray(v)) { for (const c of v) if (c && typeof c.type === 'string') visit(c, fn, node); } else if (typeof v.type === 'string') visit(v, fn, node);
+  }
 }
 
 function exportedNames(mod) {
