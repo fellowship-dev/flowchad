@@ -82,6 +82,8 @@ export class Scan {
   constructor(repo, { start = Date.now(), end = Infinity } = {}) {
     this.end = end; this.half = start + (end - start) / 2; this.went = { looked: 0, pressed: 0, over: false, cut: new Set() };
     this.tried = new Set(); // every place whose request was made to fail, or is named as a doubt
+    this.into = new Map(); // calls into a generated client that a request went through, by place
+    this.behind = new Set(); this.direct = new Set(); // what a request went through after such a client, and what one without it did
     this.met = new Map(); // where a request is judged -> the places it goes through; they count as followed unless that judgement is a doubt
     this.outside = []; // calls that seem to ask a server through code that is not here
     this.repo = repo; this.m = new Machine(repo); this.findings = new Map(); this.unsure = new Map(); this.seen = { requests: new Set(), handlers: 0, queries: 0, told: 0, toldWrites: 0 };
@@ -99,6 +101,9 @@ export class Scan {
   mark(q, by = where(q)) {
     const id = spot(by); if (!this.met.has(id)) this.met.set(id, new Set());
     for (const n of q ? [...q.stack, q.node] : [by]) if (n?.mod) { this.tried.add(spot(n)); this.met.get(id).add(spot(n)); }
+    if (!q) return; const way = [...q.stack, q.node].filter((n) => n?.mod); const to = way.findIndex((n) => n.mod.made);
+    if (to > 0) this.into.set(spot(way[to - 1]), { mod: way[to].mod, writes: q.write });
+    for (const n of to < 0 ? way : way.slice(to + 1)) if (!n.mod.made) (to < 0 ? this.direct : this.behind).add(spot(n));
   }
 
   run() {
@@ -126,11 +131,16 @@ export class Scan {
   // script are only counted, unless a screen led there.
   // A failure kept in the store counts as followed: the scan followed it there.
   sites() {
-    const rpc = new Set(this.m.rpc); // counted once each: a call and what it is called on start at the same place
+    // Counted once each: a call and what it is called on start at the same place, and a call into a generated client
+    // stands for all that lies behind it, so hand-written files go first.
+    const { rpc } = this.m; const counted = new Set(); const stoodFor = new Set();
+    const mods = [...this.repo.modules.values()]; mods.sort((a, b) => !!a.made - !!b.made);
     this.asks = { all: 0, led: 0, off: 0 }; const open = new Set([...this.unsure].filter(([why]) => why !== STORED).flatMap(([, places]) => [...places.keys()])); const led = new Set(); for (const [by, ids] of this.met) if (!open.has(by)) for (const id of ids) led.add(id);
-    for (const mod of this.repo.modules.values()) { const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
-      const id = spot(n); if (mod.made && !this.tried.has(id)) return true; const ask = asking(n) || (rpc.delete(id) || this.m.service(n) ? { writes: true } : this.madeCall(n));
+    for (const mod of mods) { if (mod.made && stoodFor.has(mod)) continue; const off = this.repo.offScreen(mod); visit(mod.ast.program, (n, up) => {
+      const id = spot(n); if (counted.has(id) || (mod.made && !this.tried.has(id)) || (this.behind.has(id) && !this.direct.has(id))) return true;
+      const into = this.into.get(id) || this.madeCall(n); if (into) stoodFor.add(into.mod); const ask = into || asking(n) || (rpc.has(id) || this.m.service(n) ? { writes: true } : null);
       if (!ask) { if (/CallExpression$/.test(n.type) && this.m.outside.has(id) && !off && !this.tried.has(id) && REMOTE.test(called(n).split('.').pop()) && (up.type === 'AwaitExpression' || /^(?:then|catch|finally)$/.test(up.property?.name) || /\..*\.(?:delete|remove|update|save|upsert|insert|mutate|submit|invite|revoke|publish|archive)(?:[A-Z]\w*)?$/.test(called(n)))) this.outside.push({ call: called(n), at: at(n) }); return true; }
+      counted.add(id);
       if (this.tried.has(id)) { this.asks.all++; if (led.has(id)) this.asks.led++; } else if (off) this.asks.off++; else { this.asks.all++; this.doubt(UNLED, n, ask.writes); }
       return true;
     }); }
@@ -144,7 +154,7 @@ export class Scan {
     let v = this.m.read(slot, o.name); const name = c === o ? null : c.property.name;
     if (name) v = v.k === 'ns' ? this.m.exported(v.mod, name) : v.k === 'obj' ? v.props.get(name)?.v : v.cls ? { node: v.node.body.body.find((x) => x.key?.name === name) } : null;
     if (!v?.node?.mod?.made) return null; const text = v.node.mod.text.slice(v.node.start, v.node.end);
-    return CLIENT.test(text) ? { writes: /\bmethod\s*:\s*['"`](?:post|put|patch|delete)|\.(?:post|put|patch|delete)\s*[<(]|useMutation/i.test(text) } : null;
+    return CLIENT.test(text) ? { mod: v.node.mod, writes: /\bmethod\s*:\s*['"`](?:post|put|patch|delete)|\.(?:post|put|patch|delete)\s*[<(]|useMutation/i.test(text) } : null;
   }
 
   // ---------- running something, and putting everything back ----------
@@ -461,7 +471,7 @@ export class Scan {
         this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, shown: how === 'fail' && q.http && this.shown(call, h, r, q, fine) });
         break;
       }
-      if (r && q === asked.find((x) => x.write)) this.twice(h, r, q);
+      if (r && !q.theirs && q === asked.find((x) => x.write)) this.twice(h, r, q);
     }
     return good.handlers;
   }
@@ -471,13 +481,6 @@ export class Scan {
     const bad = call({ key: q.key, how: 'http' }, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
     if (bad.tooMuch || !bad.hit) return false;
     const heard = this.heard(bad, fine, r, h, q); return heard.part || heard.unsure ? 'perhaps' : heard.told; // whether they are is not known: then nothing is claimed of them
-  }
-  // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
-  // changes the answer, and drawing is the dear part, so each screen is asked once.
-  drawsError(r, slot) {
-    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot);
-    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask((x) => r.draw(x)); slot.v = was; return g.tooMuch ? null : { tree: g.value || [] }; };
-    const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
   }
   // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
   // changes the answer, and drawing is the dear part, so each screen is asked once.
@@ -516,6 +519,7 @@ export class Scan {
       }
       if (tells.length > n && !(e.val && (/\.hidden$/.test(e.key) || leaves(e.val).every((v) => isLit(v, false) || isLit(v, null))))) out.says = true; // not when it only shows or hides a part of the page
     }
+    if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, which may well show them
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
     const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it?
     for (const s of slots) if (r && !r.effect) {

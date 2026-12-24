@@ -91,7 +91,7 @@ function fromLib(m, spec, name) {
   }
   // next-auth: signIn leaves the page, for its own error page when it fails, unless it is told not to; then what went wrong comes back.
   if (spec === 'next-auth/react' && name === 'signIn') return native(name, (a, node) => {
-    if (a[1]?.k !== 'obj' || !isLit(opt(m, a[1], 'redirect'), false)) return m.then(m.request({ node, what: name, write: true, value: TRUE, none: TRUE, err: FALSE }), native('left', ([v]) => { m.note(isLit(v, true) ? 'go' : 'tell', { key: name, name: 'the error page of next-auth', val: UNDEF, args: [], node }); return UNDEF; }), null);
+    if (a[1]?.k !== 'obj' || !isLit(opt(m, a[1], 'redirect'), false)) return m.then(m.request({ node, what: name, write: true, value: TRUE, none: TRUE, err: FALSE }), native('left', ([v]) => { const e = { key: name, name: 'the error page of next-auth', val: UNDEF, args: [], node }; if (!isLit(v, true)) m.note('tell', e); m.note('go', { ...e }); return UNDEF; }), null);
     const end = (good) => obj({ ok: bool(good), error: good ? NULL : ERROR, status: good ? lit(200) : BROKEN, url: good ? sym('url', { t: true }) : NULL });
     return m.request({ node, what: name, write: true, value: end(true), none: end(true), err: end(false) });
   });
@@ -628,6 +628,8 @@ function list(m, v, n, node) {
 
 // ---------- calls to what nobody here knows ----------
 
+// Packages that work on this device: storage, databases in the browser, translations, files. No server is asked.
+export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util)(?:[/-][^:]*)?:/;
 export const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {
   if (f.k === 'signal' || f.k === 'lit') return UNDEF;
