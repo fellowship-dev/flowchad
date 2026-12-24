@@ -243,6 +243,11 @@ test('a button in a cell of a table, or an entry of a menu, is pressed too', ({ 
   };
   for (const [name, files] of Object.entries(ways)) { const deps = { react: '19', antd: '5', sonner: '2', '@tanstack/react-table': '8' }; assert.match(only(app(files(false), deps), 'quiet').says, /^Pressing “Delete cup”/, name); assert.deepEqual(app(files(true), deps).map((f) => f.says), [], name); }
 });
+test('a press that opens the file chooser sends nothing itself, and a listener taken off is not called', ({ app }) => {
+  const pick = (body) => `export function Upload() { return <div onClick={() => { const input = document.getElementById('cups'); if (input) { const change = async () => { const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) alert('Could not upload them.'); }; ${body} } }}>Upload cups</div>; }`;
+  assert.deepEqual(app(pick("input.removeEventListener('change', change); input.addEventListener('change', change); input.click();"), { react: '19' }).filter((f) => f.kind === 'twice').map((f) => f.says), []);
+  assert.equal(app(pick('change();'), { react: '19' }).filter((f) => f.kind === 'twice').length, 1);
+});
 test('an empty state in a translated text is an empty state', ({ app }) => {
   assert.match(only(app({ 'src/messages/en.json': '{ "cups": { "none": "No cups yet" } }', 'src/App.tsx': "import { useQuery } from '@tanstack/react-query'; import { useTranslation } from 'react-i18next'; export function Cups() { const { t } = useTranslation(); const { data, isLoading } = useQuery({ queryKey: ['cups'], queryFn: async () => { const r = await fetch('/api/cups'); if (!r.ok) throw new Error('no'); return r.json(); } }); if (isLoading) return <p>Loading…</p>; const cups = data ?? []; return cups.length ? <ul>{cups.map((c) => <li key={c.id}>{c.name}</li>)}</ul> : <p>{t('cups.none')}</p>; }" }, { react: '19', '@tanstack/react-query': '5', 'react-i18next': '15' }), 'none').says, /the screen says “No cups yet”/);
 });
