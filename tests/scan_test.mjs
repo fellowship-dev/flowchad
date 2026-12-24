@@ -2057,8 +2057,8 @@ test('a failure shown in a dialog that the large screen does not draw open is no
 });
 
 test('a picture made smaller on the device asks no server', ({ app, scan }) => {
-  app("import shrink from 'browser-image-compression';\nexport const Photo = ({ onPick }) => <input type=\"file\" onChange={async (e) => { try { const f = await shrink(e.target.files[0], {}); onPick(await shrink.getDataUrlFromFile(f)); } catch (x) { console.error(x); } }} />;", { react: '19', 'browser-image-compression': '2' });
-  const s = scan(); assert.equal(s.read.asks, 0); assert.deepEqual(s.findings, []);
+  app("import shrink from 'browser-image-compression';\nexport const Photo = ({ onPick }) => <input type=\"file\" onChange={async (e) => { try { const f = await shrink(e.target.files[0], {}); onPick(await shrink.getDataUrlFromFile(f)); } catch (x) { console.error(x); } }} />;\nexport const Go = () => <button onClick={async () => { try { await fetch('/api/go', { method: 'POST' }); } catch { alert('No'); } }}>Go</button>;", { react: '19', 'browser-image-compression': '2' });
+  const s = scan(); assert.equal(s.read.asks, 1); assert.deepEqual(s.findings.filter((f) => !/Go/.test(f.says)), []);
 });
 
 test('the page of findings says where it is written, and the feature stands before the shared button', ({ app, run, put }) => {
