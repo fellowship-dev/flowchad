@@ -226,7 +226,7 @@ function react(m, name) {
       if (c.k === 'promise') return m.wait(c);
       if (c.k !== 'context') return sym(`context ${m.ser(c)}`);
       for (let i = m.contexts.length - 1; i >= 0; i--) if (m.contexts[i][0] === c) return m.contexts[i][1];
-      return sym(`context ${c.id}`);
+      return handedDown(m, c) ?? sym(`context ${c.id}`);
     });
     case 'memo': return native(name, ([f = UNDEF]) => f);
     case 'forwardRef': return native(name, ([f = UNDEF]) => f);
@@ -335,12 +335,13 @@ function answers(f) {
   if (name) visit(f.node.body, (n) => { if (n.type === 'MemberExpression' && n.object.name === name && /^(?:ok|error|success|failed)$/.test(n.property.name)) yes = true; return !yes; });
   return yes;
 }
-export function mutation(m, o, node) {
+export function mutation(m, o, node, kept = null) {
   o = m.settle(o);
-  const key = site(m, node); let slot = m.mutations.get(key);
+  const key = kept?.key ?? site(m, node); let slot = m.mutations.get(key);
   if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); if (node.mod?.made) { const way = m.stack.filter((n) => n.mod); slot.by = way[way.findIndex((n) => n.mod.made) - 1] || way.at(-1); } }
   const status = slot.v; const is = (s) => bool(status === s);
   const r = obj({ error: status === 'error' ? ERROR : NULL, status: lit(status === 'unseen' ? 'idle' : status), isError: is('error'), isSuccess: is('success'), isIdle: bool(status === 'idle' || status === 'unseen'), isPending: is('pending'), isLoading: is('pending'), loading: is('pending'), data: status === 'success' ? sym(`result of ${key}`, { t: true }) : UNDEF, variables: status === 'idle' ? UNDEF : sym(`variables of ${key}`, { same: true }), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(0), submittedAt: lit(0), reset: native('reset', () => { m.write(slot, 'idle'); return UNDEF; }) }, { mutation: slot });
+  r.again = () => mutation(m, o, node, slot); // the same one as it stands now
   for (const n of ['error', 'status', 'isError', 'isIdle', 'variables', 'failureReason']) m.watch(r, n, slot); // whoever draws the error asks for one of these
   const run = (args, at) => {
     const [vars = UNDEF, mine] = args; const start = m.log.length;
@@ -373,6 +374,38 @@ export function mutation(m, o, node) {
   r.props.set('mutateAsync', { v: native('mutateAsync', run) });
   r.props.set('mutate', { v: native('mutate', (a, at) => { run(a, at); return UNDEF; }) });
   return r;
+}
+// A component drawn alone has no provider around it. Where one single place of the app provides a context, the mutations in
+// what it gives are the ones this component calls; the rest stays unknown. A mutation whose error somebody reads, by the
+// name it is given or where it is made, stays unknown too: that other part of the screen may tell.
+function handedDown(m, c) {
+  const all = m.provided && c.given ? [...c.given.values()] : []; const v = all.length === 1 ? m.settle(all[0]) : null; if (v?.k !== 'obj') return null;
+  const out = obj({}, { open: true, id: `context ${c.id}` });
+  for (const [n, s] of v.props) {
+    const x = s.v && m.settle(s.v); if (!x?.again || x.mutation.read) continue;
+    if (!looksInto(m, n)) out.props.set(n, { get: () => x.again() });
+  }
+  return out.props.size ? out : null;
+}
+// Does any file read the error of a mutation that goes by this name, or hand it on to where that cannot be seen? A name it
+// has only in one file (`value={{ saveCup: save }}`) is looked for there too.
+function looksInto(m, name) {
+  const end = (n) => (n?.type === 'Identifier' ? n.name : /MemberExpression$/.test(n?.type) && !n.computed ? n.property.name : null); // `x` and `ctx.x`
+  for (const { text, ast } of m.repo.modules.values()) {
+    if (!text.includes(name)) continue; const names = new Set([name]);
+    visit(ast.program, (n) => { if (n.type === 'ObjectExpression') for (const p of n.properties) if (p.key?.name === name && p.value?.type === 'Identifier') names.add(p.value.name); return true; });
+    let yes = false; const is = (n) => names.has(end(n));
+    visit(ast.program, (n) => {
+      if (/MemberExpression$/.test(n.type)) yes ||= is(n.object) && (n.computed || /^(?:error|status|isError|failureReason)$/.test(n.property.name));
+      else if (n.type === 'VariableDeclarator') yes ||= is(n.init) && n.id.type !== 'Identifier' || (is(n.init) && !names.has(n.id.name));
+      else if (n.type === 'ObjectPattern') yes ||= n.properties.some((p) => p.key?.name === name && !(p.value.type === 'Identifier' && p.value.name === name));
+      else if (/CallExpression$/.test(n.type)) yes ||= n.arguments.some(is);
+      else if (n.type === 'JSXAttribute') yes ||= is(n.value?.expression); else if (/^(?:JSX)?Spread/.test(n.type)) yes ||= is(n.argument);
+      return !yes;
+    });
+    if (yes) return true;
+  }
+  return false;
 }
 // The chat hook of the AI SDK. Sending never rejects: a failure goes to its `error` and `status`, which the screen may draw,
 // and to `onError`. The answer itself comes in pieces and is not followed. Options nobody can read, a chat made elsewhere,

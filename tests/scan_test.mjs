@@ -1860,6 +1860,16 @@ test('a function that a hook of a package gives back keeps its failure in that h
     none(app(TRIED(`import { ${hook} } from '${spec}';`, call).replace('HOOK', `const ${take} = ${hook}();`), { react: '19', [spec]: '2' })); const { unsure, read } = scan(); assert.deepEqual([unsure.length, read.asks, read.followed], [1, 1, 0], `${spec} ${take}: ${JSON.stringify(unsure)}`);
   }
 });
+test('a mutation handed down through a context with one provider is judged where it is pressed', ({ app, scan }) => {
+  const page = ({ own = '', view = '', beside = '', more = '' } = {}) => app({ 'src/ctx.ts': "import { createContext, useContext } from 'react'; const Ctx = createContext(null); export const CupProvider = Ctx.Provider; export const useCup = () => { const c = useContext(Ctx); if (!c) throw new Error('outside'); return c; };",
+    'src/Layout.tsx': `import { useEffect } from 'react'; import { useMutation } from '@tanstack/react-query'; import { toast } from 'sonner'; import { CupProvider } from './ctx';\nexport default function Layout({ children }) { const save = useMutation({ mutationFn: (v) => fetch('/api/cup', { method: 'PATCH', body: v }), onSuccess: () => toast.success('Cup saved')${own} }); return <CupProvider value={{ cup: 1, saveCup: save }}>${view}{children}</CupProvider>; }${more}`,
+    'src/Page.tsx': `import { useCup } from './ctx';\n${TELLS}\nexport default function Page() { const { cup, saveCup } = useCup(); return <div>{cup}${beside}\n<button disabled={saveCup.isPending} onClick={() => saveCup.mutate({ open: false })}>Close the cup</button></div>; }` }, { react: '19', '@tanstack/react-query': '5', sonner: '2' });
+  const f = only(page(), 'quiet'); assert.match(f.says, /Pressing “Close the cup”/); assert.equal(f.file, 'src/Page.tsx');
+  none(page({ own: ", onError: () => toast.error('Could not save it.')" })); // told where it is made
+  none(page({ view: '{save.error && <p>Could not save it.</p>}' })); none(page({ beside: '{saveCup.isError && <p>Could not save it.</p>}' })); // drawn by the one, or by the other
+  none(page({ own: " }); useEffect(() => { if (save.isError) toast.error('Could not save it.'); }, [save.isError]); void ({" }).filter((x) => x.kind !== 'never')); // said by an effect beside it
+  none(page({ more: '\nexport const Other = ({ children }) => <CupProvider value={{}}>{children}</CupProvider>;' })); // which of the two is around it, nobody knows
+});
 test('a chat of the AI SDK that fails says so where the screen draws its error, or in onError; else nobody is told', ({ app, scan }) => {
   const page = (take, view = '', o = '', id = '') => `import { useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { toast } from 'sonner';\n${TELLS}
 export function Talk({ id }) { const [text, setText] = useState(''); const { messages, sendMessage, ${take} } = useChat({ ${o} });
