@@ -46,7 +46,7 @@ function holds(v, seen = new Set(), deep = 0) { // each value is looked at once,
   const of = v.k === 'cond' ? [v.a, v.b] : v.k === 'arr' ? v.items : v.k === 'spread' || v.k === 'promise' ? [v.v] : v.k === 'obj' ? [...v.props.values()].map((s) => s.v) : [];
   return of.some((x) => holds(x, seen, deep + 1));
 }
-const SAYS = ['error', 'success', 'warning', 'info', 'message', 'loading', 'promise', 'custom', 'dismiss']; // what the toast of a package can do, for an app that builds its own on it
+const SAYS = (id) => ['error', 'success', 'loading', 'promise', 'dismiss', ...(/^react-hot-toast/.test(id) ? ['custom'] : /^react-toastify/.test(id) ? ['warning', 'warn', 'info'] : ['warning', 'info', 'message', 'custom'])]; // what the toast of a package can do, for an app that builds its own on it
 const nullish = (v) => v.k === 'lit' && v.v == null;
 export const called = (node) => {
   const c = node?.callee ?? node;
@@ -745,7 +745,7 @@ export class Machine {
       const a = obj({}); const b = obj({}); this.spread(a, this.settle(v.a)); this.spread(b, this.settle(v.b));
       for (const n of new Set([...a.props.keys(), ...b.props.keys()])) { const was = out.props.get(n)?.v ?? UNDEF; out.props.set(n, { v: this.either(v.c, a.props.get(n)?.v ?? was, b.props.get(n)?.v ?? was) }); }
       if (a.open || b.open) { out.open = true; out.id = a.id || b.id; }
-    } else if (v.k === 'sym') { if (v.toast) for (const n of SAYS) out.props.set(n, { v: this.prop(v.id, n, v) }); out.open = true; out.id = v.id; }
+    } else if (v.k === 'sym') { if (v.toast) for (const n of SAYS(v.id)) out.props.set(n, { v: { ...this.prop(v.id, n, v), theirs: true } }); else for (const [n, s] of out.props) if (s.v?.theirs) out.props.set(n, { v: this.prop(v.id, n, v) }); out.open = true; out.id = v.id; }
   }
   // Is this a call of a service client the file holds, whether or not anything led there?
   service(n) {
