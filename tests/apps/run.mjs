@@ -68,7 +68,7 @@ export async function scanApp(build, dir, minutes = 5, swap = null) {
   const j = JSON.parse(r.out); const count = (k) => j.unsure.reduce((n, u) => n + u[k], 0);
   return {
     ms, trouble: j.trouble, stopped: !!j.read.stopped, files: j.read.files, components: j.read.components, asks: j.read.asks, followed: j.read.followed, outside: j.read.outside.length, doubts: count('count'),
-    why: Object.fromEntries(j.unsure.map((u) => [u.why, u.count])), findings: [...j.findings, ...j.aside.map((f) => ({ ...f, aside: true }))].map((f) => ({ key: keyOf(f), rule: f.rule, kind: f.kind, says: f.says, file: f.file, line: f.line, harm: f.harm, score: f.score, sure: f.sure, asks: f.asks, ...(f.aside ? { aside: true } : {}) })),
+    why: Object.fromEntries(j.unsure.map((u) => [u.why, u.count])), where: Object.fromEntries(j.unsure.map((u) => [u.why, u.where])), findings: [...j.findings, ...j.aside.map((f) => ({ ...f, aside: true }))].map((f) => ({ key: keyOf(f), rule: f.rule, kind: f.kind, says: f.says, file: f.file, line: f.line, harm: f.harm, score: f.score, sure: f.sure, asks: f.asks, ...(f.aside ? { aside: true } : {}) })),
   };
 }
 

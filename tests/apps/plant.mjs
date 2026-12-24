@@ -14,7 +14,8 @@
 //   doubt    no finding, and a new doubt: it says it could not tell
 //   silent   neither: it says nothing about a fault that is there
 //
-// A line whose function tells the person twice is left out. Which lines are taken is fixed by a
+// Left out: a function that tells the person twice, and one the scan already has a finding or a doubt
+// in, since the planted fault would change nothing it says. Which lines are taken is fixed by a
 // hash of their place, so two runs plant the same faults. Nothing of an app is run.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -45,7 +46,7 @@ export function tells(text, file) {
     if (n.type === 'IfStatement') { const t = text.slice(n.test.start, n.test.end); walk(n.test, ctx); walk(n.consequent, /^!\s*\(?[\w.]+\.ok\b|^\w*error$/i.test(t) ? { ...ctx, failed: 'if' } : ctx); walk(n.alternate, ctx); return; }
     if (n.type === 'ExpressionStatement') {
       const call = n.expression.type === 'AwaitExpression' ? n.expression.argument : n.expression; const name = nameOf(call.callee);
-      if (ctx.failed && call.type === 'CallExpression' && TELL.test(name) && !/^(?:null|undefined|''|""|false|\s*)$/.test(text.slice(call.arguments[0]?.start ?? 0, call.arguments[0]?.end ?? 0))) out.push({ start: n.start, end: n.end, line: n.loc.start.line, name, how: ctx.failed, fn: ctx.fn?.start ?? -1 });
+      if (ctx.failed && call.type === 'CallExpression' && TELL.test(name) && !/^(?:null|undefined|''|""|false|\s*)$/.test(text.slice(call.arguments[0]?.start ?? 0, call.arguments[0]?.end ?? 0))) out.push({ start: n.start, end: n.end, line: n.loc.start.line, name, how: ctx.failed, fn: ctx.fn?.start ?? -1, from: ctx.fn?.loc.start.line ?? n.loc.start.line, to: ctx.fn?.loc.end.line ?? n.loc.end.line });
     }
     for (const k of Object.keys(n)) { if (/^(?:loc|leadingComments|trailingComments|innerComments|extra)$/.test(k)) continue; const v = n[k]; if (Array.isArray(v)) v.forEach((x) => walk(x, ctx)); else if (v && typeof v.type === 'string') walk(v, ctx); }
   };
@@ -64,13 +65,16 @@ export function report(all) {
   return out;
 }
 
+// Does the scan already say something of the function this line is in?
+const said = (r, t) => [...r.findings.flatMap((f) => [`${f.file}:${f.line}`, f.asks]), ...Object.values(r.where).flat()].some((at) => { const [, file, line] = /^(.*):(\d+)$/.exec(at || '') || []; return file === t.file && line >= t.from && line <= t.to; });
+
 async function main() {
   const o = options(process.argv.slice(2), { set: 'open', only: '', part: '1/1', per: 8, cache: path.join(os.tmpdir(), 'flowchad-apps'), out: '', minutes: 2 });
   const apps = chosen(o); const start = Date.now();
   const dirs = await pool(apps, (a) => fetchApp(a, o.cache), 6); const base = await pool(apps, (a, i) => scanApp(ROOT, dirs[i], o.minutes));
   const jobs = apps.flatMap((a, i) => {
     if (base[i].broke || base[i].stopped) { console.log(`${a.repo}  left out: ${base[i].broke ? 'the scan broke' : 'the scan ran out of time'}`); return []; }
-    const all = files(dirs[i]).flatMap((f) => tells(fs.readFileSync(path.join(dirs[i], f), 'utf8'), f)); const h = (t) => crypto.createHash('sha256').update(`${a.repo}|${t.file}|${t.line}`).digest('hex');
+    const all = files(dirs[i]).flatMap((f) => tells(fs.readFileSync(path.join(dirs[i], f), 'utf8'), f)).filter((t) => !said(base[i], t)); const h = (t) => crypto.createHash('sha256').update(`${a.repo}|${t.file}|${t.line}`).digest('hex');
     return all.sort((x, y) => (h(x) < h(y) ? -1 : 1)).slice(0, o.per).map((t) => ({ a, dir: dirs[i], was: base[i], t, of: all.length }));
   });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'plant-'));
