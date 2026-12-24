@@ -3,7 +3,7 @@
 // nothing; the rest of the app is taken to work.
 import { CLIENT, at, spot, visit } from './source.mjs';
 import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, Watched, anyNode, bool, bound, called, isLit, lit, obj, sameValue, sym, treeText } from './machine.mjs';
-import { REMOTE } from './library.mjs';
+import { REMOTE, madeOf } from './library.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
 const FUEL = 400_000;
@@ -124,7 +124,7 @@ export class Scan {
     this.components = roots.length;
     const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = null; }; // a drawn screen is large: one at a time
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
-    m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); if (!r.effect) for (const id of new Set((r.handlers || []).map(handOf))) this.due.set(id, (this.due.get(id) || 0) + 1); this.queriesOf(r); drop(r); this.went.looked++; }
+    m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); if (!r.effect) this.stands(r.handlers || []); this.queriesOf(r); drop(r); this.went.looked++; }
     this.settleQueries();
     m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
     this.loose(); this.afterwards();
@@ -169,7 +169,7 @@ export class Scan {
 
   ask(fn, { mode = null, initial = false, assume = new Map(), contexts = [], fuel = FUEL, watch = null } = {}) {
     const m = this.m; const r = { log: [], writes: new Map() };
-    Object.assign(m, { maker: null, mode, initial, fuel, fresh: null, seeds: [], spy: null, reads: null, assume: watch ? new Watched(assume, watch) : new Map(assume), leaned: false, log: [], stack: [], frames: [], contexts: contexts.slice(), depth: 0, active: new Map(), handlers: [], effects: [], touched: [], drawn: [], journals: [], naming: undefined });
+    Object.assign(m, { maker: null, mode, initial, fuel, fresh: null, seeds: [], spy: null, reads: null, wondered: watch?.wondered || null, assume: watch?.apart?.size ? new Watched(assume, watch.apart, watch.asked) : new Map(assume), leaned: false, log: [], stack: [], frames: [], contexts: contexts.slice(), depth: 0, active: new Map(), handlers: [], effects: [], touched: [], drawn: [], journals: [], naming: undefined });
     m.failed.v = false; m.hit.v = false; m.open();
     try { r.value = fn(m); } catch (e) {
       if (e instanceof Thrown) r.thrown = e; else if (e instanceof Paused) r.paused = true; else if (e instanceof TooMuch || e instanceof RangeError) r.tooMuch = true; else { r.tooMuch = true; this.doubt(`the scan itself failed there (${String(e.message).slice(0, 80)})`, this.now); } // one odd file must not end the scan
@@ -471,24 +471,32 @@ export class Scan {
   press(h, r) {
     this.seen.handlers++; this.now = h.node;
     const event = sym('event', { t: true });
-    const id = r && !r.effect ? handOf(h) : null; const due = id ? (this.due.get(id) || 1) - 1 : 0; if (id) this.due.set(id, due);
-    const mine = { h, runs: new Map(), asked: due ? new Set() : null, leaned: false, size: 0, sure: '' };
-    const run = (mode, more, listen) => { const got = this.ask((m) => { if (listen) m.reads = new Set(); let out; try { out = m.callValue(h.fn, [event], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; out = { threw: e, paused: e instanceof Paused }; } return { out, more: more?.(m) }; }, { mode, assume: h.assume, contexts: h.contexts, watch: mine.asked }); mine.leaned ||= this.m.leaned; mine.size += got.log.length; return got; };
-    let good = run(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads }); const { handlers } = good; mine.sure = this.learnt();
+    const id = r && !r.effect ? handOf(h) : null; const on = id && this.due.get(id); const due = on ? Math.max(0, --on.n) : 0;
+    const mine = { h, runs: new Map(), apart: due ? on.apart : null, asked: new Set(), wondered: new Set(), told: 0, leaned: false, size: 0, sure: '' };
+    const run = (mode, more, listen) => { const got = this.ask((m) => { if (listen) m.reads = new Set(); let out; try { out = m.callValue(h.fn, [event], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; out = { threw: e, paused: e instanceof Paused }; } return { out, more: more?.(m) }; }, { mode, assume: h.assume, contexts: h.contexts, watch: mine }); mine.leaned ||= this.m.leaned; mine.size += got.log.length; return got; };
+    let good = run(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads }); const { handlers } = good; mine.sure = this.learnt(); mine.told = this.m.telling.size;
     const was = id && this.runs.get(id)?.find((k) => this.again(k, h, good)); if (was) good = { ...was.good, handlers }; else mine.good = good;
     // One request that ends one way is run once: a press asks for the good end twice, and other screens ask for all of it.
     const call = (mode, more) => { const key = `${mode.how} ${mode.key}`; let k = was?.runs.get(key) || mine.runs.get(key); if (!k) { const got = run(mode, more); got.handlers = got.effects = got.touched = null; k = { got, during: mode.during }; mine.runs.set(key, k); } mode.during = k.during; return k.got; };
     try { return this.follow(h, r, good, call, was); } finally { this.keep(id, due, was ? null : mine); }
   }
   // What is remembered beside a function and may change what a later run finds.
-  learnt() { const { telling, clients, cases } = this.m; return `${telling.size} ${clients.length} ${cases.size}`; }
+  learnt() { const { clients, cases } = this.m; return `${clients.length} ${cases.size}`; }
   // A press on the next screen runs as it did on the one before when the handler is the same function holding the same
   // values, nothing it asked of what is taken for granted differs, and it read nothing that stands around it.
   again(k, h, good) {
     if (k.leaned || this.m.leaned || k.good.tooMuch || good.tooMuch || k.sure !== this.learnt() || k.good.log.length !== good.log.length) return false;
-    for (const key of new Set([...k.h.assume.keys(), ...h.assume.keys()])) if (k.h.assume.get(key) !== h.assume.get(key) && (k.asked.has(key) || HINGE.test(key))) return false;
+    if ([...this.m.telling].slice(k.told).some((x) => [...k.wondered].some((from) => madeOf(from, x)))) return false; // a package found since to tell of failures, and this press goes through it
+    if (apartIn(k.h.assume, h.assume).some((key) => !k.apart.has(key) || k.asked.has(key) || HINGE.test(key))) return false;
     if (!k.good.log.every((e, i) => { const o = good.log[i]; return e.type === o.type && e.node === o.node && e.key === o.key && e.may === o.may && e.theirs === o.theirs && e.slot?.key === o.slot?.key; })) return false;
     try { return sameValue(k.h.fn, h.fn); } catch (e) { if (!(e instanceof RangeError)) throw e; return false; }
+  }
+  // Counts the screens each handler stands on, and gathers what is taken for granted on one of them and not on another.
+  stands(handlers) {
+    const done = new Set(); for (const h of handlers) {
+      const id = handOf(h); const was = this.due.get(id); if (!was) { this.due.set(id, { n: 1, first: h.assume, apart: new Set() }); done.add(id); continue; }
+      for (const k of apartIn(was.first, h.assume)) was.apart.add(k); if (!done.has(id)) was.n++; done.add(id);
+    }
   }
   // Kept until the last screen it stands on, and no more than some hundred thousand steps in all.
   keep(id, due, mine) {
@@ -919,6 +927,7 @@ function press(h, q) {
   if (/^on(?:ok|confirm|accept|continue|proceed)$/i.test(h.attr)) return short ? `Confirming “${short}”` : 'Confirming this';
   return `Using this control (${h.attr})`;
 }
+const apartIn = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k));
 const handOf = (h) => `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) : h.fn.name}`; // the same handler, whichever screen it was found on
 const first = (h) => (/submit/i.test(h.attr) ? 0 : /click|press/i.test(h.attr) ? 1 : 2); // the plainest way in names the finding
 // The component a piece of code sits in.

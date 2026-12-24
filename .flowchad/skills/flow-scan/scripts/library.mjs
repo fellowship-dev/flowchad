@@ -455,7 +455,8 @@ export function mayTell(m, v, deep = 0) {
   return v.k === 'sym' && (!!v.toast || (TELLS.test(last(v.id)) && !QUIET.test(v.id)) || madeSo(m, v.id));
 }
 // The same of a package nobody here knows, by the name of what it was made with: `createSdk({ onError })`, `sdk.on('error', tell)`.
-export const madeSo = (m, id) => { const from = way(id.replace(/^new /, '')); return [...m.telling].some((x) => from === x || (from.startsWith(x) && /^[.@]/.test(from.slice(x.length)))); };
+export const madeSo = (m, id) => { const from = way(id.replace(/^new /, '')); m.wondered?.add(from); return [...m.telling].some((x) => madeOf(from, x)); };
+export const madeOf = (from, x) => from === x || (from.startsWith(x) && /^[.@]/.test(from.slice(x.length)));
 // What an app adds to every answer and every failure of a client.
 const hooked = (m, c, p) => (m.hooking ? p : c.hooks.reduce((was, [yes, no]) => { m.hooking = true; try { return m.then(was, yes, no); } finally { m.hooking = false; } }, p));
 const interceptors = (c) => obj({ request: obj({ use: native('use', () => UNDEF) }), response: obj({ use: native('use', ([yes = UNDEF, no = UNDEF], node) => { if (!c.hooks.some((h) => h[2] === node)) c.hooks.push([isFn(yes) ? yes : null, isFn(no) ? no : null, node]); return UNDEF; }), eject: native('eject', () => UNDEF) }) });

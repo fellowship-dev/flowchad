@@ -99,11 +99,11 @@ export function sameValue(a, b, seen = new Map(), left = { n: 1500 }) {
   return all.length === keys(b).length && all.every((k) => k in b && (k === 'get' && a.who !== undefined ? same(a.who, b.who) : same(a[k], b[k])));
 }
 const slotIn = (name, env) => { for (let e = env; e; e = e.parent) { const s = e.vars.get(name); if (s) return s; } return null; };
-// What is taken for granted, with a list of what was asked of it.
+// What is taken for granted, noting which of some keys (`of`) was asked for.
 export class Watched extends Map {
-  constructor(from, asked) { super(from); this.asked = asked; }
-  has(k) { this.asked?.add(k); return super.has(k); }
-  get(k) { this.asked?.add(k); return super.get(k); }
+  constructor(from, of, asked) { super(from); this.of = of; this.asked = asked; this.fixed = 1; }
+  has(k) { if (this.of?.has(k)) this.asked.add(k); return super.has(k); }
+  get(k) { if (this.of?.has(k)) this.asked.add(k); return super.get(k); }
 }
 
 const SHORT = Symbol('optional chain stopped'); const NONE = Symbol('nothing stood there'); const CLEAN = new Map(); // of a side that has written nothing
@@ -176,7 +176,7 @@ export class Machine {
     this.bulk = 0; // the size of the conditionals met under a short name, since either() last asked
     this.fuel = Infinity; this.mode = null; this.initial = false; this.depth = 0;
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
-    this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
+    this.wondered = null; this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
     this.leaned = false; // the run read something that stands around a handler: a context, or who made what is drawn
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
@@ -198,8 +198,8 @@ export class Machine {
   apply(writes) { for (const [slot, v] of writes) this.write(slot, v); }
 
   side(c, yes, run) {
-    const before = this.assume; const mark = before.trail?.length || 0; const when = this.hinges(); const { snap } = before; const start = this.log.length; const r = { val: null };
-    const back = () => { this.assume = before; for (const t = before.trail; t.length > mark;) { const [k, was] = t.pop(); if (was === NONE) before.delete(k); else before.set(k, was); } before.when = when; before.snap = snap; };
+    const before = this.assume; const mark = before.trail?.length || 0; const fixed = this.fixed(); const when = this.hinges(); const { snap } = before; const start = this.log.length; const r = { val: null };
+    const back = () => { this.assume = before; for (const t = before.trail; t.length > mark;) { const was = t.pop(); const k = t.pop(); if (was === NONE) before.delete(k); else before.set(k, was); } before.when = when; before.snap = snap; before.fixed = fixed; };
     this.given(c, yes);
     if (c.eq && yes !== !!c.neg) this.taken(`=${c.eq.id}`, c.eq.v);
     this.open();
@@ -270,7 +270,7 @@ export class Machine {
       case 'empty': return v.sub ? this.known({ key: v.id }) : true;
       case 'sym': {
         if (v.t !== undefined) return v.t;
-        if (this.assume.has(`=${v.id}`)) return !!this.assume.get(`=${v.id}`);
+        if (this.fixed() && this.assume.has(`=${v.id}`)) return !!this.assume.get(`=${v.id}`);
         if (v.not) { const t = this.truth(v.not); return typeof t === 'boolean' ? !t : { ...t, neg: !t.neg }; }
         if (this.assume.get(`${v.id}==null`) === true) return false;
         return this.known({ key: v.id, ...(v.eq ? { eq: v.eq } : {}) });
@@ -289,11 +289,13 @@ export class Machine {
       default: return true;
     }
   }
+  // How many values are taken to be one thing (`=id`): mostly none, and then no name has to be made to ask.
+  fixed() { const m = this.assume; return (m.fixed ??= [...m.keys()].filter((k) => k.startsWith('=')).length); }
   known(c) { const a = this.assume.get(c.key); return a === undefined ? c : a !== !!c.neg; }
   settle(v) { // a value under what is assumed on this side
     if (!v) return UNDEF;
     while (v.k === 'cond' && this.assume.has(v.c.key)) v = this.assume.get(v.c.key) ? v.a : v.b;
-    if (v.k === 'sym' && this.assume.has(`=${v.id}`)) return lit(this.assume.get(`=${v.id}`));
+    if (v.k === 'sym' && this.fixed() && this.assume.has(`=${v.id}`)) return lit(this.assume.get(`=${v.id}`));
     return v;
   }
   not(v) {
@@ -306,7 +308,7 @@ export class Machine {
     v = this.settle(v);
     if (v.k === 'lit') return v.v == null;
     if (v.k === 'cond') { const a = this.isNull(v.a); const b = this.isNull(v.b); if (a === b && typeof a === 'boolean') return a; if (typeof a === 'boolean' && typeof b === 'boolean') return a ? v.c : { ...v.c, neg: !v.c.neg }; return this.known({ key: `${this.ser(v)}==null` }); }
-    if (v.k === 'sym') { if (v.t || v.bool || this.assume.get(v.id) === true || this.assume.has(`=${v.id}`)) return false; return this.known({ key: `${v.id}==null` }); }
+    if (v.k === 'sym') { if (v.t || v.bool || this.assume.get(v.id) === true || (this.fixed() && this.assume.has(`=${v.id}`))) return false; return this.known({ key: `${v.id}==null` }); }
     if (v.k === 'empty' && v.sub) return this.known({ key: `${v.id}==null` });
     return false;
   }
@@ -361,7 +363,7 @@ export class Machine {
   hinges() { return (this.assume.when ||= [...this.assume].filter(([k, v]) => typeof v === 'boolean' && HINGE.test(k) && !k.startsWith('='))); }
   // What is taken for granted is one map: a side writes its own into it, keeps a trail of what stood there, and puts
   // that back at its end (a copy at every fork was a sixth of the whole time). Who keeps it takes `taking()`.
-  taken(key, v) { const m = this.assume; (m.trail ||= []).push([key, m.has(key) ? m.get(key) : NONE]); m.set(key, v); m.snap = null; }
+  taken(key, v) { const m = this.assume; this.fixed(); (m.trail ||= []).push(key, m.has(key) ? m.get(key) : NONE); m.set(key, v); if (key.startsWith('=')) m.fixed++; m.snap = null; }
   taking() { return (this.assume.snap ||= new Map(this.assume)); }
   given(c, yes) { // this side of one more condition is taken for granted too
     const side = yes !== !!c.neg; const when = this.hinges(); const out = this.assume; this.taken(c.key, side);
