@@ -566,7 +566,10 @@ export class Scan {
     const run = (v) => { const was = slot.v; slot.v = v;
       const g = this.ask(() => { r.draw(m); m.log.length = 0; for (const e of m.effects.slice()) { const w = this.waits(e); if (w && f.before.has(w) && (v === 'error' || !f.starts.has(spot(e.node)))) continue; const had = m.assume; m.assume = new Map(e.assume); m.later(v === 'error', () => m.callValue(e.fn, [], e.node, null)); m.assume = had; } });
       slot.v = was; return g.tooMuch ? null : g.log; };
-    const bad = run('error'); const good = bad && run('success'); return (f.started = good ? { bad, good } : null);
+    const bad = run('error'); const good = bad && run('success'); if (!good) return (f.started = null);
+    // An effect that runs each time and may set a state sets the same one after a success: it has nothing to do with the failure.
+    const same = (e) => `${spot(e.node)} ${m.ser(e.val)}`; const may = (e) => e.type === 'state' && e.may && e.node; const known = new Set(good.filter(may).map(same));
+    return (f.started = { bad: bad.filter((e) => !may(e) || !known.has(same(e))), good });
   }
   // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
   // the error, something put back, or the same tried another way. No name tells which. So both fail: whoever looks at the
