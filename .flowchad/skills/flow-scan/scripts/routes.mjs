@@ -211,17 +211,18 @@ const UNREAD = '\0'; // a part of an address that is worked out as the app runs
 const bare = (n) => { while (n && /^(?:TS\w+|Parenthesized|Await)Expression$/.test(n.type)) n = n.expression ?? n.argument; return n; };
 const isFn = (n) => /Function|ObjectMethod/.test(n?.type || '');
 // An address as Next writes it (`/a/:id`, `/a/:path*`, `/a/(\\d+)`), as a regular expression.
-function pattern(s) {
-  let out = ''; let i = 0; const next = (re) => { re.lastIndex = i; const m = re.exec(s); if (m) i = re.lastIndex; return m; };
+function pattern(s, inner = false) {
+  let out = ''; let i = 0; const names = new Set(); const next = (re) => { re.lastIndex = i; const m = re.exec(s); if (m) i = re.lastIndex; return m; };
   const plain = (c) => (c === UNREAD ? '.*' : c.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
   while (i < s.length) {
     if (s[i] === '\\') { out += plain(s[i + 1] || ''); i += 2; continue; }
-    if (s[i] === '{') { const end = s.indexOf('}', i); if (end < 0) throw new Error('open'); const inside = pattern(s.slice(i + 1, end)); i = end + 1; out += `(?:${inside})${next(/[*+?]/y)?.[0] || ''}`; continue; }
+    if (s[i] === '{') { const end = s.indexOf('}', i); if (end < 0) throw new Error('open'); const inside = pattern(s.slice(i + 1, end), true); i = end + 1; out += `(?:${inside})${next(/[*+?]/y)?.[0] || ''}`; continue; }
     const m = next(/([/.]?)(?::(\w+)|(?=\())/y); if (!m) { out += plain(s[i++]); continue; }
     let one = '[^/]+?';
     if (s[i] === '(') { const from = i; let deep = 0; do { if (s[i] === '\\') i++; else if (s[i] === '(') deep++; else if (s[i] === ')') deep--; i++; } while (deep && i < s.length); one = s.slice(from + 1, i - 1); if (deep || /[*+}][^()]*\)[*+{]/.test(one)) throw new Error('open'); }
     const many = next(/[*+?]/y)?.[0]; const step = `${plain(m[1])}(?:${one})`;
-    out += !many ? step : many === '?' ? `(?:${step})?` : `(?:${step})${many}`;
+    const name = m[2] && !names.has(m[2]) && !inner ? m[2] : null; names.add(m[2]); const kept = (x) => (name ? `(?<g_${name}>${x})` : x);
+    out += !many ? `${plain(m[1])}${kept(`(?:${one})`)}` : many === '?' ? kept(`(?:${step})?`) : kept(`(?:${step})${many}`);
   }
   return out;
 }
@@ -251,7 +252,7 @@ function settingsOf(repo, dir) {
     const names = (x) => x.replace(/(:\w+)(?:\(.*\))?[*+?]?/g, '$1'); if (when && names(to.replace(/^https?:\/\/[^/]+/, '')) === names(source)) return; // the same address on another host
     if (vercel && kind === 'rewrites' && /^\/(?:.*\/)?(?:index\.html)?$/.test(to)) return; // the one page of an app that finds its own way from there
     let re = /^/; let sure = !maybe && !when && !source.includes(UNREAD); if (source !== UNREAD) try { re = new RegExp(`^${pattern(source)}/?$`, 'i'); } catch { sure = false; }
-    s.rules.push({ kind, source, to, re, sure, whole: vercel || off('basePath'), spoken: off('locale') });
+    s.rules.push({ kind, source, to, re, sure, vercel, whole: vercel || off('basePath'), spoken: off('locale') });
   };
   const take = (kind, n, maybe = false, vercel = false, deep = 0) => {
     n = bare(n); const more = (x, m = maybe) => take(kind, x, m, vercel, deep + 1); const lost = () => add(kind, null, true, vercel);
@@ -293,8 +294,10 @@ function takes(s, r, p, how) {
   let q = how === 'link' ? s.base + p : p;
   if (!r.whole) { if (s.base && !`${q}/`.startsWith(`${s.base}/`)) return null; q = q.slice(s.base.length) || '/'; }
   const spoken = s.locales.includes(split(q)[0]); if (spoken && !r.spoken) q = `/${split(q).slice(1).join('/')}`;
-  const fit = (x) => ['x', '1'].some((y) => r.re.test(x.replace(/\0/g, y))) || (x.includes(UNREAD) && fits(x, r.source)); const all = r.spoken && !spoken && s.locales.length ? s.locales.map((l) => fit(`/${l}${q}`)) : [fit(q)];
-  return !all.includes(true) ? null : r.sure && !all.includes(false) ? 'yes' : 'perhaps';
+  const fit = (x) => ['x', '1'].some((y) => r.re.test(x.replace(/\0/g, y))) || (x.includes(UNREAD) && fits(x, r.source) ? 'one' : false); const all = r.spoken && !spoken && s.locales.length ? s.locales.map((l) => fit(`/${l}${q}`)) : [fit(q)];
+  if (all.every((x) => !x)) return null;
+  const got = r.re.exec(q)?.groups; const to = got && r.source !== UNREAD ? r.to.replace(/(\/?):(\w+)(?:\([^()]*\))?[*+?]?/g, (x, bar, name) => (`g_${name}` in got ? `${bar}${(got[`g_${name}`] || '').replace(bar ? /^\// : /^$/, '')}` : x)) : r.to;
+  return { by: r.sure && all.every((x) => x === true) ? 'yes' : 'perhaps', to };
 }
 
 // ---------- links to nowhere ----------
@@ -337,16 +340,19 @@ export function deadLinks(repo, found, late = () => false) {
   const isApp = (d) => has(d, 'next.config.js', 'next.config.mjs', 'next.config.ts', 'next.config.cjs') || (has(d, 'package.json') && has(d, 'app', 'pages', 'src/app', 'src/pages', 'index.html'));
   const appsOf = (mod) => { for (let d = path.dirname(mod.path); d.startsWith(repo.root); d = path.dirname(d)) { if (isApp(d)) return [settings(d)]; if (d === repo.root) break; } return [...new Set([repo.root, ...repo.parts.map((x) => path.resolve(x.dir))])].map(settings); };
   // Does something answer this address? 'yes', 'perhaps', or null.
-  const answers = (p, how, apps, deep = 0) => {
+  const answers = (p, how, apps, met = []) => {
     if (paths.some((r) => fits(p, r))) return 'yes';
     const start = p.replace(/\0.*$/, ''); const first = `/${split(start)[0] || ''}`;
     if (said.has(tidy(start)) || onDisk(start)) return 'yes';
     if (/\.\w{2,5}$/.test(p) || /^\/(?:api|auth|docs|blog|cdn|static|assets|_next|rss|feed|sitemap)\b/.test(p) || (how === 'a' && !paths.some((r) => `/${split(r)[0] || ''}` === first))) return 'yes'; // something else may answer
     let best = null;
     for (const s of apps()) for (const r of s.rules) {
-      const by = takes(s, r, p, how); if (!by) continue;
-      let to = r.to.split(/[?#]/)[0]; if (s.locales.includes(split(to)[0])) to = `/${split(to).slice(1).join('/')}`; to = to.replace(/:\w+(?![\w(*+?])/g, '\0');
-      const there = deep > 2 || r.whole || r.to.includes('\0') || !/^\/(?![/\0]|$)[^:*+(){}$]*$/.test(to) ? 'yes' : answers(to, 'link', () => [s], deep + 1); // only an address of the app's own can be looked up
+      if (r.vercel && how === 'link' && !repo.deps.has('next')) continue; // a router in the browser never asks the server
+      const got = takes(s, r, p, how); if (!got) continue; const { by } = got;
+      let to = got.to.split(/[?#]/)[0]; if (s.locales.includes(split(to)[0])) to = `/${split(to).slice(1).join('/')}`; to = to.replace(/:\w+(?![\w(*+?])/g, '\0');
+      if (met.includes(to) || tidy(to) === tidy(p) || (met.length && to.endsWith(p))) continue; // round in a ring, to no page
+      if (met.length > 3) { best = 'perhaps'; continue; }
+      const there = (r.whole && (s.base || r.kind === 'rewrites')) || r.to.includes('\0') || !/^\/(?![/\0]|$)[^:*+(){}$]*$/.test(to) ? 'yes' : answers(to, 'link', () => [s], [...met, p]); // only an address of the app's own can be looked up
       if (there === 'yes' && by === 'yes') return 'yes'; if (there) best = 'perhaps'; else if (by === 'yes' && r.kind === 'redirects') break;
     }
     return best;

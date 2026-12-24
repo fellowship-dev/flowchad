@@ -857,9 +857,17 @@ export class Scan {
     const up = new Map(); visit(body, (n, by) => { up.set(n, by); return true; }); const inside = (n, re) => { let hit = false; visit(n, (y) => { if (re.test(y.type)) hit = true; return !hit; }); return hit; };
     const blank = (n) => !n || n.type === 'NullLiteral' || n.type === 'BooleanLiteral' || n.name === 'undefined' || n.value === ''; const uses = (name) => [...up.keys()].filter((n) => n.type === 'Identifier' && n.name === name && up.get(n)?.id !== n && !(up.get(n)?.key === n && !up.get(n).shorthand) && !(up.get(n)?.property === n && !up.get(n).computed));
     // Is this value written on the screen, here or under the name it is kept by?
-    const shown = (n, met = new Set()) => { for (let c = n, p = up.get(c); p; c = p, p = up.get(c)) { if (/^JSX(?:Element|Fragment)$/.test(p.type)) return true; if (p.type === 'VariableDeclarator' && p.init === c && p.id.name) { if (met.has(p)) return false; met.add(p); return uses(p.id.name).some((u) => shown(u, met)); } if (!(/^(?:Logical|TS\w+|Parenthesized)Expression$|^TemplateLiteral$|^JSXExpressionContainer$/.test(p.type) || (p.type === 'ConditionalExpression' && p.test !== c))) return false; } return false; };
+    const shown = (n, met = new Set()) => { for (let c = n, p = up.get(c); p; c = p, p = up.get(c)) { if (/^JSX(?:Element|Fragment)$/.test(p.type)) return true; if (p.type === 'VariableDeclarator' && p.init === c && p.id.name) { if (met.has(p)) return false; met.add(p); return uses(p.id.name).some((u) => shown(u, met)); } if (p.type === 'JSXAttribute') return /^(?:title|label|text|message|placeholder|description|heading|caption|tooltip|content)$/i.test(p.name.name);
+      if (p.type === 'AssignmentExpression' && p.right === c && p.left.type === 'Identifier') { if (met.has(p)) return false; met.add(p); return uses(p.left.name).some((u) => shown(u, met)); }
+      if (p.type === 'ReturnStatement' || (p.type === 'ArrowFunctionExpression' && p.body === c)) {
+        let f = p; while (f && !/Function/.test(f.type)) f = up.get(f); if (!f || met.has(f)) return false; met.add(f); const by = up.get(f);
+        if (!by) return inside(body, /^JSX(?:Element|Fragment)$/) && !/^use[A-Z]/.test(f.id?.name || '');
+        if (by.type === 'CallExpression') return /^(?:use)?Memo$/i.test(by.callee.name ?? by.callee.property?.name ?? '') && shown(by, met);
+        const name = f.type === 'FunctionDeclaration' ? f.id?.name : by.type === 'VariableDeclarator' ? by.id.name : null; return !!name && uses(name).some((u) => up.get(u)?.type === 'CallExpression' && up.get(u).callee === u && shown(up.get(u), met));
+      }
+      if (!(/^(?:Logical|TS\w+|Parenthesized)Expression$|^TemplateLiteral$|^ArrayExpression$|^JSXExpressionContainer$/.test(p.type) || (p.type === 'BinaryExpression' && p.operator === '+') || (p.type === 'ConditionalExpression' && p.test !== c))) return false; } return false; };
     const draws = (n, whole) => !blank(n) && (inside(n, /^JSX(?:Element|Fragment)$/) || shown(whole));
-    const gives = (n) => { let hit = false; visit(n, (y) => { if (/Function/.test(y.type)) return false; if ((y.type === 'ReturnStatement' && y.argument && draws(y.argument, y)) || (y.type === 'AssignmentExpression' && draws(y.right, y))) hit = true; return !hit; }); return hit; };
+    const gives = (n) => { let hit = false; visit(n, (y) => { if (/Function/.test(y.type)) return false; if ((y.type === 'ReturnStatement' && y.argument && draws(y.argument, y.argument)) || (y.type === 'AssignmentExpression' && draws(y.right, y.right))) hit = true; return !hit; }); return hit; };
     const ends = (n) => { const last = n?.type === 'BlockStatement' ? n.body.at(-1) : n; return /^(?:Return|Throw)Statement$/.test(last?.type || ''); };
     for (let c = x, p = up.get(c); p; c = p, p = up.get(c)) {
       if (/^(?:TS\w+|Parenthesized)Expression$|^JSXExpressionContainer$/.test(p.type)) continue;

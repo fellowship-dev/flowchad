@@ -950,6 +950,10 @@ export function Save() {
   said('{done && <b>Saved</b>}', "const done = status === 'success';"); said('{label}', "const label = status === 'success' ? 'Saved' : 'Save';"); said("<Badge done={status === 'success'} />"); said("<Kit open={status === 'success'}>Saved</Kit>");
   said('', "if (status === 'success') return <b>Saved</b>;"); said('<i>x</i>', "const part = () => { switch (status) { case 'success': return <b>Saved</b>; default: return null; } };");
   said("{status !== 'success' && <i>Not yet</i>}{status === 'success' && <b>Saved</b>}");
+  // Words the screen shows by another way: filled in later, given by a function, or handed to a component as its text.
+  said('{label}', "let label = 'Save'; if (status === 'success') label = 'Saved!';"); said('{text()}', "const text = () => { switch (status) { case 'success': return 'Saved!'; default: return 'Save'; } };"); said('{text()}', "const text = () => (status === 'success' ? 'Saved!' : 'Save');");
+  said('{label}', "const label = useMemo(() => (status === 'success' ? 'Saved!' : 'Save'), [status]);"); said('', "const thanks = () => <b>Thanks</b>; if (status === 'success') return thanks();");
+  said("{'The cup ' + (status === 'success' ? 'is saved' : 'waits')}"); said("<Say text={status === 'success' ? 'Saved!' : 'Save'} />", "const Say = ({ text }) => <b>{text}</b>;");
 });
 
 // ---------- 6: links ----------
@@ -977,6 +981,18 @@ test('6: a link that the settings of its app send on is not dead, and one beside
   is(go(config([rule('/a', '/cups', ", has: [{ type: 'cookie', key: 'k' }]"), rule('/:path*', 'https://www.example/:path*', ", has: [{ type: 'host', value: 'example' }]")].join()), ['/a', '/b']), ['/b'], 1);
   is(go(config([rule('/chat'), rule('/raw', 'https://chat.example/x', ', basePath: false')].join(), "basePath: '/shop',"), ['/chat', '/raw', '<a href="/shop/chat">c</a>']), ['/raw']);
   is(go(config([rule('/chat'), rule('/fr/seul', 'https://chat.example/x', ', locale: false')].join(), "i18n: { locales: ['en', 'fr'], defaultLocale: 'en' },"), ['/chat', '/fr/chat', '/fr/seul', '/en/seul']), ['/en/seul']);
+});
+test('6: settings that send a link to no page, round in a ring or back to itself do not save it', (t) => {
+  const go = sentOn(t); const is = (got, dead, perhaps = 0) => assert.deepEqual(got, { dead, perhaps });
+  const config = (kind, ...rules) => ({ 'next.config.mjs': `export default { async ${kind}() { return ${JSON.stringify(rules.map(([source, destination]) => ({ source, destination, permanent: false })))}; } };` });
+  is(go(config('redirects', ['/old/:path*', '/gone/:path*'], ['/p/:slug', '/:slug'], ['/a', '/b'], ['/b', '/a']), ['/old/a', '/p/cups', '/p/nope', '/a']), ['/a', '/old/a', '/p/nope']);
+  is(go(config('rewrites', ['/:path*', '/:path*']), ['/cups', '/nope']), ['/nope']);
+  is(go({ 'vercel.json': '{ "redirects": [{ "source": "/old", "destination": "/gone" }, { "source": "/was", "destination": "/cups" }] }' }, ['/old', '/was']), ['/old']);
+});
+test('6: a router in the browser never asks the server, so its settings save no link', ({ app }) => {
+  const f = app({ 'vercel.json': '{ "redirects": [{ "source": "/chat", "destination": "https://chat.example/x" }] }', 'src/App.tsx': `import { Routes, Route, Link } from 'react-router-dom'; const Home = () => <p><Link to="/chat">Chat</Link></p>;
+export const App = () => <Routes><Route path="/" element={<Home />} /><Route path="/cups" element={<Home />} /></Routes>;` }, { react: '19', 'react-router-dom': '6' });
+  assert.deepEqual(f.filter((x) => x.kind === 'link').map((x) => x.says), ['This link goes to /chat, and the app has no such page.']);
 });
 test('6: settings kept in a list, in another file, or in vercel.json are read, and what cannot be read is a doubt', (t) => {
   const go = sentOn(t); const is = (got, dead, perhaps = 0) => assert.deepEqual(got, { dead, perhaps }); const one = "{ source: '/chat', destination: 'https://chat.example/x' }"; const links = ['/chat', '/nope'];
