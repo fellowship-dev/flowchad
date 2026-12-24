@@ -1712,6 +1712,10 @@ test('a console the server took over is not the one on the screen; one that show
   assert.deepEqual(app({ 'src/console.ts': `import fs from 'fs'; import { toast } from 'sonner'; ${toast} fs.existsSync('/x');`, 'src/main.ts': "import './console'; import './App';", 'src/App.tsx': cup }, both).map((f) => f.says), []);
   assert.deepEqual(app({ 'tsconfig.json': '{ "compilerOptions": { "baseUrl": "src" } }', 'src/net/index.ts': "export const base = '/api';", 'src/console.ts': `import { base } from 'net'; import { toast } from 'sonner'; ${toast} export { base };`, 'src/App.tsx': `import './console'; ${cup}` }, both).map((f) => f.says), []);
 });
+test('a folder of the app named like a part of Node does not make code a server\'s', ({ app, scan }) => {
+  app({ 'tsconfig.json': '{ "compilerOptions": { "baseUrl": "src" } }', 'src/net/index.ts': "export const base = '/api';", 'src/later.ts': "import { base } from 'net'; export const pour = () => fetch(base + '/pour', { method: 'POST' });", 'src/App.tsx': "export const Cup = () => <button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Delete cup</button>;" }, { react: '19' });
+  assert.deepEqual([scan().read.asks, scan().read.offScreen], [2, 0]);
+});
 test('a failure written to a file is told to nobody', ({ app, scan }) => {
   only(app({ 'src/log.ts': "import { appendFileSync } from 'fs'; export const record = (e) => appendFileSync('/var/log/app', String(e));", 'src/App.tsx': "import { record } from './log'; export const Cup = () => <button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch (e) { record(e); } }}>Delete cup</button>;" }, { react: '19' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
 });
