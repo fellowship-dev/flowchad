@@ -7,7 +7,7 @@
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
 import { spot } from './source.mjs';
-import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, member, settleClient } from './library.mjs';
+import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, madeSo, member, settleClient } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
 export const UNDEF = lit(undefined); export const NULL = lit(null); export const TRUE = lit(true); export const FALSE = lit(false);
@@ -72,7 +72,7 @@ export function kindOf(m, v, name, cls) {
   if (CALLED_OFF.test(name)) return false;
   return v.from ? name === ({ fetch: 'TypeError', axios: 'AxiosError' }[v.from] ?? v.from) : undefined;
 }
-const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id; }; // what a value was reached through, without what was given on the way; a lone bracket in a text leaves some of that in
+export const way = (id) => { for (let was; was !== id;) { was = id; id = id.replace(/\([^()]*\)/g, ''); } return id; }; // what a value was reached through, without what was given on the way; a lone bracket in a text leaves some of that in
 const SHORT = Symbol('optional chain stopped');
 const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast|snackbar|snack|notify|notification|flash|banner|errorMessage)(?:s|Error|Warning|Success|Info)?$|^(?:show|display|present)(?:Error|Alert|Message)/i;
 
@@ -86,7 +86,7 @@ export class Machine {
     this.states = new Map(); this.heap = new Map(); this.boxes = new Map();
     this.effects = []; this.handlers = []; this.roots = [];
     this.queries = new Map(); this.mutations = new Map(); // what each is told to be, by place
-    this.clients = []; this.touched = null; this.frames = [];
+    this.clients = []; this.telling = new Set(); /* what a package made with a function that may show a failure */ this.touched = null; this.frames = [];
     this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
     this.dropped = []; // statements of a file given up as too large, and where a conditional that held code was
@@ -577,7 +577,7 @@ export class Machine {
         const path = called(node.argument); const name = path.split('.').pop(); const from = v.id.replace(/^new /, '');
         const handed = CLIENTS.test(path.slice(0, -name.length)) && !/^props of [^.]*\.[^.]*$/.test(v.id);
         if (this.initial || this.inner || !(handed || OUTSIDE.test(from)) || LOCAL.test(from) || !REMOTE.test(name)) return this.wait(v);
-        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /[:.]use[A-Z]/.test(way(from)) }));
+        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /[:.]use[A-Z]/.test(way(from)) || (madeSo(this, from) && 'made') }));
       }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;
       case 'NewExpression': return this.make(node, env);
@@ -895,7 +895,7 @@ export class Machine {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
     this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, theirs, by: this.by, frames: this.frames.slice(), given: this.assume });
     const full = sym(this.answerId(node), { t: true, full: true });
-    if (this.mode?.key !== key) return ok(value ?? full);
+    if (this.mode?.key !== key) return this.mode?.rest && this.hit.v ? PENDING : ok(value ?? full); // sent beside the one that waits, it waits too
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);
     if (!this.hit.v) { this.write(this.hit, true); this.mode.seen?.(this); }
     switch (this.mode.how) {
