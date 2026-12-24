@@ -127,7 +127,7 @@ in the list, and the proposal is not searched for faults of its own: run
 `action.yml` at the root of flowchad's repository runs flow-atlas's `compare-refs.sh` for
 a pull request's base and head, then `sides.mjs` by the `"*"` ways of `atlas/screens.json`;
 it keeps the atlas with the run, writes one comment listing only the states that are not
-the same, edits it on each push, and sets a commit status (`docs/pr-check.md`). On every
+the same, edits it on each push, and sets a commit status ([docs/pr-check.md](https://github.com/Fellowship-dev/flowchad/blob/main/docs/pr-check.md)). On every
 push to main it builds that one commit instead: its gallery is the run's artifact, and
 the status names the commit it was built from. The workflow `adopt.mjs` writes runs it. `scripts/pr-check.mjs` writes the comment and the status.
 
