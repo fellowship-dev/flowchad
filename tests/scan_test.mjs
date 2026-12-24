@@ -1996,6 +1996,11 @@ test('a server action that hands its failure back as a value: what the server re
   assert.doesNotMatch(says('const { error } = schema.safeParse(id); if (error) return { error: "bad" }; await db.drop(id);', shown), /server's own/); // what is wrong with the form is no word on the work
   act(caught, `try { ${shown} } catch { toast.error('No'); }`); assert.deepEqual(made(scan()).faults, []);
   act(caught, `try { await dropCup(1); } catch { toast.error('No'); }`); const f = only(scan().findings, 'quiet'); assert.match(f.says, /the server answers .*with an error, nothing/); // the catch never sees it
+  // Asked and looked up on the way, then written; two refusals in one return.
+  const lead = 'let who; try { who = await requireUser(); } catch (e) { if (e instanceof Odd) return { error: "who" }; throw e; } const cup = await db.cups.findUnique(id); if (!cup) return { error: "none" };';
+  assert.match(says(`${lead} ${caught}`, shown), /server's own errors are shown/); assert.doesNotMatch(says(`${lead} await db.drop(id); return { success: true };`, shown), /server's own/);
+  act(`${lead} ${caught}`, "try { await dropCup(1); toast.success('Gone'); } catch { toast.error('No'); }"); assert.match(only(scan().findings, 'done').says, /the server answers with an error, the screen still says it worked/);
+  assert.match(says('const r = await db.drop(id); if (!r.ok) return { success: false, error: r.error.message }; const errors = r.data.errors; if (errors?.length) return errors[0].message ? { success: false, error: errors[0].message } : { success: false, errorKey: "x" }; return { success: true };', shown), /server's own errors are shown/);
   // Callers that hear it, whatever they ask, and actions whose failures are thrown all the same.
   const told = (body, page) => { act(body, `try { ${page} } catch { toast.error('No'); }`); assert.deepEqual(made(scan()).faults, [], `${body} ${page}`); };
   const pair = 'try { const cup = await db.drop(id); return { data: cup, error: null }; } catch (e) { return { data: null, error: "no" }; }';
