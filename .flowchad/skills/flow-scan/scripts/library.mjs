@@ -468,7 +468,7 @@ const pathOf = (m, v) => { v = v && m.settle(v); return !v ? null : v.k === 'lit
 function fetchCall(m, a, node) {
   const o = a[1]; const how = o?.k === 'obj' ? m.settle(opt(m, o, 'method')) : UNDEF;
   const verb = how.k === 'lit' ? String(how.v || 'GET').toUpperCase() : how.k === 'cond' ? '?' : 'GET';
-  const url = a[0]?.k === 'sym' && a[0].parts ? a[0].parts.map((p) => (p.k === 'lit' ? p.v : '…')).join('') : a[0]?.k === 'lit' ? a[0].v : null;
+  const url = a[0]?.k === 'sym' && a[0].parts ? a[0].parts.map((p) => (p.k === 'lit' ? p.v : '…')).join('') : a[0]?.k === 'lit' ? a[0].v?.toString() : null; // `fetch(1)` asks for the address "1"
   const none = sym(`body@${spot(node)}`, { t: true });
   return m.request({ node, what: 'fetch', bad: { ...ERROR, from: 'fetch' }, url, path: pathOf(m, a[0]), data: o?.k === 'obj' ? opt(m, o, 'body') : null, verb, aside: o?.k === 'obj' && m.truth(opt(m, o, 'keepalive')) === true, write: verb !== 'GET' && verb !== 'HEAD' && verb !== '?', value: response(true, sym(m.answerId(node), { t: true, full: true }), node), http: response(false, sym('the error body', { t: true, bad: true }), node), none: response(true, { k: 'empty', id: none.id }, node) });
 }

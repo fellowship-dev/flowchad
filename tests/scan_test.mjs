@@ -2110,6 +2110,10 @@ test('what an early press leaves behind is not there for the screens drawn after
   assert.deepEqual(said('const seen = [];', 'seen.push(1);', orders('', 'seen.length === 0 && ')), said('const seen = [];', '', orders('', 'seen.length === 0 && ')));
 });
 
+test('an address that is a number does not stop the scan', ({ app }) => {
+  const said = kinds(app("export const Pay = () => <button onClick={async () => { await fetch(1, { method: 'POST' }); }}>Pay</button>;", { react: '19' })); assert.ok(said.includes('quiet'), said.join());
+});
+
 test('past half of the memory all that is kept is let go, and below it nothing is', () => {
   const real = v8.getHeapStatistics; const ask = (used) => { const r = { tree: [], handlers: [], effects: [] }; const s = { laid: new Set([r]), runs: new Map([['a', []]]), weight: 7 }; v8.getHeapStatistics = () => ({ used_heap_size: used, heap_size_limit: 100 }); try { return [Scan.prototype.crowded.call(s), s.laid.size, s.runs.size, s.weight, !!(r.tree || r.handlers || r.effects)]; } finally { v8.getHeapStatistics = real; } };
   assert.deepEqual(ask(49), [false, 1, 1, 7, true]); assert.deepEqual(ask(50), [true, 0, 0, 0, false]);
