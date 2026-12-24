@@ -317,7 +317,7 @@ function answers(f) {
 export function mutation(m, o, node) {
   o = m.settle(o);
   const key = site(m, node); let slot = m.mutations.get(key);
-  if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); }
+  if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); if (node.mod?.made) { const way = m.stack.filter((n) => n.mod); slot.by = way[way.findIndex((n) => n.mod.made) - 1] || way.at(-1); } }
   const status = slot.v; const is = (s) => bool(status === s);
   const r = obj({ error: status === 'error' ? ERROR : NULL, status: lit(status === 'unseen' ? 'idle' : status), isError: is('error'), isSuccess: is('success'), isIdle: bool(status === 'idle' || status === 'unseen'), isPending: is('pending'), isLoading: is('pending'), loading: is('pending'), data: status === 'success' ? sym(`result of ${key}`, { t: true }) : UNDEF, variables: status === 'idle' ? UNDEF : sym(`variables of ${key}`, { same: true }), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(0), submittedAt: lit(0), reset: native('reset', () => { m.write(slot, 'idle'); return UNDEF; }) }, { mutation: slot });
   for (const n of ['error', 'status', 'isError', 'isIdle', 'variables', 'failureReason']) m.watch(r, n, slot); // whoever draws the error asks for one of these
@@ -328,7 +328,7 @@ export function mutation(m, o, node) {
     const kept = call(opt(m, o, 'onMutate'), vars); const ctx = kept.k === 'promise' ? kept.v : kept;
     const fn = opt(m, o, 'mutationFn');
     m.writing = (m.writing || 0) + 1; const guard = m.guard; m.guard = 0;
-    let p = isFn(fn) ? m.later(false, () => call(fn, vars)) : null;
+    const by = m.by; m.by = slot.by; let p; try { p = isFn(fn) ? m.later(false, () => call(fn, vars)) : null; } finally { m.by = by; }
     if (!p || (p.s === 'ok' && !p.f && !m.log.slice(start).some((e) => e.type === 'request'))) {
       p = m.request({ node: at, what: 'mutation', write: true, data: vars });
       if (p.s === 'fail' && isFn(fn) && answers(opt(m, o, 'onSuccess'))) m.later(true, () => { m.note('unknown', { name: 'onSuccess', args: [p.v], node: at }); return UNDEF; });
@@ -575,7 +575,7 @@ function symMember(m, v, n, name, node) {
 function objectStatic(m, n) {
   return native(n, ([x = UNDEF, y], node) => {
     x = m.settle(x);
-    if (n === 'assign') { if (x.k === 'obj' && y) m.spread(x, m.settle(y)); else if (x.whole && y) { const more = obj(); m.spread(more, m.settle(y)); for (const [k, s] of more.props) m.put(x, k, s.v, node); } else if (isFn(x) && y) { const more = obj(); m.spread(more, m.settle(y)); return { ...x, props: more.props }; } return x; }
+    if (n === 'assign') { if (x.k === 'obj' && y) { const more = obj(); m.spread(more, x); m.spread(more, m.settle(y)); for (const [k, s] of more.props) { const had = x.props.get(k); if (!had || m.readSlot(had) !== s.v) m.put(x, k, s.v, node); } if (more.open && !x.open) m.fill(x, node); } else if (x.whole && y) { const more = obj(); m.spread(more, m.settle(y)); for (const [k, s] of more.props) m.put(x, k, s.v, node); } else if (isFn(x) && y) { const more = obj(); m.spread(more, m.settle(y)); return { ...x, props: more.props }; } return x; }
     if (n === 'freeze' || n === 'seal') return x;
     if (/^(?:keys|values|entries)$/.test(n)) {
       if (x.k === 'empty') return arr([]);
@@ -633,7 +633,8 @@ function list(m, v, n, node) {
 // ---------- calls to what nobody here knows ----------
 
 // Packages that work on this device: storage, databases in the browser, translations, files. No server is asked.
-export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util)(?:[/-][^:]*)?:/;
+export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util|expo-(?!auth|updates|notifications)[a-z-]+)(?:[/-][^:]*)?:/;
+const NODE = /^(?:node:[\w/]+|fs|fs\/promises|path|os|util|events|stream|zlib|crypto|child_process|worker_threads|perf_hooks):/; // part of Node: a file or a process, never a screen
 export const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {
   if (f.k === 'signal' || f.k === 'lit') return UNDEF;
@@ -677,6 +678,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   // What fails inside a function the parent handed down fails in the parent's hands, and it may well say so.
   if (bad && /^props of /.test(id)) m.later(true, () => { m.note('unknown', { name: id, args, node, handed: true }); return UNDEF; });
   if (bad) return bad; if (wait) return wait;
+  if (NODE.test(id)) return out();
   if (!QUIET_CALL.test(name) || (m.failed.v && HANDS_ON.test(name) && args.some((x) => x.err || /the error/.test(m.ser(x, 2))))) m.note('unknown', { name: id, args, node });
   return out();
 }
