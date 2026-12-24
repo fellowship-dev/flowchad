@@ -54,7 +54,7 @@ export function scan(root, minutes = MINUTES, say = undefined) {
   };
   const all = [...s.findings.values()].map((f) => ({
     rule: f.rule, title: RULES[f.rule], kind: f.kind, says: f.says, file: f.file, line: f.line, code: f.lines, component: f.component || null,
-    screens: f.screens.slice().sort(), sure: f.sure, harm: f.harm, final: !!f.final, score: rank(f), note: f.note || f.also || (f.at.size > 1 ? `the same in this function at line${f.at.size > 2 ? 's' : ''} ${[...f.at].filter((n) => n !== f.line).sort((a, b) => a - b).join(', ')}` : null), asks: f.asks ? at(f.asks) : null, by: f.by || null, usedAt: f.usedAt || f.by || null,
+    screens: f.screens.slice().sort(), sure: f.sure, harm: f.harm, final: !!f.final, score: rank(f), note: f.note || f.also || (f.at.size > 1 ? `the same in this function at line${f.at.size > 2 ? 's' : ''} ${[...f.at].filter((n) => n !== f.line).sort((a, b) => a - b).join(', ')}` : null), asks: f.asks ? at(f.asks) : null, by: f.by || null, usedAt: f.usedAt || null,
     why: `${HARM[f.harm][0].toUpperCase()}${HARM[f.harm].slice(1)} (harm ${f.harm} of 5)${f.final ? `, times ${FINAL_TIMES} because ${f.kind === 'over' ? 'what was there is lost' : `“${f.act}” cannot be taken back`}` : ''}, ${f.screens.length === 1 ? 'on 1 screen' : f.screens.length ? `on ${f.screens.length} screens` : 'on no screen the scan could name, counted as 1'}.`,
   })).sort(worse);
   // The doubts, those most worth a look first: what was tried before what was not, what changes something before what only reads.
@@ -66,8 +66,8 @@ export function scan(root, minutes = MINUTES, say = undefined) {
 }
 
 // One fault in many places is one thing to read: the worst of them in full, the others as a line each. They are the
-// same when they say the same of other things, and what cannot be taken back never stands behind what can.
-const pattern = (f) => [f.rule, f.kind, f.final, f.says.replace(/ It runs after .*$/, '').replace(/“[^”]*”/g, '“”').replace(/ \([\w$.]+\)/g, '')].join('|');
+// same when they say the same of other things. Of what cannot be taken back, “Delete order” and “Delete account” are two.
+const pattern = (f) => [f.rule, f.kind, f.final, f.final ? f.says : f.says.replace(/ It runs after .*$/, '').replace(/“[^”]*”/g, '“”').replace(/ \([\w$.]+\)/g, '')].join('|');
 export function alike(findings) {
   const out = new Map(); for (const f of findings) { const k = pattern(f); if (out.has(k)) out.get(k).more.push(f); else out.set(k, { first: f, more: [] }); }
   return [...out.values()];
@@ -75,7 +75,7 @@ export function alike(findings) {
 // Where to go for it: the last place on the way to the request that is part of a component. The request itself often
 // stands in a file that all screens share, and so does the button.
 export const place = (f) => f.usedAt || `${f.file}:${f.line}`;
-export const usedAt = (f) => (place(f) === `${f.file}:${f.line}` ? '' : `Used at ${place(f)}.`);
+export const usedAt = (f) => (place(f).startsWith(`${f.file}:`) ? '' : `Used at ${place(f)}.`);
 // A fault among others that say the same: only what is its own.
 export const short = (f) => { const after = / It runs after (.*?)\.?$/.exec(f.says)?.[1]; const [named] = f.says.match(/“[^”]*”/) || []; const [fn] = f.says.match(/\([\w$.]+\)/) || []; return [named || fn?.slice(1, -1) || f.component || 'here', after && after !== `pressing ${named}` ? `after ${after}` : ''].filter(Boolean).join(', '); };
 
