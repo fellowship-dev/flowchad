@@ -121,7 +121,7 @@ export class Scan {
     this.global = this.whoTellsAll();
     const roots = (this.all = this.roots());
     this.components = roots.length;
-    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = null; }; // a drawn screen is large: one at a time
+    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = null; }; // a drawn screen is large: one at a time
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
     m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); this.queriesOf(r); drop(r); this.went.looked++; }
     this.settleQueries();
@@ -558,12 +558,18 @@ export class Scan {
   apart(slot, v, rest, r, h) {
     if (!r || r.effect || !slot.state || !/^(?:lit|obj|arr)$/.test(v.k)) return null;
     const was = h?.assume?.get(`=${slot.key}`);
-    const show = (x) => { const g = this.ask((m) => { m.write(slot, x); const tree = r.draw(m); return { text: treeText(tree), said: words(tree).map((w) => w.s) }; }); return g.tooMuch || !g.value ? null : g.value; };
-    const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
+    const show = (x) => this.with(slot, x, r); const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
     if (!mine || others.some((o) => !o || o.text === mine.text)) return null;
     const known = new Set(others.flatMap((o) => o.said)); const added = mine.said.filter((w) => !known.has(w));
     const sorry = added.some((w) => SORRY.test(w)); const done = added.some((w) => DONE.test(w) && !SORRY.test(w));
     return sorry && !done ? 'sorry' : done && !sorry ? null : 'unsure';
+  }
+
+  // The screen with this in that state: its text, its words, and its bones. Drawing is the dear part, and one screen is
+  // asked about the same few values by each of its buttons, so it is drawn once for each. Null when it is too large.
+  with(slot, x, r) {
+    r.drawn ||= new Map(); const id = `${slot.key}\n${this.m.ser(x)}`; if (r.drawn.has(id)) return r.drawn.get(id);
+    const g = this.ask((m) => { m.write(slot, x); const tree = r.draw(m); return { text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
   }
 
   // An error's text kept in something made unlike an answer: does the screen show it as what it is? 'own' when it draws
@@ -572,8 +578,8 @@ export class Scan {
   // a function given to a package that the scan does not draw (`render…` it does), another screen.
   kept(slot, v, answers, r, h) {
     if (!r || r.effect || !slot.state) return 'answer'; const was = h?.assume?.get(`=${slot.key}`);
-    const look = (x) => this.ask((m) => { m.write(slot, x); const tree = r.draw(m); return { bones: bones(tree), whole: treeText(tree) }; }).value; const show = (x) => look(x)?.bones ?? null; const mine = show(v); const before = look(was !== undefined ? lit(was) : slot.init ?? UNDEF);
-    return mine === null ? 'answer' : mine === before?.bones ? (look(v)?.whole !== before.whole || this.elsewhere(slot) ? 'unsure' : 'hidden') : answers.some((x) => show(x) === mine) ? 'answer' : 'own';
+    const show = (x) => this.with(slot, x, r)?.bones ?? null; const mine = show(v); const before = this.with(slot, was !== undefined ? lit(was) : slot.init ?? UNDEF, r);
+    return mine === null ? 'answer' : mine === before?.bones ? (this.with(slot, v, r)?.text !== before.text || this.elsewhere(slot) ? 'unsure' : 'hidden') : answers.some((x) => show(x) === mine) ? 'answer' : 'own';
   }
 
   elsewhere(slot) {
