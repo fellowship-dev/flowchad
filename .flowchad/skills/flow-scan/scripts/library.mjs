@@ -124,7 +124,7 @@ function rendered(m, o, node) {
     if (r.k === 'cond') return m.either(r.c, as(r.a), as(r.b)); if (isFn(r)) return m.callValue(r, [props, get('state')], node, null);
     const el = r.k === 'jsx' ? r : { k: 'jsx', node, by: m.maker, type: lit(name), name, props: new Map(), children: [] };
     const own = obj({}, el.props.has('...') ? { open: true, id: m.ser(el.props.get('...')) } : {}); for (const [n, v] of el.props) if (n !== '...') own.props.set(n, { v });
-    const all = merged(m, [props, own], node); const out = new Map([...all.props].map(([n, s]) => [n, s.v])); if (all.open) out.set('...', sym(all.id));
+    const all = merged(m, [...(el !== r && name === 'button' ? [obj({ type: lit('button') })] : []), props, own], node); const out = new Map([...all.props].map(([n, s]) => [n, s.v])); if (all.open) out.set('...', sym(all.id));
     return { ...el, props: out, children: el.children.length || !out.has('children') ? el.children : [out.get('children')] };
   };
   return as(get('render'));
@@ -136,7 +136,7 @@ function merged(m, all, node) {
     if (p.k !== 'lit' && (p.k !== 'obj' || p.open)) Object.assign(out, { open: true, id: p.id || m.ser(p) });
     if (p.k === 'obj') for (const [n, s] of p.props) {
       let v = m.readSlot(s); const was = out.props.get(n)?.v;
-      if (/^on[A-Z]/.test(n) && was && was.k !== 'lit') { const last = v; v = v.k === 'lit' ? was : Object.assign(native(n, (a, at) => { const r = m.callValue(last, a, at, null); m.callValue(was, a, at, null); return r; }), { node: last.node || was.node || node }); }
+      if (/^on[A-Z]/.test(n) && was && was.k !== 'lit') { const last = v; v = v.k === 'lit' ? was : Object.assign(native(n, (a, at) => { const kept = { v: lit(false) }; const e = a[0]?.k === 'sym' ? obj({ preventBaseUIHandler: native('preventBaseUIHandler', () => { m.write(kept, lit(true)); return UNDEF; }) }, { open: true, id: a[0].id }) : a[0]; const r = m.callValue(last, [e, ...a.slice(1)], at, null); if (m.truth(m.readSlot(kept)) !== true) m.callValue(was, a, at, null); return r; }), { node: [last.node, was.node].find((x) => x && x.mod !== node?.mod) || last.node || was.node || node }); }
       out.props.set(n, { v });
     }
   }
