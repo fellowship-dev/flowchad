@@ -407,18 +407,19 @@ const client = (kind, path, made = false) => ({ k: 'client', kind, path, t: true
 // Is there a function among what a client was made with, or was given with a call, that may show a failure itself (an
 // interceptor, a middleware, an `onError`)? It is not run, so what fails there is a doubt. Its calls say so by their names,
 // or those of the app's own functions it calls do. One that adds a header, or writes to the console, is not one.
-const SHOWN = /[tT]oast|[sS]nack|[nN]otif|[aA]lert|[bB]anner|(?:^|\.)(?:message|show[A-Z]\w*|dispatch|emit|fail|(?!(?:is|as|to|get|parse|create|throw|map|wrap|normalize|from|report|log|capture)[A-Z])\w*[eE]rrors?)$/;
+const SHOWN = /[tT]oast|[sS]nack|[nN]otif|[aA]lert|[bB]anner|(?:^|\.)(?:message|show|show[A-Z]\w*|dispatch|emit|fail|setState|(?!(?:is|as|to|get|parse|create|throw|map|wrap|normalize|from|report|log|capture)[A-Z])\w*[eE]rrors?)$|(?:[sS]tore|[sS]tate|[uU]i|UI)\.set$/;
 const LOGS = /(?:^|\.)(?:console|logger|log|Sentry)\./;
-function fnTells(m, f, deep = 0) {
-  const { node } = f; if (!node?.mod || deep > 4) return false;
-  if (!m.tellers.has(node)) { m.tellers.set(node, false); let yes = false;
-    visit(node, (n) => {
-      if (yes) return false; if (!/^(?:Optional)?CallExpression$/.test(n.type)) return true;
-      const path = called(n); if (QUIET.test(path) || LOGS.test(path)) return true; if (SHOWN.test(path)) { yes = true; return false; }
-      if (n.callee.type === 'Identifier') { let to = null; try { to = m.eval(n.callee, f.env); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; } if (to?.k === 'fn') yes = fnTells(m, to, deep + 1); }
-      return !yes;
-    }); m.tellers.set(node, yes); }
-  return m.tellers.get(node);
+const NAMED = (n) => n.type === 'Identifier' || (n.type === 'MemberExpression' && !n.computed && NAMED(n.object)); // `tell`, `ui.tell`
+function fnTells(m, f, seen = new Set()) {
+  const { node } = f; if (!node?.mod || seen.has(node) || seen.size > 40) return false; if (m.tellers.has(node)) return m.tellers.get(node);
+  const top = !seen.size; seen.add(node); let yes = false;
+  const follow = (n) => { let to = null; try { to = m.eval(n, f.env); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; } return to?.k === 'fn' && fnTells(m, to, seen); };
+  visit(node, (n) => {
+    if (yes) return false; if (!/^(?:Optional)?CallExpression$/.test(n.type)) return true;
+    const path = called(n); if (QUIET.test(path) || LOGS.test(path)) return true;
+    yes = SHOWN.test(path) || (NAMED(n.callee) && follow(n.callee)) || n.arguments.some((a) => NAMED(a) && (/toast|snack|notif|^alert$|^message\./i.test(called(a)) || follow(a))); return !yes; // `.catch(tell)` hands it on
+  });
+  if (yes || top) m.tellers.set(node, yes); return yes; // what is not found from halfway round a circle is not settled
 }
 export function mayTell(m, v, deep = 0) {
   if (Array.isArray(v)) return v.some((x) => mayTell(m, x, deep)); if (!v || deep > 4) return false;
