@@ -2056,6 +2056,11 @@ test('a failure shown in a dialog that the large screen does not draw open is no
   app({ 'src/check.ts': 'export const check = (x) => localStorage.getItem(x) === null;', 'src/Page.tsx': text() }); assert.deepEqual(scan().findings.filter((f) => /connection|request/.test(f.says) && f.kind === 'quiet').map((f) => f.says), []);
 });
 
+test('a press whose good run ends in the same catch is a doubt', ({ app, scan }) => {
+  app(`import { useState } from 'react';\nexport function Row() { const [bad, setBad] = useState(false); return <>{bad && <p>Could not do it</p>}<button onClick={async () => { setBad(false); try { await fetch('/api/row', { method: 'PUT' }); throw new Error('later'); } catch { setBad(true); } }}>Keep mine</button></>; }`);
+  assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
+});
+
 test('a picture made smaller on the device asks no server', ({ app, scan }) => {
   app("import shrink from 'browser-image-compression';\nexport const Photo = ({ onPick }) => <input type=\"file\" onChange={async (e) => { try { const f = await shrink(e.target.files[0], {}); onPick(await shrink.getDataUrlFromFile(f)); } catch (x) { console.error(x); } }} />;\nexport const Go = () => <button onClick={async () => { try { await fetch('/api/go', { method: 'POST' }); } catch { alert('No'); } }}>Go</button>;", { react: '19', 'browser-image-compression': '2' });
   const s = scan(); assert.equal(s.read.asks, 1); assert.deepEqual(s.findings.filter((f) => !/Go/.test(f.says)), []);

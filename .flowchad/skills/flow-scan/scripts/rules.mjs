@@ -528,6 +528,7 @@ export class Scan {
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
         case 'cache': out.reverts = true; break;
+        case 'catch': if (h && ok.has(id(e))) unsure = true; break; // the run in which all is well ends in the same `catch`: something else in it could not be worked out, and there is nothing to compare with
         case 'unknown': case 'request': if (e.handed || fresh(e)) { unsure = true; if (e.stored) out.stored = true; } break;
         default:
       }
