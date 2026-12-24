@@ -794,7 +794,7 @@ export class Scan {
       if (saved && !inner) return `${what} can go well while loading ${it || which || 'what it shows'} fails${net ? ' over a lost connection' : ''}: the page keeps what it had and nothing says so${also}.${only}`;
       return inner ? `If ${it || `“${inner}”`} cannot be loaded${net ? ' over a lost connection' : ''}, the page keeps what it had, or stays empty, and nothing says so${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
     };
-    const key = `quiet ${spot(home)}`; const seg = last(q.path);
+    const key = `quiet ${spot(home)}${home === h.fn.node ? h.fn.with || '' : ''}`; const seg = last(q.path);
     this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: reads ? 2 : 4, things: seg ? [`“${seg}”`] : [], what: noun ? `“${noun}”` : seg && `“${seg}”`, says, after: inner && h.attr !== 'effect' && `${what[0].toLowerCase()}${what.slice(1)}`, sure: r ? 'high' : 'medium', key });
     if (!reads) return;
     const f = this.findings.get(key); const mine = `answer@${spot(q.node)}*`;

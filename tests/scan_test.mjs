@@ -1894,16 +1894,18 @@ test('a button drawn by the useRender of Base UI is pressed like any other', ({ 
   // Two buttons of the same kind are two handlers.
   assert.equal(page(`${plain}<Button disabled={busy} onClick={async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the plate</Button>`, { own: 'mergeProps({ onClick: () => console.log(1) }, props)' }).length, 2);
   assert.equal(page(`${plain}<Button disabled={busy} onClick={async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the plate</Button>`, { own: 'mergeProps(props, { onClick: () => console.log(1) })' }).length, 2);
-  // So they are where the button, the merging and the page are all in one file.
-  const send = (what) => `<Button onClick={async () => { try { await fetch('/api/${what}', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the ${what}</Button>`;
-  assert.equal(app(`import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';
-function Button(props) { return useRender({ defaultTagName: 'button', props: mergeProps(props, { onClick: () => console.log(1) }) }); }
-export default function Page() { return <div>${send('cup')}${send('plate')}</div>; }`, { react: '19', '@base-ui/react': '1' }).filter((f) => f.kind === 'quiet').length, 2);
   // The handler given last runs first, and may keep the other from running.
   none(page('<Button onClick={drop} loading={busy}>Drop the cup</Button>', { own: 'mergeProps(props, { onClick: (e) => { e.preventBaseUIHandler(); } })' }));
   // Its button does not send the form it is in, unless it says so.
   assert.match(only(page("<form onSubmit={(e) => { e.preventDefault(); drop(); }}><button type=\"submit\">Save the cup</button><Button onClick={() => setBusy(false)}>Cancel</Button></form>"), 'quiet').says, /Save the cup/);
   none(page(plain, { o: 'enabled: false,' })); // not drawn
+});
+test('two buttons whose handlers are merged in one file are two handlers', ({ app }) => {
+  // Where the button, the merging and the page are all in one file.
+  const send = (what) => `<Button onClick={async () => { try { await fetch('/api/${what}', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the ${what}</Button>`;
+  assert.equal(app(`import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';
+function Button(props) { return useRender({ defaultTagName: 'button', props: mergeProps(props, { onClick: () => console.log(1) }) }); }
+export default function Page() { return <div>${send('cup')}${send('plate')}</div>; }`, { react: '19', '@base-ui/react': '1' }).filter((f) => f.kind === 'quiet').length, 2);
 });
 test('a chat of the AI SDK that fails says so where the screen draws its error, or in onError; else nobody is told', ({ app, scan }) => {
   const page = (take, view = '', o = '', id = '') => `import { useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { toast } from 'sonner';\n${TELLS}
