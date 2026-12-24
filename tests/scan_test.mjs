@@ -2100,7 +2100,7 @@ test('a menu item is chosen and a whiteboard is used; a calendar and a search bo
 
 test('a link to a place on the page is no page', ({ app, scan }) => {
   const dead = (router, use) => { app({ 'src/App.tsx': `import { ${router} as Router, Routes, Route, Link } from 'react-router-dom';\nexport const App = () => <Router><Link to="/a">A</Link><button onClick={() => fetch('/api/x', { method: 'POST' }).catch(() => alert('No'))}>Go</button>${use}<Routes><Route path="/a" element={<p>a</p>} /><Route path="/b" element={<p>b</p>} /><Route path="/c" element={<p>c</p>} /></Routes></Router>;` }, { react: '19', 'react-router-dom': '6' }); return scan().findings.filter((f) => f.kind === 'link').length; };
-  assert.equal(dead('BrowserRouter', '<a href="#/zed">Z</a>'), 0); assert.equal(dead('HashRouter', '<a href="#/zed">Z</a>'), 1); assert.equal(dead('BrowserRouter', '<Link to="/zed">Z</Link>'), 1);
+  assert.equal(dead('BrowserRouter', '<a href="#/a/zed">Z</a>'), 0); assert.equal(dead('HashRouter', '<a href="#/a/zed">Z</a>'), 1); assert.equal(dead('BrowserRouter', '<Link to="/zed">Z</Link>'), 1);
 });
 
 test('a component drawn alone has the functions that every place gives it', ({ app, scan }) => {
