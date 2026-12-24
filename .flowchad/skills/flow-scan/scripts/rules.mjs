@@ -660,7 +660,7 @@ export class Scan {
         // A submit is also stopped by its own button.
         if (h.attr === 'onSubmit') { const all = nodes(free[0].el.kids, (n) => /button|submit/i.test(n.name) && !/^(?:button|reset)$/.test(n.props?.get('type')?.v)); const hosts = all.filter((n) => n.host); const buttons = hosts.length ? hosts : all;
           if (buttons.length && buttons.every((b) => ['disabled', 'isDisabled', 'loading', 'isLoading', 'pending', 'isPending', 'busy'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) !== false))) return 'off';
-          if (!hosts.length || !free[0].host || buttons.every((b) => ['aria-busy', 'aria-disabled'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) === true))) return 'unseen'; } // a package's form or button may well switch itself off
+          if (!hosts.length || !free[0].host || buttons.every((b) => b.props.has('onClick') && ['aria-busy', 'aria-disabled'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) === true))) return 'unseen'; } // a package's form or button may well switch itself off, and so may one that says it is busy and looks at the press itself
         else if (!free[0].host) return 'unseen';
         fn = free[0].fn; m.assume = free[0].assume;
       } else if (h.el?.k === 'sym' && m.truth(m.prop(h.el.id, 'disabled')) === true) return 'off';

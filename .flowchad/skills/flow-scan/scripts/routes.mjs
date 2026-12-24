@@ -221,8 +221,9 @@ function fits(link, route) {
 }
 export function deadLinks(repo, found, late = () => false) {
   const out = []; let checked = 0;
-  // Pages under a language (`app/[locale]/cups`) are linked to without it: the app's link, or its server, puts it there.
-  const paths = found.routes.filter((r) => !r.page).flatMap((r) => [r.path, ...(/^\/(?:\[{1,2}|:|\$)(?:locale|lang|lng|language)\b/.test(r.path) ? [tidy(r.path.split('/').slice(2).join('/'))] : [])]);
+  // Pages under a language (`app/[locale]/cups`) are linked to without it where the app's link, or its server, puts it there.
+  const placed = [...repo.deps].some((d) => /^(?:next-intl|next-i18next|next-i18n-router|next-international|nextra)$/.test(d)) || [...repo.modules.values()].some((x) => /(?:^|\/)(?:middleware|proxy)\.[cm]?[jt]s$/.test(x.file));
+  const paths = found.routes.filter((r) => !r.page).flatMap((r) => [r.path, ...(placed && /^\/(?:\[{1,2}|:|\$)(?:locale|lang|lng|language)\b/.test(r.path) ? [tidy(r.path.split('/').slice(2).join('/'))] : [])]);
   const shape = (n) => (n?.type === 'StringLiteral' ? n.value : n?.type === 'TemplateLiteral' ? n.quasis.map((q, i) => q.value.cooked + (i < n.expressions.length ? '\0' : '')).join('') : n?.type === 'JSXExpressionContainer' ? shape(n.expression) : null);
   const links = []; const linkNodes = new Set();
   for (const mod of repo.modules.values()) visit(mod.ast.program, (n, up) => {

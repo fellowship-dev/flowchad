@@ -929,7 +929,7 @@ export class Machine {
       } else props.set(a.name.type === 'JSXNamespacedName' ? `${a.name.namespace.name}:${a.name.name.name}` : a.name.name, a.value ? this.eval(a.value, env) : TRUE);
     }
     const kids = this.kids(node, env);
-    return { k: 'jsx', node, type, name, props, children: kids.length ? kids : props.has('children') ? [props.get('children')] : [] };
+    return { k: 'jsx', node, by: this.frames.at(-1), type, name, props, children: kids.length ? kids : props.has('children') ? [props.get('children')] : [] };
   }
 
   // Values to a tree of what a person gets: text, elements, and forks nobody can settle.
@@ -959,7 +959,7 @@ export class Machine {
     if (type.k === 'fn') {
       const props = obj({}); for (const [n, v] of p) { if (n === '...') { props.open = true; props.id = this.ser(v); } else props.props.set(n, { v }); }
       if (el.children.length) props.props.set('children', { v: el.children.length === 1 ? el.children[0] : arr(el.children) });
-      return this.drawComponent(type, props, el.node);
+      return this.drawComponent(type, props, el.node, el.by);
     }
     if (type.draws || (type.k === 'sym' && /\.FlexRender$/.test(type.id))) return this.draw(tableCells(this, obj(Object.fromEntries(p)), el.node));
     if (type.k === 'lit' && type.v === '<>') return el.children.flatMap((c) => this.draw(c));
@@ -995,13 +995,14 @@ export class Machine {
   }
   // One cell, given values nobody knows. One that cannot be drawn with those is left out, and the page stays.
   cell(f, args, node) { if (!isFn(f)) return f; try { return this.callValue(f, args, node, null); } catch (e) { if (!(e instanceof Thrown)) throw e; return NULL; } }
-  drawComponent(f, props, node) {
-    if (f.lazy) { const t = this.settle(f.type); return t.k === 'fn' && !t.lazy ? this.drawComponent(t, props, node) : [{ t: 'val', id: `lazy@${spot(f.node)}` }]; }
-    // A tree draws itself for its children (a menu, a thread, a folder): one level more says all there is to say. It comes
-    // back to the same place in the code, which a box in a box in a box does not. Its function has returned by the time
-    // they are drawn, so the frames are looked at.
-    if (this.depth > 34 || this.frames.length > 80 || this.frames.some((x) => x.f.node === f.node && x.node === node)) return [{ t: 'val', id: `${f.name} again` }];
-    this.frames.push({ f, node, from: this.stack.length });
+  drawComponent(f, props, node, by = null) { // `by`: the frame that made the element
+    if (f.lazy) { const t = this.settle(f.type); return t.k === 'fn' && !t.lazy ? this.drawComponent(t, props, node, by) : [{ t: 'val', id: `lazy@${spot(f.node)}` }]; }
+    // A tree draws itself for its children (a menu, a thread, a folder): one level more says what there is to say, and
+    // nobody knows how deep it goes. It is known by who made the element: a row that makes the next row comes back to one
+    // place in the code. A stack handed into a stack comes back there too, and was made outside.
+    for (let x = by; x; x = x.by) if (x.f.node === f.node && x.node === node) return [{ t: 'val', id: `${f.name} again` }];
+    if (this.depth > 34 || this.frames.length > 80) return [{ t: 'val', id: `${f.name} again` }];
+    this.frames.push({ f, node, by, from: this.stack.length });
     try {
       let v;
       if (f.cls) {
