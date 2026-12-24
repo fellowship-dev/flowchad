@@ -216,6 +216,8 @@ node <flow-mock>/scripts/page.mjs --page out/mockup --flows flows --plan plan.mj
 PLAYWRIGHT_DIR=<dir> node <flow-mock>/scripts/photograph.mjs --page out/mockup --out out/pictures
 ```
 
+The scripts that open a browser take the one `FLOWCHAD_BROWSER` names, else Playwright's own build when it is there, else the Chrome, Chromium or Edge you have. They need the Playwright driver; `PLAYWRIGHT_DIR` is a folder that has it, 1.48 or later. When something is missing they say what to install and exit 2.
+
 Today's page beside a proposed one, with the same files and a second build:
 
 ```bash

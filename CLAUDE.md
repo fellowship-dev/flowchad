@@ -18,7 +18,7 @@ Both read `.claude-plugin/plugin.json` (`skills`, `agents`); `marketplace.json` 
 .flowchad/skills/flow-walk/rules/  # The rule set walks are judged against (admission test in its README)
 .flowchad/skills/flow-walk/vendor/axe-core/  # The one vendored file: pinned axe-core (MPL-2.0), version and sha256 in PIN
 .flowchad/knowledge/          # Reference docs loaded by skills during execution
-.flowchad/config.yml          # Config template — ships to user projects on install
+.flowchad/config.yml          # Config template — /flowchad-setup writes a project's own in this shape
 .flowchad/templates/          # Example flow YAMLs users copy and customize
 agents/flowchad.md            # Claude Code subagent definition (ships in the plugin)
 .claude-plugin/                # plugin.json + marketplace.json: what the one install line ships

@@ -156,7 +156,8 @@ function main(argv) {
   }
   if (o.help) { process.stdout.write(`${USAGE}\n`); return; }
   o.repo ??= '.';
-  if (o.html && !fs.existsSync(path.dirname(o.html))) throw new BadInput(`no folder ${path.dirname(o.html)} to write ${path.basename(o.html)} in`);
+  const folder = (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(); if (o.html && !folder(path.dirname(o.html))) throw new BadInput(`no folder ${path.dirname(o.html)} to write ${path.basename(o.html)} in`);
+  if (o.html && folder(o.html)) throw new BadInput(`${o.html} is a folder: --html needs the name of a file`);
   // A large app takes a minute or two: a person at a terminal sees how far it is, and a pipe sees nothing of it.
   const { stderr } = process; let last = 0; const say = stderr.isTTY ? (text) => { if (Date.now() - last > 200) { last = Date.now(); stderr.write(`\r\x1b[K${text}`); } } : undefined;
   const r = scan(o.repo, o.minutes, say); if (last) stderr.write('\r\x1b[K');

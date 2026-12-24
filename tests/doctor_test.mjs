@@ -97,6 +97,18 @@ test("a browser Playwright downloaded is used only when it is the driver's own b
   assert.equal(playwrightCacheDir(bare({ env: { PLAYWRIGHT_BROWSERS_PATH: '/srv/pw' } })), '/srv/pw');
 });
 
+test('PLAYWRIGHT_BROWSERS_PATH=0: the browser kept inside playwright-core is found, wherever the driver has its core', () => {
+  const alone = tmp(); fakeDriver(alone, 'playwright-core', '1.52.0', undefined, '1200'); // npm i playwright-core
+  const nested = tmp(); fakeDriver(nested, 'playwright', '1.52.0'); fakeDriver(path.join(nested, 'node_modules', 'playwright'), 'playwright-core', '1.52.0', undefined, '1200'); // npm i -g playwright
+  const store = tmp(); fakeDriver(store, 'playwright', '1.52.0'); fakeDriver(store, 'playwright-core', '1.52.0', undefined, '1200'); // pnpm: beside it, and only playwright in the app
+  const linked = tmp(); fs.mkdirSync(path.join(linked, 'node_modules')); fs.symlinkSync(path.join(store, 'node_modules', 'playwright'), path.join(linked, 'node_modules', 'playwright'), 'junction');
+  for (const [dir, core] of [[alone, path.join(alone, 'node_modules')], [nested, path.join(nested, 'node_modules', 'playwright', 'node_modules')], [linked, path.join(store, 'node_modules')]]) {
+    const kept = path.join(fs.realpathSync(path.join(core, 'playwright-core')), '.local-browsers');
+    const c = walkChecks(bare({ env: { PLAYWRIGHT_BROWSERS_PATH: '0', PLAYWRIGHT_DIR: dir }, listDir: (d) => (fs.existsSync(path.dirname(d)) && fs.realpathSync(path.dirname(d)) === path.dirname(kept) && path.basename(d) === '.local-browsers' ? ['chromium-1200'] : []) })).find((x) => x.item === 'browser');
+    assert.equal(c.ok, true, `${dir}: ${c.detail}`); assert.equal(c.found.source, 'playwright');
+  }
+});
+
 test("the agent's browser over CDP is the last resort, attached rather than launched", () => {
   const b = findBrowser(bare({ env: { FLOWCHAD_CDP_URL: 'http://127.0.0.1:9222' } }));
   assert.equal(b.source, 'agent');

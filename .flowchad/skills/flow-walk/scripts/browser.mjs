@@ -91,11 +91,13 @@ export function systemBrowserPaths(opts = {}) {
   ];
 }
 
-// Where Playwright keeps the browsers it downloaded (its documented defaults).
+// Where Playwright keeps the browsers it downloaded (its documented defaults). With PLAYWRIGHT_BROWSERS_PATH=0 that is
+// inside the playwright-core package (opts.driver.core, from findPlaywright).
 export function playwrightCacheDir(opts = {}) {
   const m = machine(opts);
   const set = m.env.PLAYWRIGHT_BROWSERS_PATH;
   if (set && set !== '0') return expandHome(set, m.home);
+  if (set === '0' && opts.driver?.core) return m.pathApi.join(opts.driver.core, '.local-browsers');
   if (m.platform === 'darwin') return m.pathApi.join(m.home, 'Library', 'Caches', 'ms-playwright');
   if (m.platform === 'win32') return m.pathApi.join(m.env.LOCALAPPDATA || m.pathApi.join(m.home, 'AppData', 'Local'), 'ms-playwright');
   return m.pathApi.join(m.env.XDG_CACHE_HOME || m.pathApi.join(m.home, '.cache'), 'ms-playwright');
@@ -141,32 +143,33 @@ export function driverDirs(opts = {}) {
     .filter(Boolean).map((d) => expandHome(d, m.home));
 }
 
-// The driver's package folder: its version, and the browser builds it expects
-// (browsers.json, shipped in playwright-core).
+// The driver's version, the folder of its playwright-core, and the browser builds
+// that expects (browsers.json there).
 const packageInfo = (resolved, name) => {
   let dir = path.dirname(resolved);
   for (let i = 0; i < 6; i++) {
     let pkg = null;
     try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { /* keep climbing */ }
     if (pkg && pkg.name === name) {
-      const revisions = {};
-      const core = name === 'playwright' ? path.join(dir, 'node_modules', 'playwright-core') : dir;
-      for (const d of [core, path.join(dir, '..', 'playwright-core')]) {
+      const revisions = {}; let core = null;
+      const own = name === 'playwright' ? path.join(dir, 'node_modules', 'playwright-core') : dir;
+      for (const d of [own, path.join(dir, '..', 'playwright-core')]) {
         try {
           for (const b of JSON.parse(fs.readFileSync(path.join(d, 'browsers.json'), 'utf8')).browsers || []) {
             if (/^chromium/.test(b.name) && b.revision) revisions[b.name] = String(b.revision);
           }
+          core = d;
           break;
         } catch { /* try the next place */ }
       }
-      return { version: pkg.version || null, revisions };
+      return { version: pkg.version || null, core, revisions };
     }
     dir = path.dirname(dir);
   }
-  return { version: null, revisions: {} };
+  return { version: null, core: null, revisions: {} };
 };
 
-// { name, version, dir, resolved } for the first driver found, or null.
+// { name, version, core, revisions, dir, resolved } for the first driver found, or null.
 export function findPlaywright(opts = {}) {
   for (const dir of driverDirs(opts)) {
     const req = createRequire(path.join(dir, 'noop.js'));
@@ -208,7 +211,7 @@ export function walkChecks(opts = {}) {
   const nodeOk = Number(String(node).split('.')[0]) >= MIN_NODE;
   out.push({ item: 'node', ok: nodeOk, detail: `v${node}`, fix: nodeOk ? null : fixFor('node', opts) });
   const pw = findPlaywright(opts);
-  const b = findBrowser({ ...opts, revisions: pw ? pw.revisions : {} });
+  const b = findBrowser({ ...opts, driver: pw, revisions: pw ? pw.revisions : {} });
   if (b && !b.broken) {
     out.push({ item: 'browser', ok: true, detail: `${b.name} (${b.source}) ${b.path}`, found: b, fix: null });
   } else {
