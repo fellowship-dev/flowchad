@@ -69,7 +69,7 @@ const ways = (v, when = []) => { if (v.k !== 'cond') return [[v, when]]; const o
 // `keys`: the conditions on the failure; `test`: is a person told, when they are settled this way?
 function told(keys, test) {
   keys = [...new Set(keys)]; if (keys.length > 8) return 'some'; let yes = 0; const all = 2 ** keys.length;
-  for (let i = 0; i < all; i++) if (test(new Map(keys.map((k, n) => [k, !!(i >> n & 1)])))) yes++;
+  for (let i = 0; i < all; i++) { if (test(new Map(keys.map((k, n) => [k, !!(i >> n & 1)])))) yes++; if (yes && yes <= i) return 'some'; }
   return yes === all ? 'all' : yes ? 'some' : 'none';
 }
 const fits = (when, given) => when.every(([k, side]) => given.get(k) === side);
@@ -537,7 +537,8 @@ export class Scan {
   drawsError(r, slot) {
     r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); if (r.asked && !r.tooMuch && !r.asked.has(slot)) return 'none';
     const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask((x) => r.draw(x)); slot.v = was; return g.tooMuch ? null : { tree: g.value || [] }; };
-    const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
+    // Without the error a mutation is as it was before the press, but for its variables: where nobody reads those, that is the screen as it was first drawn.
+    const [x, y] = [show('error'), r.tree && r.asked && !r.tooMuch && !r.asked.has(`variables of ${slot.key}`) ? { tree: r.tree } : show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
   }
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.

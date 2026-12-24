@@ -787,7 +787,7 @@ export class Machine {
     const own = n.type === 'CallExpression' && n.callee.type === 'Identifier'; const o = own ? n.callee : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && (own ? v.kind === 'axios' : v.kind === 'rpc');
   }
   // Remember that somebody asked for this part of what a query or a mutation gives back.
-  watch(o, name, who) { const s = o.props.get(name); if (s) { const { v } = s; o.props.set(name, { v, who, get: () => { this.asked?.add(who); return v; } }); } }
+  watch(o, name, who) { const s = o.props.get(name); if (s) { const { v } = s; o.props.set(name, { v, who, get: () => { this.asked?.add(who); if (name === 'variables') this.asked?.add(`variables of ${who.key}`); return v; } }); } }
   readSlot(s) { return s.get ? s.get() : s.state ? this.readState(s) : s.v; }
 
   // ---------- reaching into a value ----------
