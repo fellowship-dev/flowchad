@@ -31,7 +31,7 @@ import { ROOT, chosen, fetchApp, keep, options, pool, scanApp } from './run.mjs'
 
 const { parse } = createRequire(import.meta.url)(path.join(ROOT, '.flowchad/skills/flow-scan/scripts/vendor/babel-parser.cjs'));
 const TELL = /^(?:(?:\w+\.)*(?:toast|notify|message|notification|notifications|snackbar|enqueueSnackbar|toaster)(?:\.(?:error|show|warning|add))?|toast\.error|alert|window\.alert|set\w*Err(?:or)?s?\w*|show\w*Err(?:or)?\w*)$/i;
-const SKIP = /(?:^|\/)(?:node_modules|dist|build|\.git|\.next|coverage|__tests__|__mocks__|e2e|tests?|cypress|server|backend|scripts)(?:\/|$)|\.(?:test|spec|stories|d)\.[jt]sx?$/;
+const SKIP = /(?:^|\/)(?:node_modules|dist|build|\.git|\.next|coverage|__tests__|__mocks__|e2e|tests?|cypress|server|backend|scripts|cli)(?:\/|$)|\.(?:test|spec|stories|d)\.[jt]sx?$/;
 
 const files = (dir, at = '') => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((e) => { const f = at ? `${at}/${e.name}` : e.name; if (SKIP.test(f)) return []; return e.isDirectory() ? files(dir, f) : /\.[jt]sx?$/.test(e.name) ? [f] : []; });
 const nameOf = (n) => (n?.type === 'Identifier' ? n.name : n?.type === 'MemberExpression' && !n.computed ? `${nameOf(n.object)}.${n.property.name}` : '');
