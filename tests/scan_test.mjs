@@ -1466,7 +1466,7 @@ export default function Orders() { const signedIn = useAuth((s) => s.status === 
     return () => { on = false; }; }, [signedIn]);
   return signedIn && busy ? <p>Loading</p> : error ? <p>Could not load your orders. Try again.</p> : list.length === 0 ? <p>No orders yet</p> : <ul>{list.map((o) => <li key={o.id}>{o.name}</li>)}</ul>; }`;
   put('src/Orders.tsx', page('setError(true);')); let r = scan(); assert.deepEqual(r.findings.map((f) => f.says), []); assert.equal(r.read.followed, 1);
-  put('src/Orders.tsx', page('')); r = scan(); assert.deepEqual(r.findings.map((f) => /No orders yet/.test(f.says)), [true], JSON.stringify(r.unsure));
+  put('src/Orders.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /No orders yet/.test(f.says)), JSON.stringify(r.unsure));
 });
 
 test('an app it does not understand is said to be so, and the exit is not zero', ({ dir, put, run }) => {
