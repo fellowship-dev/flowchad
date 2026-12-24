@@ -80,20 +80,78 @@ const TOAST = /^(?:show|add|push|open|display|enqueue|create|trigger)?_?(?:toast
 // work, or behind `if (error)` / `if (!result.ok)` on what the work gave back. Known only when all that is waited for fails
 // that way (before a write that does, a look-up or a check of rights may throw) and every good answer is written out as an
 // object, or there is none; otherwise null: the action is taken to throw.
-const ASIDE_WORK = /^(?:create\w*Client|auth|cookies|headers|params|searchParams|json|text|formData|spa|\w*(?:parse|validate|limit)\w*|(?:get|require|check|verify|assert|ensure|current|has|is|can)\w*(?:session|user|auth|access|permission|role|translations|locale|org)\w*)$/i; // who asks and whether the form is right: not the work
+const ASIDE_WORK = /^(?:create\w*Client|auth|cookies|headers|params|searchParams|json|text|formData|spa|revalidate\w*|\w*(?:parse|validate|limit)\w*|(?:get|require|check|verify|assert|ensure|current|has|is|can)\w*(?:session|user|auth|access|permission|role|translations|locale|org)\w*)$/i; // who asks and whether the form is right: not the work
 const LEAD_WORK = /^(?:(?:require|assert|check|verify|can|has|is)[A-Z]|(?:find|get|count|load|fetch|select|read|list)(?:[A-Z]|$))/; // looked up or allowed on the way to a write
 const WRITES = /\b(?:create|delete|remove|update|insert|upsert|save|set|send|issue|cancel|revoke|reset|mark|add|charge|pay|drop|replace|verify (?:email|phone|otp|code|token)|check (?:in|out))\b/i;
 const kind = (name) => (/^create\w*Client$/.test(name) ? 'aside' : WRITES.test(name.replace(/([a-z])([A-Z])/g, '$1 $2')) ? 'write' : ASIDE_WORK.test(name) ? 'aside' : LEAD_WORK.test(name) ? 'lead' : 'write'); // what is waited for, by its name
 const workName = (n) => called(bare(n)).replace(/\(\)$/, '').split('.').pop();
+const renews = (n) => n.callee?.name === 'update' && n.arguments[0]?.type === 'ObjectExpression' && n.arguments[0].properties.some((p) => p.type === 'SpreadElement' && /session/i.test(p.argument.name || '')); // the login session, after the work
 const bare = (n) => { while (n && /^TS(?:As|Satisfies|NonNull)|^Parenthesized/.test(n.type)) n = n.expression; return n; };
 const written = (n) => { n = bare(n); return n?.type === 'ConditionalExpression' ? [...written(n.consequent), ...written(n.alternate)] : [n]; }; // what a `return` can give
 const refuses = (o) => o.properties.some((p) => { const k = p.key?.name; const v = bare(p.value); if (!v) return false; if (/^(?:ok|success)$/.test(k || '')) return v.type === 'BooleanLiteral' && !v.value; return /^errors?$/.test(k || '') && !(v.type === 'NullLiteral' || v.name === 'undefined' || (/^(?:Boolean|String)Literal$/.test(v.type) && !v.value) || (v.type === 'ArrayExpression' && !v.elements.length)); });
 // An `error` or `ok` that is worked out: this one return may be either answer.
 const either = (o) => o.properties.some((p) => { const k = p.key?.name; const v = bare(p.value); return !!v && (/^(?:ok|success)$/.test(k || '') ? v.type !== 'BooleanLiteral' : /^errors?$/.test(k || '') && !/Literal$|^(?:Object|Array)Expression$/.test(v.type) && v.name !== 'undefined'); });
-function outcomes(f) {
+// A result handed on as it came: only its `ok` is known.
+const result = (key, v) => ({ type: 'ObjectExpression', rest: true, properties: [{ type: 'ObjectProperty', key: { name: key }, value: { type: 'BooleanLiteral', value: v } }] });
+// `return err(errors)`: the object a function of one `return` makes.
+function made(m, n, env) {
+  if (n?.type !== 'CallExpression' || n.callee.type !== 'Identifier' || !m.slot(n.callee.name, env)) return n;
+  const f = m.settle(m.name(n.callee, env)); if (f.k !== 'fn' || f.cls || f.node.async) return n;
+  const b = bare(f.node.body); const o = b.type === 'BlockStatement' ? b.body.length === 1 && b.body[0].type === 'ReturnStatement' && bare(b.body[0].argument) : b;
+  return o?.type === 'ObjectExpression' ? o : n;
+}
+// `Promise<Result<T>>` where one kind of Result has `ok: false`: the word, or null.
+function refusal(m, t, mod, deep = 0) {
+  if (!t || deep > 12) return null; const on = (x, from = mod) => refusal(m, x, from, deep + 1);
+  if (t.type === 'TSUnionType') return t.types.map((x) => on(x)).find(Boolean) ?? null;
+  if (t.type === 'TSTypeLiteral' || t.type === 'TSInterfaceBody') return (t.members ?? t.body).find((x) => /^(?:ok|success)$/.test(x.key?.name || '') && x.typeAnnotation?.typeAnnotation.literal?.value === false)?.key.name ?? null;
+  if (t.type !== 'TSTypeReference' || t.typeName.type !== 'Identifier') return null;
+  const { name } = t.typeName; if (name === 'Promise') return on((t.typeParameters ?? t.typeArguments)?.params[0]);
+  return named(m, name, mod, on);
+}
+function named(m, name, mod, on) {
+  for (const s of mod.ast.program.body) {
+    const d = s.type === 'ExportNamedDeclaration' && s.declaration ? s.declaration : s;
+    if (d.id?.name === name && /^TS(?:TypeAlias|Interface)Declaration$/.test(d.type)) return on(d.typeAnnotation ?? d.body, mod);
+    const x = s.source && s.specifiers?.find((i) => (s.type === 'ImportDeclaration' ? i.local : i.exported)?.name === name); const from = x && m.repo.resolve(mod, s.source.value);
+    if (from) return on({ type: 'TSTypeReference', typeName: { type: 'Identifier', name: (s.type === 'ImportDeclaration' ? x.imported : x.local)?.name ?? name } }, from);
+  }
+  return null;
+}
+// The type a function of the repository gives for what it answers with.
+function declared(m, call, env) {
+  const c = call.callee; const root = c?.type === 'MemberExpression' && !c.computed ? c.object : c; if (root?.type !== 'Identifier' || !m.slot(root.name, env)) return null;
+  let f = m.settle(m.name(root, env)); if (root !== c) f = m.settle(m.get(f, c.property.name, c));
+  return f.k === 'fn' && f.node.returnType ? refusal(m, f.node.returnType.typeAnnotation, f.env.mod ?? f.node.mod) : null;
+}
+// Each `return result` of a result that was waited for, and what it gives there: refused, gone well, or either.
+function handedOn(m, f, inside) {
+  const gives = new Map(); const { body } = f.node; const looks = (x, r) => (/MemberExpression$/.test(x?.type) && x.object.name === r && /^(?:ok|success)$/.test(x.property.name || '') ? x.property.name : null);
+  inside(body, (n) => {
+    if (n.type !== 'VariableDeclaration' || n.kind !== 'const') return true;
+    for (const { id, init } of n.declarations) {
+      if (id.type !== 'Identifier' || init?.type !== 'AwaitExpression' || kind(workName(init.argument)) === 'aside') continue;
+      const r = id.name; const backs = []; const side = new Map(); const after = []; let key = null;
+      inside(body, (x) => { if (x.type === 'ReturnStatement' && bare(x.argument)?.name === r) backs.push(x); if (x.type === 'IfStatement') inside(x.test, (y) => { key ??= looks(y, r); return true; }); return true; });
+      if (!backs.length || !(key ??= declared(m, bare(init.argument), f.env))) continue;
+      inside(body, (x) => {
+        if (x.type !== 'IfStatement') return true; const no = x.test.type === 'UnaryExpression' && x.test.operator === '!'; if (looks(bare(no ? x.test.argument : x.test), r) !== key) return true;
+        for (const [st, well] of [[x.consequent, !no], [x.alternate, no]]) if (st) inside(st, (y) => { side.set(y, well); return true; });
+        const end = x.consequent.type === 'BlockStatement' ? x.consequent.body.at(-1) : x.consequent; if (/^(?:Return|Throw)Statement$/.test(end?.type) || /^(?:redirect|permanentRedirect|notFound)$/.test(called(end?.expression))) after.push([x.end, no]);
+        return true;
+      });
+      const [bad, good] = [result(key, false), result(key, true)];
+      for (const x of backs) { const well = side.get(x) ?? after.find(([at]) => x.start > at)?.[1]; gives.set(x, { r, all: well === undefined ? [bad, good] : [well ? good : bad] }); }
+    }
+    return true;
+  });
+  return gives;
+}
+function outcomes(f, m) {
   const body = f.node.body; if (body.type !== 'BlockStatement') return null;
   const inside = (node, fn) => visit(node, (n) => (n !== node && /Function|Method/.test(n.type) ? false : fn(n)));
-  const back = (st) => { const all = []; inside(st, (n) => { if (n.type === 'ReturnStatement') for (const o of written(n.argument)) if (o?.type === 'ObjectExpression' && refuses(o)) all.push(o); return true; }); return all; };
+  const handed = handedOn(m, f, inside); const gives = (n) => handed.get(n)?.all ?? written(n.argument).map((o) => made(m, o, f.env)); const first = new Set(); // of the refusals one `return` can give
+  const back = (st) => { const all = []; inside(st, (n) => { if (n.type === 'ReturnStatement') { const no = gives(n).filter((o) => o?.type === 'ObjectExpression' && refuses(o)); if (no.length) first.add(no[0]); all.push(...no); } return true; }); return all; };
   const caught = new Set(); const form = new Set(); const said = []; const checked = new Set(); let leaves = false; let work = false; let wrote = false; let whole = true; let lead = false;
   const given = new Set(); inside(body, (n) => { if (n.type === 'VariableDeclarator' && n.init?.type === 'AwaitExpression' && kind(workName(n.init.argument)) !== 'aside') for (const x of bound(n.id)) given.add(x); return true; });
   inside(body, (n) => { if (n.type === 'VariableDeclarator' && n.init && n.init.type !== 'AwaitExpression') { let from = false; inside(n.init, (x) => { if (x.type === 'Identifier' && given.has(x.name)) from = true; return true; }); if (from) for (const x of bound(n.id)) given.add(x); } return true; }); // and what is taken out of it
@@ -109,20 +167,21 @@ function outcomes(f) {
     if (n.type === 'CallExpression' && /^(?:redirect|permanentRedirect|notFound)$/.test(called(n))) leaves = true;
     return true;
   });
+  for (const { r, all } of handed.values()) if (all.some(refuses)) { checked.add(r); const no = all.find(refuses); first.add(no); if (!said.includes(no)) said.push(no); }
   if (!said.length) return null;
   const good = [];
   const walk = (node, safe) => visit(node, (n, up) => {
     if (n !== node && /Function|Method/.test(n.type)) return false;
     if (n !== node && caught.has(n)) { walk(n, true); return false; }
-    const what = n.type === 'AwaitExpression' ? kind(workName(n.argument)) : 'aside'; if (what !== 'aside') {
+    const what = n.type === 'AwaitExpression' && !renews(n.argument) ? kind(workName(n.argument)) : 'aside'; if (what !== 'aside') {
       const ids = up?.type === 'VariableDeclarator' ? bound(up.id) : [];
       if (safe || ids.some((x) => checked.has(x))) { work = true; if (what === 'write') wrote = true; } else if (what === 'lead') lead = true; else whole = false;
     }
-    if (n.type === 'ReturnStatement') for (const o of written(n.argument)) { if (!o || o.name === 'undefined') continue; if (o.type !== 'ObjectExpression' || o.properties.some((p) => p.type !== 'ObjectProperty' || p.computed)) whole = false; else if (!said.includes(o) && !form.has(o) && either(o)) whole = false; else if (!refuses(o)) good.push(o); }
+    if (n.type === 'ReturnStatement') for (const o of gives(n)) { if (!o || o.name === 'undefined') continue; if (o.type !== 'ObjectExpression' || o.properties.some((p) => p.type !== 'ObjectProperty' || p.computed)) whole = false; else if (!said.includes(o) && !form.has(o) && either(o)) whole = false; else if (!refuses(o)) good.push(o); }
     return true;
   });
   walk(body, false); if (!work || !whole || (lead && !wrote) || (!good.length && leaves)) return null;
-  return { bad: said[0], good };
+  return { bad: said.filter((o) => first.has(o)), good };
 }
 
 export class Machine {
@@ -946,13 +1005,15 @@ export class Machine {
   // The name of an answer; the one the scan asks about can be told from every other that comes the same way.
   // The answers of a server action whose returns are written out: what its caller holds when the work failed, and when not.
   answers(f, node) {
-    const all = (f.node.outcomes ??= { is: outcomes(f) }).is; if (!all) return {};
+    const all = (f.node.outcomes ??= { is: outcomes(f, this) }).is; if (!all) return {};
     const id = this.answerId(node); const plain = (v) => (v.type === 'NullLiteral' ? NULL : /^(?:Boolean|Numeric|String)Literal$/.test(v.type) ? lit(v.value) : v.type === 'ArrayExpression' && !v.elements.length ? arr([]) : v.name === 'undefined' ? UNDEF : null);
-    const bad = obj(Object.fromEntries(all.bad.properties.map((p) => { const k = p.key.name ?? p.key.value; const v = plain(bare(p.value)); return [k, /^errors?$/.test(k) ? ERROR : v && v.k === 'lit' && typeof v.v !== 'string' ? v : /message|reason|detail/i.test(k) ? sym('the error.message', { t: true, err: true }) : sym(`refused.${k}`)]; })));
+    const said = (o, k) => { const p = o.properties.find((x) => (x.key.name ?? x.key.value) === k); if (!p) return o.rest ? sym('not known') : UNDEF; const v = plain(bare(p.value)); return /^errors?$/.test(k) ? ERROR : v && v.k === 'lit' && typeof v.v !== 'string' ? v : /message|reason|detail/i.test(k) ? sym('the error.message', { t: true, err: true }) : sym(`refused.${k}`); };
+    const rest = all.bad.some((o) => o.rest); const bad = obj(rest ? { error: ERROR, errors: ERROR, data: UNDEF } : {}, { open: rest, id: 'refused' });
+    for (const k of new Set(all.bad.flatMap((o) => o.properties.map((p) => p.key.name ?? p.key.value)))) { const vs = all.bad.map((o) => said(o, k)); bad.props.set(k, { v: vs.every((v) => this.ser(v) === this.ser(vs[0])) ? vs[0] : sym(`refused.${k}`) }); } // what only some of them have is not known
     if (!all.good.length) return { http: bad, value: UNDEF, none: UNDEF };
     const names = new Set(all.good.flatMap((o) => o.properties.map((p) => p.key.name ?? p.key.value))); const good = {};
-    for (const k of names) { const vs = all.good.map((o) => { const p = o.properties.find((x) => (x.key.name ?? x.key.value) === k); return p ? plain(bare(p.value)) : UNDEF; }); good[k] = vs.every((v) => v && this.ser(v) === this.ser(vs[0])) ? vs[0] : sym(`${id}.${k}`, all.good.length === 1 ? { t: true } : {}); }
-    return { http: bad, value: obj(good, { id }) };
+    for (const k of names) { const vs = all.good.map((o) => { const p = o.properties.find((x) => (x.key.name ?? x.key.value) === k); return p ? plain(bare(p.value)) : o.rest ? null : UNDEF; }); good[k] = vs.every((v) => v && this.ser(v) === this.ser(vs[0])) ? vs[0] : sym(`${id}.${k}`, all.good.length === 1 ? { t: true } : {}); }
+    return { http: bad, value: obj(good, { id, open: all.good.some((o) => o.rest) }) };
   }
   answerId(node) { return `answer@${spot(node)}${this.mode?.mark && this.mode.key === (this.stack.map((n) => spot(n)).join('>') || spot(node)) ? '*' : ''}`; }
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
