@@ -474,10 +474,10 @@ test('when that screen has no word of failure and none of success, it is a doubt
 });
 
 test('a failure that ends in the outcome the expected answer gives: a fault when that screen says it worked, a doubt when it says neither', ({ app, scan }) => {
-  const lib = BREW_LIB('{ kind: "hot" }');
-  const said = brew(app, scan, BREW_BUTTON(undefined, undefined, 'Tea is ready, thanks.'), lib);
+  const lib = BREW_LIB('{ kind: "hot" }'); const could = SPILLED('We could not pour the tea. Try again.'); // the other outcome's screen says it failed, so any doubt here is about the “hot” screen
+  const said = brew(app, scan, BREW_BUTTON(could, undefined, 'Tea is ready, thanks.'), lib);
   assert.equal(said.findings.length, 1, JSON.stringify(made(said))); assert.ok(!said.unsure.some((u) => ALIKE.test(u.why)), JSON.stringify(made(said)));
-  const j = brew(app, scan, BREW_BUTTON(), lib); none([...j.findings, ...j.aside]);
+  const j = brew(app, scan, BREW_BUTTON(could), lib); none([...j.findings, ...j.aside]);
   assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
 });
 
@@ -489,7 +489,7 @@ test('7: that doubt does not stand in for a fault the same press shows: “Sent�
 
 test('a screen that adds a line of failure and a line of success is a doubt, whichever outcome the failure ends in', ({ app, scan }) => {
   const both = '<div><p role="status">Tea is ready, thanks.</p><p>Something went wrong? Reload the page.</p></div>';
-  const button = BREW_BUTTON().replace('<p role="status">Tea is ready.</p>', both); assert.ok(button.includes(both));
+  const button = BREW_BUTTON(SPILLED('We could not pour the tea. Try again.')).replace('<p role="status">Tea is ready.</p>', both); assert.ok(button.includes(both));
   const j = brew(app, scan, button, BREW_LIB('{ kind: "hot" }')); none([...j.findings, ...j.aside]);
   assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
 });
