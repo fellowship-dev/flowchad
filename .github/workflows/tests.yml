@@ -154,6 +154,13 @@ jobs:
             echo "$skill finds $got"
           done
           node "$root/.flowchad/skills/flow-walk/scripts/doctor.mjs" --walk || test $? -eq 1
+      - name: npx runs the scan with nothing installed
+        run: |
+          pkg=$(npm pack --silent --pack-destination "$RUNNER_TEMP")
+          app="$RUNNER_TEMP/app"; mkdir -p "$app/src" && cd "$app"
+          echo '{ "dependencies": { "react": "19" } }' > package.json
+          echo "export const Cup = () => <button onClick={async () => { await fetch('/api/cup', { method: 'DELETE' }); }}>Delete cup</button>;" > src/Cup.jsx
+          npx --yes "$RUNNER_TEMP/$pkg" | tee out.txt; grep -q 'Delete cup' out.txt
       - name: the skills CLI line installs every skill
         run: |
           cd "$PROJECT" && git init -q
