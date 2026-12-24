@@ -2023,7 +2023,7 @@ test('words: a query that asks again, a load after a save, a list by its choices
   assert.match(q(''), /for good/); assert.match(q(', refetchInterval: false'), /for good/); assert.match(q(', refetchInterval: 5000'), /while it keeps asking\. Nothing says it failed/); assert.doesNotMatch(q(', refetchInterval: (x) => (x ? false : 900)'), /for good/);
   app(`import { useState } from 'react'; import { toast } from 'sonner';\nexport function Cup() { const [all, setAll] = useState([]); return <><button onClick={async () => { try { const s = await fetch('/api/cup', { method: 'PUT' }); if (!s.ok) throw new Error('no'); } catch { toast.error('Not saved'); return; } const r = await fetch('/api/cups'); if (r.ok) setAll(await r.json()); }}>Save</button>{all.map((x) => <p key={x.id}>{x.name}</p>)}</>; }`, { react: '19', sonner: '1' });
   assert.match(only(scan().findings, 'quiet-read').says, /^Pressing “Save” can go well while loading .* fails.*: the page keeps what it had and nothing says so/);
-  const list = (attrs) => { app(`import { Pick, Item } from 'some-kit'; \nexport const Size = () => <Pick ${attrs} onValueChange={async (v) => { await fetch('/api/size', { method: 'PUT', body: v }); }}><Item>None</Item><Item>Large</Item></Pick>;`, { react: '19', 'some-kit': '1' }); return only(scan().findings, 'quiet').says; };
+  const list = (attrs) => { app(`import { PickField, Item } from 'some-kit'; \nexport const Size = () => <PickField ${attrs} onValueChange={async (v) => { await fetch('/api/size', { method: 'PUT', body: v }); }}><Item>None</Item><Item>Large</Item></PickField>;`, { react: '19', 'some-kit': '1' }); return only(scan().findings, 'quiet').says; };
   assert.match(list(''), /^Changing this field/); assert.doesNotMatch(list(''), /None|Large/); assert.match(list('aria-label="Cup size"'), /^Changing “Cup size”/);
 });
 
@@ -2059,6 +2059,12 @@ test('a failure shown in a dialog that the large screen does not draw open is no
 test('a press whose good run ends in the same catch is a doubt', ({ app, scan }) => {
   app(`import { useState } from 'react';\nexport function Row() { const [bad, setBad] = useState(false); return <>{bad && <p>Could not do it</p>}<button onClick={async () => { setBad(false); try { await fetch('/api/row', { method: 'PUT' }); throw new Error('later'); } catch { setBad(true); } }}>Keep mine</button></>; }`);
   assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
+});
+
+test('a component drawn alone has the functions that every place gives it', ({ app, scan }) => {
+  const rail = "export function Rail({ onSend }) { const go = async () => { if (onSend) { onSend('x'); return; } try { await fetch('/api/x', { method: 'POST' }); } catch {} }; return <button onClick={go}>Send</button>; }";
+  const page = (two = '') => app({ 'src/Rail.tsx': rail, 'src/Page.tsx': `import { Rail } from './Rail';\nexport const Page = () => <main><Rail onSend={async (p) => { try { const r = await fetch('/api/p', { method: 'POST', body: p }); if (!r.ok) throw 1; } catch { alert('No'); } }} />${two}</main>;` });
+  page(); assert.deepEqual(scan().findings.map((f) => f.kind), []); page('<Rail />'); assert.equal(only(scan().findings, 'quiet').line, 1);
 });
 
 test('a button is named as it is drawn when it sends', ({ app, scan }) => {

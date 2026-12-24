@@ -193,14 +193,25 @@ export class Scan {
 
   // ---------- the pieces that draw ----------
 
+  // The functions that every place of this app that draws a component writes out for it: drawn alone, it has them too, so
+  // `if (onSend) { onSend(x); return; }` is no fork. By name, and only where one component has that name.
+  handed() {
+    const uses = new Map(); const made = new Map();
+    for (const mod of this.repo.modules.values()) { for (const [name, s] of mod.env?.vars || []) if (!s.from && s.v?.k === 'fn' && /^[A-Z]/.test(name)) made.set(name, (made.get(name) || 0) + 1);
+      visit(mod.ast.program, (n) => { if (n.type !== 'JSXOpeningElement' || n.name.type !== 'JSXIdentifier' || !/^[A-Z]/.test(n.name.name)) return true;
+        const here = new Set(n.attributes.filter((a) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(a.name.name) && /^(?:ArrowFunction|Function)Expression$/.test(a.value?.expression?.type)).map((a) => a.name.name)); const was = uses.get(n.name.name);
+        uses.set(n.name.name, was ? new Set([...was].filter((x) => here.has(x))) : here); return true; }); }
+    return (label) => Object.fromEntries(made.get(label) === 1 ? [...uses.get(label) || []].map((n) => [n, sym(`props of ${label}.${n}`, { t: true })]) : []);
+  }
+
   roots() {
-    const out = []; const done = new Set();
+    const out = []; const done = new Set(); const given = this.handed();
     for (const mod of this.repo.modules.values()) for (const [name, s] of mod.env?.vars || []) {
       const f = s.v; if (s.from || f?.k !== 'fn' || f.lazy || done.has(f.node) || f.node.mod !== mod) continue;
       const label = f.node.id?.name || f.name || (name === '*default*' ? mod.file.split('/').pop().replace(/\.\w+$/, '') : name);
       if (!/^[A-Z]/.test(name === '*default*' ? 'D' : name) || !draws(f)) continue;
       done.add(f.node);
-      out.push({ name: label, node: f.node, f, draw: (m) => m.drawComponent(f, obj({}, { open: true, id: `props of ${label}` }), f.node) });
+      out.push({ name: label, node: f.node, f, draw: (m) => m.drawComponent(f, obj(given(label), { open: true, id: `props of ${label}` }), f.node) });
     }
     const n = new Map();
     for (const r of this.m.roots) { // effects that draw by hand
@@ -871,7 +882,9 @@ function press(h, q) {
   const said = q && split(q.of || called(where(q, h)).split('.').pop()).toLowerCase(); const does = said && !PLAIN.test(said) && !h.fn.name ? ` (“${said}”)` : ''; // no words on it: what it asks for tells it from its neighbours
   const s = labelOf(h, q); const short = s.length > 48 ? `${s.slice(0, 45)}…` : s;
   if (h.attr === 'onSubmit' || h.attr === 'onsubmit') return short ? `Sending the form with “${short}”` : 'Sending this form';
-  if (/change|select|toggle|value/i.test(h.attr)) return short ? `Changing “${short}”` : `Changing this field${does}`;
+  const kind = h.el?.t === 'el' && !h.el.host && !/input|field|select|picker|combo|radio|check|switch|toggle|slider|area|editor|form|control/i.test(h.el.name || '') ? h.el.name : ''; // a menu item is chosen and a whiteboard is used: neither is a field
+  if (h.attr === 'onSelect' && /item|option|command/i.test(h.el?.name || '')) return short ? `Choosing “${short}”` : `Choosing an item${does}`;
+  if (/change|select|toggle|value/i.test(h.attr)) return short ? `Changing “${short}”` : kind ? `Using <${kind}>${does}` : `Changing this field${does}`;
   if (h.attr === 'effect') return 'What this screen sends without a button';
   if (/key/i.test(h.attr)) return 'Pressing a key here';
   if (/click|press|action/i.test(h.attr)) return short ? `Pressing “${short}”` : `Pressing ${frameOf(h) && !h.fn.name ? `a button in ${(h.fn.node?.mod && owner(h.fn.node)) || frameOf(h)}` : 'this button'}${h.fn.name && h.fn.name.length > 2 && h.fn.node ? ` (${h.fn.name})` : h.el?.k === 'sym' && h.el.id.startsWith('#') ? ` (${h.el.id})` : does}`;
