@@ -1792,8 +1792,16 @@ export const Page = () => <Menu><Menu.Item id={1} /></Menu>;`, { react: '19' }),
 });
 
 test('bad input: no folder, an unknown option', ({ run }) => {
-  for (const args of [['--nope'], ['--html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
+  for (const args of [['--nope'], ['--html'], ['--html', 'no/such/folder/out.html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
   assert.equal(spawnSync('node', [SCRIPT, '/no/such/folder']).status, 2);
+  const help = spawnSync('node', [SCRIPT, '--help'], { encoding: 'utf8' }); assert.equal(help.status, 0); assert.match(help.stdout, /^usage: flowchad \[folder\]/);
+});
+
+test('it runs with nothing but its own folder, on the folder it stands in, and says what it says of a named one', ({ app, dir, run }) => {
+  app("export const Cup = () => <button onClick={async () => { await fetch('/api/cup', { method: 'DELETE' }); }}>Delete cup</button>;", { react: '19' });
+  const alone = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-alone-')); fs.cpSync(path.dirname(SCRIPT), path.join(alone, 'flow-scan', 'scripts'), { recursive: true });
+  const named = run(); const here = spawnSync('node', [path.join(alone, 'flow-scan', 'scripts', 'scan.mjs')], { cwd: dir, encoding: 'utf8' });
+  assert.equal(here.stderr, ''); assert.equal(here.stdout, named.stdout); assert.match(here.stdout, /Delete cup/); fs.rmSync(alone, { recursive: true });
 });
 
 test('the page loads nothing, and what came from the repository is text', ({ app, dir, run }) => {

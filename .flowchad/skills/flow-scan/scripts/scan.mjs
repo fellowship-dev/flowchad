@@ -3,7 +3,7 @@
 // a request fails, is slow or comes back empty? A ranked list, from the code
 // alone: no model call, nothing to install, nothing of the repository is run.
 //
-//   node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]
+//   node scan.mjs [repo] [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]
 //
 // The questions, the ranking and the limits are in ../SKILL.md.
 //
@@ -12,10 +12,13 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { MapError, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { fileURLToPath } from 'node:url';
 import { page } from './page.mjs';
 import { Scan, TOO_LARGE, worth } from './rules.mjs';
 import { at, plain, Repo } from './source.mjs';
+
+const USAGE = 'usage: flowchad [folder] [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]\nReads the source of a React app (this folder when none is named) and lists what leaves a person stuck, misled or untold. Nothing is installed or run, and nothing leaves the machine.';
+class BadInput extends Error {} // this skill runs with no other skill beside it, so it borrows nothing from them
 
 export const RULES = {
   1: 'A failed request nobody is told about',
@@ -41,7 +44,7 @@ const HARM = { 5: 'the person is stuck or told something false about what they d
 export const MINUTES = 10;
 export function scan(root, minutes = MINUTES) {
   const start = Date.now(); const end = start + minutes * 60_000;
-  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new MapError(`not a folder: ${root}`);
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new BadInput(`not a folder: ${root}`);
   const repo = new Repo(root, start + (end - start) / 4); const s = new Scan(repo, { start, end }).run();
   const ui = [...repo.deps].filter((d) => /^(?:react|preact|@preact\/signals(?:-react)?|@tanstack\/react-query|swr|next|react-router(?:-dom)?|@tanstack\/react-router)$/.test(d)).sort();
   const read = {
@@ -129,18 +132,22 @@ function report(r, top, doubts) {
 function main(argv) {
   const o = { repo: null, json: false, html: null, top: 15, minutes: MINUTES, doubts: false };
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]; const next = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw new MapError(`${a} needs a value`); return v; };
-    if (a === '--json' || a === '--doubts') o[a.slice(2)] = true; else if (a === '--html') o.html = next(); else if (a === '--top') { o.top = Number(next()); if (!Number.isInteger(o.top) || o.top < 1) throw new MapError('--top needs a whole number'); } else if (a === '--minutes') { o.minutes = Number(next()); if (!(o.minutes > 0)) throw new MapError('--minutes needs a number above 0'); } else if (a.startsWith('--')) throw new MapError(`unknown option ${a}`); else if (o.repo === null) o.repo = a; else throw new MapError('one repository at a time');
+    const a = argv[i]; const next = () => { const v = argv[++i]; if (v === undefined || v.startsWith('--')) throw new BadInput(`${a} needs a value`); return v; };
+    if (a === '--help' || a === '-h') o.help = true; else if (a === '--json' || a === '--doubts') o[a.slice(2)] = true; else if (a === '--html') o.html = next(); else if (a === '--top') { o.top = Number(next()); if (!Number.isInteger(o.top) || o.top < 1) throw new BadInput('--top needs a whole number'); } else if (a === '--minutes') { o.minutes = Number(next()); if (!(o.minutes > 0)) throw new BadInput('--minutes needs a number above 0'); } else if (a.startsWith('--')) throw new BadInput(`unknown option ${a}\n${USAGE}`); else if (o.repo === null) o.repo = a; else throw new BadInput('one repository at a time');
   }
-  if (!o.repo) throw new MapError('usage: node scan.mjs <repo> [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]');
+  if (o.help) { process.stdout.write(`${USAGE}\n`); return; }
+  o.repo ??= '.';
+  if (o.html && !fs.existsSync(path.dirname(o.html))) throw new BadInput(`no folder ${path.dirname(o.html)} to write ${path.basename(o.html)} in`);
   const r = scan(o.repo, o.minutes);
   if (o.html) fs.writeFileSync(o.html, page(r, o.doubts));
   process.stdout.write(`${o.json ? JSON.stringify(r, null, 2).replace(/[\u007f-\uffff]/g, (c) => (plain(c) === c ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)) : report(r, o.top, o.doubts)}\n`);
   process.exitCode = r.trouble ? 1 : r.headline.partial ? 4 : 0;
 }
 
-if (isCommand(import.meta.url)) {
+// Also through a linked skill folder or npx's link to it. An import is not a run.
+const isCommand = () => { try { return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; } };
+if (isCommand()) {
   try { main(process.argv.slice(2)); } catch (e) {
-    if (e instanceof MapError) { process.stderr.write(`scan: ${e.message}\n`); process.exitCode = 2; } else { process.stderr.write(`scan: it broke on this repository, so nothing was judged: ${plain(e?.stack || e)}\n`); process.exitCode = 3; }
+    if (e instanceof BadInput) { process.stderr.write(`scan: ${e.message}\n`); process.exitCode = 2; } else { process.stderr.write(`scan: it broke on this repository, so nothing was judged: ${plain(e?.stack || e)}\n`); process.exitCode = 3; }
   }
 }
