@@ -232,6 +232,11 @@ test('a translated text is read from the app\'s own file of texts', ({ app, scan
   assert.deepEqual(app({ ...texts, 'src/App.tsx': cup("const { t } = useTranslation('cups');", "'delete.one'", "toast.error(t('failed'));") }, deps).map((f) => f.says), []);
   assert.deepEqual(app({ ...texts, 'src/App.tsx': "import { useTranslations } from 'next-intl'; export function Cup() { const t = useTranslations('delete'); return <button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch (e) { alert(t('one')); } }}>{t('one')}</button>; }" }, { react: '19', 'next-intl': '4' }).map((f) => f.says), []);
 });
+test('a press that opens the file chooser sends nothing itself, and a listener taken off is not called', ({ app }) => {
+  const pick = (body) => `export function Upload() { return <div onClick={() => { const input = document.getElementById('cups'); if (input) { const change = async () => { const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) alert('Could not upload them.'); }; ${body} } }}>Upload cups</div>; }`;
+  assert.deepEqual(app(pick("input.removeEventListener('change', change); input.addEventListener('change', change); input.click();"), { react: '19' }).filter((f) => f.kind === 'twice').map((f) => f.says), []);
+  assert.equal(app(pick('change();'), { react: '19' }).filter((f) => f.kind === 'twice').length, 1);
+});
 test('an empty state in a translated text is an empty state', ({ app }) => {
   assert.match(only(app({ 'src/messages/en.json': '{ "cups": { "none": "No cups yet" } }', 'src/App.tsx': "import { useQuery } from '@tanstack/react-query'; import { useTranslation } from 'react-i18next'; export function Cups() { const { t } = useTranslation(); const { data, isLoading } = useQuery({ queryKey: ['cups'], queryFn: async () => { const r = await fetch('/api/cups'); if (!r.ok) throw new Error('no'); return r.json(); } }); if (isLoading) return <p>Loading…</p>; const cups = data ?? []; return cups.length ? <ul>{cups.map((c) => <li key={c.id}>{c.name}</li>)}</ul> : <p>{t('cups.none')}</p>; }" }, { react: '19', '@tanstack/react-query': '5', 'react-i18next': '15' }), 'none').says, /the screen says “No cups yet”/);
 });

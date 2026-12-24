@@ -691,7 +691,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (start && /^(?:\/api\/|https?:\/\/)/.test(start) && !m.initial && !/^(?:startsWith|endsWith|includes|open\w*|\w*URL|\w*[lL]ink|match|navigate|push|replace|split|test|cn|replaceAll)$/.test(name)) return m.request({ node, what: id, url: start, path: pathOf(m, path), data: arr(args), write: !READS.test(name) && args.some((x) => x?.k === 'lit' && /^(?:POST|PUT|PATCH|DELETE)$/.test(x.v)) || /^(?:post|put|patch|delete)/i.test(name) });
   if (OUTSIDE.test(id) && args[0]?.k === 'client' && args[0].kind === 'axios') return args[0]; // axiosRetry(client), setupCache(client): the client again
   if (OUTSIDE.test(id) && !m.inner && !m.writing) m.outside.add(spot(node));
-  const ran = args.filter(isFn).map((a) => tryOnce(m, a, node));
+  const ran = /^(?:off|unsubscribe|remove\w*Listener)$/.test(name) ? [] : args.filter(isFn).map((a) => tryOnce(m, a, node)); // a listener taken off is not called
   const bad = ran.find((p) => p?.s === 'fail' && p.f); const wait = ran.find((p) => p?.s === 'pending');
   if (QUIET.test(id)) return /^(?:localStorage|sessionStorage)/.test(id) && name === 'getItem' ? sym(`${id}(${args.map((x) => m.ser(x))})`) : out();
   if (/(?:^|\.)classList\b|^location\b|\.location\b/.test(id)) { m.note(/location/.test(id) ? 'go' : 'dom', { key: `${id}()`, val: args[0] ?? UNDEF, node }); return UNDEF; }
