@@ -475,7 +475,7 @@ function fetchCall(m, a, node) {
 const isKind = (m, name, x) => { const is = /^is(?:AxiosError|Error|\w*(?:Abort|Cancel)\w*)$/.test(name) && x ? kindOf(m, x, name.slice(2)) : undefined; return is === undefined ? null : bool(is); };
 function clientCall(m, c, a, node) {
   const name = c.path.split('.').pop();
-  if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, path: `${c.path}()`, of: /^(?:from|rpc|invoke)$/.test(name) && a[0]?.k === 'lit' && typeof a[0].v === 'string' ? a[0].v : c.of, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
+  if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, at: node, path: `${c.path}()`, of: /^(?:from|rpc|invoke)$/.test(name) && a[0]?.k === 'lit' && typeof a[0].v === 'string' ? a[0].v : c.of, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
   if (name === 'create' || name === 'extend') return client(c.kind, c.path.replace(/\.\w+$/, ''), c.made.v || mayTell(m, a)); // it can be called itself, as axios can
   if (name === 'use' && mayTell(m, a)) c.made.v = true;
   if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
@@ -498,8 +498,11 @@ function authCall(m, name, a, node, c) {
   return m.then(p, native('answered', ([v]) => { const bad = v.props.get('error').v === ERROR; say('onResponse', {}); say(bad ? 'onError' : 'onSuccess', bad ? { error: ERROR } : { data: full }); return v; }), null);
 }
 export function settleClient(m, c, node) {
-  m.rpc.add(spot(node)); const full = sym(m.answerId(node), { t: true, full: true }); const auth = c.kind === 'supabase' && /\.auth\.(?!admin)/.test(c.path); // a sign-in call gives `data` in both cases, with the person in it or with nothing, so that it can be taken apart
-  return m.request({ node, what: c.of || c.path, write: c.write, value: obj({ data: auth ? obj({ user: full, session: full }, { open: true, id: full.id }) : full, error: NULL }), none: obj({ data: auth ? obj({ user: NULL, session: NULL }) : { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: auth ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) });
+  node = c.at || node; const own = m.stack.at(-1) !== node; if (own) m.stack.push(node); // it is sent when it is waited for, and it stands where the chain is written: two in one function are two
+  try {
+    m.rpc.add(spot(node)); const full = sym(m.answerId(node), { t: true, full: true }); const auth = c.kind === 'supabase' && /\.auth\.(?!admin)/.test(c.path); // a sign-in call gives `data` in both cases, with the person in it or with nothing, so that it can be taken apart
+    return m.request({ node, what: c.of || c.path, write: c.write, value: obj({ data: auth ? obj({ user: full, session: full }, { open: true, id: full.id }) : full, error: NULL }), none: obj({ data: auth ? obj({ user: NULL, session: NULL }) : { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: auth ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) });
+  } finally { if (own) m.stack.pop(); }
 }
 
 // ---------- the browser ----------

@@ -2038,6 +2038,9 @@ test('Supabase: a sign-in call that fails gives data with nothing in it, a table
   const save = (rest) => page(`const save = async () => { setBusy(true); const { data: { session } } = await supabase.auth.getSession(); if (!session) { toast.error('Not signed in'); setBusy(false); return; } ${rest} setBusy(false); };`, '<button disabled={busy} onClick={save}>Save cup</button>');
   save("const { error } = await supabase.from('cups').insert({ a: 1 }); if (error) toast.error('No');"); assert.deepEqual(made(scan()).faults, []); // it is taken apart, and nothing breaks
   save("await supabase.from('cups').insert({ a: 1 }); toast.success('Saved');"); assert.match(only(scan().findings, 'done').says, /still says it worked/); // the client throws nothing: only who looks at `error` knows
+  // Two in one function are two, and each stands at its own line, whichever button leads there.
+  page("const save = async () => {\n const { error } = await supabase.from('cups').update({ a: 1 }).eq('id', 1); if (error) { toast.error('No'); return; }\n await supabase.from('logs').insert({ b: 1 }); };", '<button onClick={() => save()}>Save cup</button>');
+  const two = scan(); assert.deepEqual([two.read.asks, two.read.followed], [2, 2]); const lost = only(two.findings, 'quiet'); assert.match(lost.code.find((l) => l.n === lost.line).s, /'logs'/);
   page("useEffect(() => { supabase.from('cups').select('*').order('name').then(({ data }) => setCups(data ?? [])); }, []);", '{cups.length === 0 && <p>No cups yet.</p>}');
   assert.equal(scan().read.asks, 1); assert.match(only(scan().findings, 'none').says, /^If “cups” cannot be loaded, the screen says “No cups yet\.”/);
 });
