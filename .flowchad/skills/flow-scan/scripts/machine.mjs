@@ -913,7 +913,7 @@ export class Machine {
         const a = this.side(v.c, true, () => this.draw(v.a)); const b = this.side(v.c, false, () => this.draw(v.b));
         for (const r of [a, b]) { if (r.paused) throw r.paused; this.log.push(...r.events.map((e) => ({ ...e, may: true }))); }
         const [x, y] = [a, b].map((r) => (r.thrown ? (r.thrown.crash ? [{ t: 'crash', ...r.thrown.crash, may: true }] : []) : r.val));
-        return treeText(x) === treeText(y) ? x : [{ t: 'if', c: v.c, a: x, b: y }];
+        return sameTree(x, y) ? x : [{ t: 'if', c: v.c, a: x, b: y }];
       }
       case 'arr': return v.items.flatMap((x) => this.draw(x)).concat(v.open ? [{ t: 'more' }] : []);
       case 'spread': return this.draw(v.v);
@@ -1005,4 +1005,15 @@ export function treeText(tree, given = null) {
     }
   }).join('');
 }
+// Do two trees give the same string? Asked at every fork of a screen, so it stops at the first difference.
+const sameTree = (a, b) => a.length === b.length && a.every((n, i) => {
+  const o = b[i]; if (n === o) return true; if (n.t !== o.t) return false;
+  switch (n.t) {
+    case 'text': return n.s === o.s;
+    case 'val': return n.id === o.id;
+    case 'if': return n.c.key === o.c.key && !n.c.neg === !o.c.neg && sameTree(n.a, o.a) && sameTree(n.b, o.b);
+    case 'el': return n.name === o.name && n.sig === o.sig && sameTree(n.kids, o.kids);
+    default: return true;
+  }
+});
 export const anyNode = (tree, test) => tree.some((n) => test(n) || (n.kids && anyNode(n.kids, test)) || (n.a && (anyNode(n.a, test) || anyNode(n.b, test))));
