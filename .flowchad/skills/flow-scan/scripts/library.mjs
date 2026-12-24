@@ -91,7 +91,7 @@ function fromLib(m, spec, name) {
   }
   // next-auth: signIn leaves the page, for its own error page when it fails, unless it is told not to; then what went wrong comes back.
   if (spec === 'next-auth/react' && name === 'signIn') return native(name, (a, node) => {
-    if (a[1]?.k !== 'obj' || !isLit(opt(m, a[1], 'redirect'), false)) return m.then(m.request({ node, what: name, write: true, value: TRUE, none: TRUE, err: FALSE }), native('left', ([v]) => { m.note(isLit(v, true) ? 'go' : 'tell', { key: name, name: 'the error page of next-auth', val: UNDEF, args: [], node }); return UNDEF; }), null);
+    if (a[1]?.k !== 'obj' || !isLit(opt(m, a[1], 'redirect'), false)) return m.then(m.request({ node, what: name, write: true, value: TRUE, none: TRUE, err: FALSE }), native('left', ([v]) => { const e = { key: name, name: 'the error page of next-auth', val: UNDEF, args: [], node }; if (!isLit(v, true)) m.note('tell', e); m.note('go', { ...e }); return UNDEF; }), null);
     const end = (good) => obj({ ok: bool(good), error: good ? NULL : ERROR, status: good ? lit(200) : BROKEN, url: good ? sym('url', { t: true }) : NULL });
     return m.request({ node, what: name, write: true, value: end(true), none: end(true), err: end(false) });
   });
@@ -193,8 +193,8 @@ function react(m, name) {
     });
     // A ref that starts at null is taken to hold an element, as most do, until the code fills it itself (`unset`).
     case 'useRef': case 'createRef': return native(name, ([init = name === 'useRef' ? UNDEF : NULL], node) => {
-      const key = `ref ${m.place(node)}`; if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : init }, { ref: true }));
-      const box = m.boxes.get(key); if (isFn(init)) m.write(box.props.get('current'), init); return box; // a function kept in a ref is the one of this render: that is what such a ref is for
+      const key = `ref ${m.place(node)}${isFn(init) && init.node ? ` ${spot(init.node)}` : ''}`; /* one component given two functions keeps each in a ref of its own */ if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : init }, { ref: true }));
+      return m.boxes.get(key);
     });
     case 'useMemo': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));
     case 'useCallback': case 'useEffectEvent': case 'useDeferredValue': return native(name, ([f = UNDEF]) => f);
@@ -628,6 +628,8 @@ function list(m, v, n, node) {
 
 // ---------- calls to what nobody here knows ----------
 
+// Packages that work on this device: storage, databases in the browser, translations, files. No server is asked.
+export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util)(?:[/-][^:]*)?:/;
 export const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {
   if (f.k === 'signal' || f.k === 'lit') return UNDEF;

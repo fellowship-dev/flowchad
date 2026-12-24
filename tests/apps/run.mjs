@@ -79,7 +79,7 @@ export function differ(was, now) {
 }
 
 // What may be written down: of a held app its counts and the keys that tell findings apart, and nothing that can be read.
-export const veiled = (all) => Object.fromEntries(Object.entries(all).map(([repo, x]) => { if (x.set !== 'held') return [repo, x]; const bare = (r) => r && { ...r, ...(r.broke ? { broke: 'not said for a held app' } : { where: {}, findings: r.findings.map((f) => ({ key: f.key, ...(f.aside ? { aside: true } : {}) })) }) }; return [repo, { ...x, now: bare(x.now), was: bare(x.was) }]; }));
+export const veiled = (all) => Object.fromEntries(Object.entries(all).map(([repo, x]) => { if (x.set !== 'held') return [repo, x]; const bare = (r) => r && { ...r, ...(r.broke ? { broke: 'not said for a held app' } : { where: {}, trouble: r.trouble ? 'the scan could not judge it' : null, findings: r.findings.map((f) => ({ key: f.key, ...(f.aside ? { aside: true } : {}) })) }) }; return [repo, { ...x, now: bare(x.now), was: bare(x.was) }]; }));
 
 // The report on a run: `all` is what --out keeps, by repository.
 export function report(all) {
