@@ -571,15 +571,15 @@ export class Scan {
   // 'unsure' when what is kept goes where the words of this screen do not show it: an effect, an attribute, another screen.
   kept(slot, v, answers, r, h) {
     if (!r || r.effect || !slot.state) return 'answer'; const was = h?.assume?.get(`=${slot.key}`);
-    const show = (x) => this.ask((m) => { m.write(slot, x); return bones(r.draw(m)); }).value ?? null; const mine = show(v);
-    return mine === null ? 'answer' : mine === show(was !== undefined ? lit(was) : slot.init ?? UNDEF) ? (this.elsewhere(slot) ? 'unsure' : 'hidden') : answers.some((x) => show(x) === mine) ? 'answer' : 'own';
+    const look = (x) => this.ask((m) => { m.write(slot, x); const tree = r.draw(m); return { bones: bones(tree), whole: treeText(tree) }; }).value; const show = (x) => look(x)?.bones ?? null; const mine = show(v); const before = look(was !== undefined ? lit(was) : slot.init ?? UNDEF);
+    return mine === null ? 'answer' : mine === before?.bones ? (look(v)?.whole !== before.whole || this.elsewhere(slot) ? 'unsure' : 'hidden') : answers.some((x) => show(x) === mine) ? 'answer' : 'own';
   }
 
   elsewhere(slot) {
     const home = slot.node?.mod && around(slot.node.mod.ast.program, slot.node); if (!home) return true; let name = null; let yes = false;
     visit(home, (n) => { if (n.type === 'VariableDeclarator' && n.init === slot.node && n.id.type === 'ArrayPattern') name = n.id.elements[0]?.name; return !name; }); if (!name) return true;
     const within = (n) => visit(n, (x) => { if (x.type === 'Identifier' && x.name === name) yes = true; return !yes; });
-    visit(home, (n) => { if (yes) return false; if ((n.type === 'CallExpression' && /^use\w*Effect$/.test(called(n).split('.').pop())) || (n.type === 'JSXAttribute' && n.value && !/^on[A-Z]/.test(n.name.name)) || (n.type === 'ReturnStatement' && /^use[A-Z]/.test(home.id?.name || ''))) within(n.type === 'JSXAttribute' ? n.value : n); return !yes; });
+    visit(home, (n) => { if (yes) return false; if ((n.type === 'CallExpression' && /^use\w*Effect$/.test(called(n).split('.').pop())) || (n.type === 'ReturnStatement' && /^use[A-Z]/.test(home.id?.name || ''))) within(n); return !yes; });
     return yes;
   }
 

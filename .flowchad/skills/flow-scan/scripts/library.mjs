@@ -2,11 +2,10 @@
 // browser, React and Preact, the request libraries, the stores. A call nobody
 // here knows is noted as unknown and never taken for an answer.
 import { spot, visit } from './source.mjs';
-import { way, BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, called, fail, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
+import { way, BROKEN, ERROR, FALSE, HINGE, NULL, PENDING, Paused, TRUE, Thrown, UNDEF, arr, bool, brief, called, fail, isFn, isLit, kindOf, lit, native, obj, ok, sym } from './machine.mjs';
 
 export const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
 const cut = (s) => brief(s, 160);
-const isFn = (v) => v && (v.k === 'fn' || v.k === 'native');
 
 // Said to nobody on the screen.
 const QUIET = /^(?:console|Sentry|posthog|analytics|logger|log|Math|JSON|performance|crypto|localStorage|sessionStorage|Intl|Reflect|Symbol|process|indexedDB|caches)\b/;
@@ -73,13 +72,9 @@ function fromLib(m, spec, name) {
   }
   // TanStack Table draws nothing itself: `flexRender`, or `<FlexRender cell={cell} />`, is asked for each cell, and which column it is of nobody knows, so it draws them all.
   if (/^@tanstack\/(?:react|preact)-table$/.test(spec)) {
-    const cells = (part, given, node) => {
-      const each = (v) => { v = v && m.settle(v); return v?.k === 'arr' ? v.items.flatMap(each) : v?.k === 'spread' ? each(v.v) : v?.k === 'cond' ? [...each(v.a), ...each(v.b)] : v?.k === 'obj' ? [m.get(v, part), ...(v.props.has('columns') ? each(m.get(v, 'columns')) : [])] : []; };
-      return arr((m.frames.findLast((f) => f.columns)?.columns || []).flatMap(each).filter((f) => isFn(f) || f?.k === 'jsx' || f?.k === 'lit').map((f) => (isFn(f) ? m.callValue(f, [given], node, null) : f)));
-    };
     if (name === 'useReactTable' || name === 'useTable') return native(name, ([o], node) => { const frame = m.frames.at(-1); if (frame && o?.k === 'obj') (frame.columns ||= []).push(opt(m, o, 'columns')); return sym(`${spec}:${name}@${spot(node)}`, { t: true }); });
-    if (name === 'flexRender') return native(name, ([x = UNDEF, given = UNDEF], node) => { const part = x.k === 'sym' && x.id.match(/\.(cell|header|footer)$/)?.[1]; return part ? cells(part, given, node) : isFn(x) ? m.callValue(x, [given], node, null) : x; });
-    if (name === 'FlexRender') return { ...native(name, ([props], node) => { const part = ['cell', 'header', 'footer'].find((n) => props.props.has(n)); return part ? cells(part, sym(`the ${part}`, { t: true }), node) : NULL; }), draws: true };
+    if (name === 'flexRender') return native(name, ([x = UNDEF, given = UNDEF], node) => { const part = x.k === 'sym' && x.id.match(/\.(cell|header|footer)$/)?.[1]; return part ? cellsOf(m, part, given, node) : m.cell(x, [given], node); });
+    if (name === 'FlexRender') return { ...native(name, () => NULL), draws: true }; // see tableCells
     if (name === 'createColumnHelper') return native(name, () => obj({ accessor: native('accessor', ([, o = obj()]) => o), ...Object.fromEntries(['display', 'group', 'columns'].map((n) => [n, native(n, ([o = obj()]) => o)])) }, { open: true, id: `${spec}:helper` }));
   }
   if (/^react-hook-form$/.test(spec) && name === 'useForm') return native(name, (a, node) => hookForm(m, a[0], node));
@@ -116,6 +111,13 @@ function fromLib(m, spec, name) {
   return null;
 }
 
+// What every column of the table at hand draws there: its `cell`, `header` or `footer`.
+function cellsOf(m, part, given, node) {
+  const each = (v) => { v = v && m.settle(v); return v?.k === 'arr' ? v.items.flatMap(each) : v?.k === 'spread' ? each(v.v) : v?.k === 'cond' ? [...each(v.a), ...each(v.b)] : v?.k === 'obj' ? [m.get(v, part), ...(v.props.has('columns') ? each(m.get(v, 'columns')) : [])] : []; };
+  return arr((m.frames.findLast((f) => f.columns)?.columns || []).flatMap(each).filter((f) => isFn(f) || f?.k === 'jsx' || f?.k === 'lit').map((f) => m.cell(f, [given], node)));
+}
+// `<FlexRender cell={cell} />`, imported or taken from the table.
+export function tableCells(m, props, node) { const part = ['cell', 'header', 'footer'].find((n) => props.props.has(n)); return part ? cellsOf(m, part, sym(`the ${part}`, { t: true }), node) : NULL; }
 function dispatcher(m) { // `dispatch(c ? one() : other())` is followed down both sides
   const d = native('dispatch', ([a = UNDEF], node) => { a = m.settle(a); return a.k === 'cond' ? m.choose(a.c, () => d.call([a.a], node), () => d.call([a.b], node)) : a.k === 'fn' || a.thunk ? m.callValue(a, [d, native('getState', () => sym('store'))], node, null) : (SHOWS.test(typeOf(a) || '') ? m.note('tell', { name: typeOf(a), args: [a.props.get('payload')?.v ?? a], node }) : m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`)); });
   return d;
