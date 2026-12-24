@@ -2101,6 +2101,39 @@ test('a server action that hands its failure back as a value: what the server re
   for (const thrown of ['const cup = await db.find(id); if (!cup) return { error: "none" }; await db.drop(id); return { success: true };', 'const user = await requireUser(); if (!user) return { error: "who" }; await db.drop(id); return { success: true };', 'try { JSON.parse(id); } catch { return { error: "bad" }; } await db.drop(id); return { success: true };', 'try { await db.drop(id); return { success: true }; } catch (e) { if (e instanceof Odd) return { error: "odd" }; throw e; }']) assert.doesNotMatch(says(thrown, shown), /server's own/, thrown);
 });
 
+// A server action that hands a result on as it came. `body` is the action, `page` what the press does.
+const RESULT = { 'src/result.ts': `export type Ok<T> = { data: T; errors?: never; ok: true };\nexport type Err = { errors: { code: string }[]; ok: false };\nexport type Result<T> = Ok<T> | Err;\nexport type Later<T> = Promise<Result<T>>;\nexport const ok = <T,>(data: T): Ok<T> => ({ ok: true, data });\nexport function err(errors): Err { return { ok: false, errors }; }`, 'src/cups.ts': `import type { Later } from './result'; import { send } from 'some-wire';\nclass Cups { async mark(id: string): Later<string> { return send(id); } async drop(id: string): Promise<string> { return send(id); } }\nexport const cups = new Cups();` };
+const handsOn = (app, scan) => (body, page, more = '') => {
+  app({ ...RESULT, 'src/act.ts': `'use server';\nimport { db, auth, update, revalidatePage } from './db'; import { cups } from './cups'; import { err, ok } from './result';\nexport async function dropCup(id) { ${body} }`, 'src/Cup.tsx': `'use client'; import { useState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\nexport function Cup() { const [busy, setBusy] = useState(false); const [st, setSt] = useState(null); return <><button disabled={busy} onClick={async () => { ${page} }}>Delete cup</button>${more}</>; }` }, { next: '15', react: '19', sonner: '1' });
+  return scan().findings;
+};
+const TESTED = 'const token = await getAccessToken(); if (!token) return err([{ code: "WHO" }]); const r = await db.cupDrop(id); if (!r.ok) { return r; } const session = await auth(); await update({ ...session, cup: null }); await revalidatePage("/cups"); return r;';
+const SHOWS = "const r = await dropCup(1); if (!r.ok) { toast.error('No'); return; } toast.success('Gone');";
+test('a server action that hands on the result of its work: an error it answers with is told, a lost connection is not', ({ app, scan }) => {
+  const run = handsOn(app, scan); const says = (body, page = SHOWS) => only(run(body, page), 'quiet').says; const net = /: if the connection fails, nothing on the screen says so; the server's own errors are shown\.$/; const strong = /: if the request fails, nothing on the screen says so\.$/;
+  assert.match(says(TESTED), net);
+  assert.match(says(TESTED, "const r = await dropCup(1); if (!r.ok) { r.errors.forEach(({ code }) => { toast.error(code); }); return; } toast.success('Gone');"), /: if the connection fails, /);
+  assert.match(says('const r = await db.cupDrop(id); if (r.ok) { await revalidatePage("/cups"); } return r;'), net);
+  assert.match(says('const r = await db.cupDrop(id); if (r.ok) return ok(1); return r;'), net);
+  assert.match(says('try { await db.cupDrop(id); return ok(1); } catch { return err([]); }'), net); // made by a helper
+  assert.match(says('const r = await cups.mark(id); return r;'), net); // the type of what it calls says that it can be refused
+  assert.match(run(TESTED, `setBusy(true); ${SHOWS.replace('return;', 'setBusy(false); return;')} setBusy(false);`).find((f) => f.kind === 'stuck').says, /: if the connection fails, the button stays switched off.*the server's own errors are shown\.$/);
+  // Nothing known of its errors, or nobody who looks at them: as strong as before.
+  for (const body of ['const r = await cups.drop(id); return r;', 'const r = await db.cupDrop(id); return r;', 'const r = await db.cupDrop(id); if (!r.ok) throw new Error("no"); return r;', 'const r = await db.cupDrop(id); if (!r.ok) return r; await db.sendMail(id); return r;', 'let r = await db.cupDrop(id); if (!r.ok) r = await db.cupDrop(id); return r;']) assert.match(says(body), strong, body);
+  for (const page of ['await dropCup(1);', "const r = await dropCup(1); toast.success('Gone'); setSt(r.data);", 'const r = await dropCup(1); if (r.data) setSt(r.data);']) for (const body of [TESTED, 'const r = await cups.mark(id); return r;']) { const all = run(body, page, '{st && <p>{st.name}</p>}').map((f) => f.says).join(); assert.match(all, /fails/, page); assert.doesNotMatch(all, /connection|server's own/, page); }
+});
+test('a server action with two errors: shown for one of them is not shown', ({ app, scan }) => {
+  const run = handsOn(app, scan); const two = 'const a = await db.cupDrop(id); if (!a.ok) return { success: false, error: "a" }; const b = await db.cupMark(id); if (!b.ok) return { success: false, reason: "b" }; return { success: true };';
+  const f = only(run(two, 'const r = await dropCup(1); if (r.error) toast.error(r.error);'), 'quiet'); assert.doesNotMatch(f.says, /server's own errors are shown/);
+  assert.match(only(run(two, "const r = await dropCup(1); if (!r.success) toast.error('No');"), 'quiet').says, /server's own errors are shown/);
+});
+test('a server action behind useActionState or a wrapper of a package', ({ app, scan }) => {
+  const form = (act, page) => { app({ ...RESULT, 'src/act.ts': `'use server';\nimport { db, auth, update, revalidatePage } from './db'; import { err } from './result'; import { client } from 'some-safe-actions';\n${act}`, 'src/Cup.tsx': `'use client'; import { useActionState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\n${page}` }, { next: '15', react: '19', sonner: '1', 'some-safe-actions': '1' }); return scan().findings.map((f) => f.says).join('\n'); };
+  const state = (shown) => `export function Cup() { const [st, act] = useActionState(dropCup, null); return <form action={act}>${shown}<button>Delete cup</button></form>; }`; const act = `export async function dropCup(was, id) { ${TESTED} }`;
+  assert.match(form(act, state('{st && !st.ok && <p>Could not delete it.</p>}')), /connection fails.*server's own errors are shown/); assert.doesNotMatch(form(act, state('')), /server's own errors/);
+  assert.doesNotMatch(form(`export const dropCup = client.action(async (id) => { ${TESTED} });`, `export function Cup() { return <button onClick={async () => { ${SHOWS} }}>Delete cup</button>; }`), /server's own errors/);
+});
+
 test('words: a query that asks again, a load after a save, a list by its choices', ({ app, scan }) => {
   const q = (more) => { app(`import { useQuery } from '@tanstack/react-query';\nexport function Cups() { const { data } = useQuery({ queryKey: ['cups'], queryFn: async () => { const r = await fetch('/api/cups'); if (!r.ok) throw new Error('no'); return r.json(); }${more} }); if (!data) return <p>Loading…</p>; return <p>{data.name}</p>; }`, { react: '19', '@tanstack/react-query': '5' }); return only(scan().findings, 'stuck').says; };
   assert.match(q(''), /for good/); assert.match(q(', refetchInterval: false'), /for good/); assert.match(q(', refetchInterval: 5000'), /while it keeps asking\. Nothing says it failed/); assert.doesNotMatch(q(', refetchInterval: (x) => (x ? false : 900)'), /for good/);
