@@ -1008,10 +1008,10 @@ export class Machine {
     const all = (f.node.outcomes ??= { is: outcomes(f, this) }).is; if (!all) return {};
     const id = this.answerId(node); const plain = (v) => (v.type === 'NullLiteral' ? NULL : /^(?:Boolean|Numeric|String)Literal$/.test(v.type) ? lit(v.value) : v.type === 'ArrayExpression' && !v.elements.length ? arr([]) : v.name === 'undefined' ? UNDEF : null);
     const said = (o, k) => { const p = o.properties.find((x) => (x.key.name ?? x.key.value) === k); if (!p) return o.rest ? sym('not known') : UNDEF; const v = plain(bare(p.value)); return /^errors?$/.test(k) ? ERROR : v && v.k === 'lit' && typeof v.v !== 'string' ? v : /message|reason|detail/i.test(k) ? sym('the error.message', { t: true, err: true }) : sym(`the error.${k}`); };
-    const rest = all.bad.some((o) => o.rest); const bad = obj(rest ? { error: ERROR, errors: ERROR, data: UNDEF } : {}, { open: rest, id: 'the error' });
+    const rest = all.bad.some((o) => o.rest); const bad = obj(rest ? { error: ERROR, errors: ERROR, data: MISSING } : {}, { open: rest, id: 'the error' });
     for (const k of new Set(all.bad.flatMap((o) => o.properties.map((p) => p.key.name ?? p.key.value)))) { const vs = all.bad.map((o) => said(o, k)); bad.props.set(k, { v: vs.every((v) => this.ser(v) === this.ser(vs[0])) ? vs[0] : sym(`the error.${k}`) }); } // what only some of them have is not known
     if (!all.good.length) return { http: bad, value: UNDEF, none: UNDEF };
-    const names = new Set(all.good.flatMap((o) => o.properties.map((p) => p.key.name ?? p.key.value))); const good = {};
+    const names = new Set(all.good.flatMap((o) => o.properties.map((p) => p.key.name ?? p.key.value))); const good = {}; for (const k of names) if (!bad.props.has(k)) bad.props.set(k, { v: MISSING });
     for (const k of names) { const vs = all.good.map((o) => { const p = o.properties.find((x) => (x.key.name ?? x.key.value) === k); return p ? plain(bare(p.value)) : o.rest ? null : UNDEF; }); good[k] = vs.every((v) => v && this.ser(v) === this.ser(vs[0])) ? vs[0] : sym(`${id}.${k}`, all.good.length === 1 ? { t: true } : {}); }
     return { http: bad, value: obj(good, { id, open: all.good.some((o) => o.rest) }) };
   }
