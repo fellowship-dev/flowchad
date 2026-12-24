@@ -2079,16 +2079,36 @@ test('a press whose good run ends in the same catch is a doubt', ({ app, scan })
 });
 
 test('what is drawn only where two things hold is pressed with each of them known', ({ app, scan }) => {
-  const page = (shown) => app({ 'src/P.tsx': `import { useParams } from 'react-router-dom'; export function P() { const { id } = useParams(); const send = async () => { if (id === 'new') { await fetch('/api/create', { method: 'POST' }); return; } try { const r = await fetch('/api/send', { method: 'POST' }); if (!r.ok) throw 1; } catch { alert('No'); } }; return ${shown}; }` });
+  const page = (shown) => app({ 'src/P.tsx': `import { useParams } from 'react-router-dom'; export function P() { const { id, ok } = useParams(); const send = async () => { if (id === 'new') { await fetch('/api/create', { method: 'POST' }); return; } try { const r = await fetch('/api/send', { method: 'POST' }); if (!r.ok) throw 1; } catch { alert('No'); } }; return ${shown}; }` });
   page("id && id !== 'new' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
   page("!id || id === 'new' ? <p>Empty</p> : <button onClick={send}>Send</button>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
+  page("<>{ok && id && id !== 'new' && <button onClick={send}>Send</button>}</>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
+  page("!ok || !id || id === 'new' ? <p>Empty</p> : <button onClick={send}>Send</button>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
+  page("ok && id === 'edit' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
   page("id && id !== 'old' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.equal(scan().findings.filter((f) => f.kind === 'quiet').length, 1);
+});
+
+test('a button that shows only a picture when it sends goes by its other words, and still cannot be undone', ({ app, scan }) => {
+  app("import { useState } from 'react'; import { Check } from 'kit'; export function L() { const [sure, setSure] = useState(false); return <button onClick={async () => { if (!sure) { setSure(true); return; } await fetch('/api/cup', { method: 'DELETE' }); }}>{sure ? <Check /> : 'Delete cup'}</button>; }", { react: '19', kit: '1' });
+  const f = scan().findings.find((x) => x.kind === 'quiet'); assert.match(f.says, /^Pressing “Delete cup”/); assert.equal(f.final, true);
+});
+
+test('a menu item is chosen and a whiteboard is used; a calendar and a search box are fields', ({ app, scan }) => {
+  const says = (tag) => { app(`import * as Kit from 'kit'; import { MenuItem, Board, Calendar, CommandInput, BoxPrimitive } from 'kit';\nexport const L = () => <main>${tag.replace('!', "={async (v) => { await fetch('/api/x', { method: 'PUT', body: v }); }}")}</main>;`, { react: '19', kit: '1' }); return scan().findings.find((x) => x.kind === 'quiet').says; };
+  assert.match(says('<MenuItem onSelect!>Leave</MenuItem>'), /^Choosing “Leave”/); assert.match(says('<Board onChange! />'), /^Using <Board>/); assert.match(says('<Calendar onChange! />'), /^Changing this field/); assert.match(says('<CommandInput onSelect! />'), /^Changing this field/); assert.match(says('<BoxPrimitive.Root onValueChange! />'), /^Using <Box>/);
+});
+
+test('a link to a place on the page is no page', ({ app, scan }) => {
+  const dead = (router, use) => { app({ 'src/App.tsx': `import { ${router} as Router, Routes, Route, Link } from 'react-router-dom';\nexport const App = () => <Router><Link to="/a">A</Link>${use}<Routes><Route path="/a" element={<p>a</p>} /><Route path="/b" element={<p>b</p>} /><Route path="/c" element={<p>c</p>} /></Routes></Router>;` }, { react: '19', 'react-router-dom': '6' }); return scan().findings.filter((f) => f.kind === 'link').length; };
+  assert.equal(dead('BrowserRouter', '<a href="#/zed">Z</a>'), 0); assert.equal(dead('HashRouter', '<a href="#/zed">Z</a>'), 1); assert.equal(dead('BrowserRouter', '<Link to="/zed">Z</Link>'), 1);
 });
 
 test('a component drawn alone has the functions that every place gives it', ({ app, scan }) => {
   const rail = "export function Rail({ onSend }) { const go = async () => { if (onSend) { onSend('x'); return; } try { await fetch('/api/x', { method: 'POST' }); } catch {} }; return <button onClick={go}>Send</button>; }";
-  const page = (two = '') => app({ 'src/Rail.tsx': rail, 'src/Page.tsx': `import { Rail } from './Rail';\nexport const Page = () => <main><Rail onSend={async (p) => { try { const r = await fetch('/api/p', { method: 'POST', body: p }); if (!r.ok) throw 1; } catch { alert('No'); } }} />${two}</main>;` });
-  page(); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []); for (const other of ['<Rail />', '<Show as={Rail} />']) { page(other); assert.equal(scan().findings.find((f) => f.kind === 'quiet')?.line, 1); }
+  const silent = (other = '', use = '', page = '') => { app({ 'src/Rail.tsx': rail, 'src/Page.tsx': `import { Rail } from './Rail';\nexport const Page = () => <main><Rail onSend={async (p) => { try { const r = await fetch('/api/p', { method: 'POST', body: p }); if (!r.ok) throw 1; } catch { alert('No'); } }} />${page}</main>;`, 'src/Other.tsx': `import { Rail } from './Rail'; ${use}\nexport const Other = () => <main><p>Other</p>${other}</main>;` }, { react: '19', kit: '1' }); return scan().findings.some((f) => f.kind === 'quiet' && f.file === 'src/Rail.tsx'); };
+  assert.equal(silent(), false);
+  assert.equal(silent('<Rail />'), true); assert.equal(silent('<Side />', "import { Rail as Side } from './Rail';"), true); assert.equal(silent('<Kit.Rail />', "import * as Kit from './Rail';"), true); // drawn without it
+  for (const use of ["import { show } from 'kit'; export const open = () => show(Rail);", "import { withAuth } from 'kit'; export default withAuth(Rail);", 'export const steps = [Rail];', 'export const kinds = { rail: Rail as any };', 'const Again = Rail;', "const Late = lazy(() => import('./Rail'));"]) assert.equal(silent('', use), true, use); // handed on: who draws it, and with what, is not to be seen
 });
 
 test('a button is named as it is drawn when it sends', ({ app, scan }) => {

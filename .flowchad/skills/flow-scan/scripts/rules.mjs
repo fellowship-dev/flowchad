@@ -194,25 +194,33 @@ export class Scan {
   // ---------- the pieces that draw ----------
 
   // The functions that every place of this app that draws a component writes out for it: drawn alone, it has them too, so
-  // `if (onSend) { onSend(x); return; }` is no fork. By name, and only where one component has that name.
-  handed() {
-    const uses = new Map(); const made = new Map();
-    for (const mod of this.repo.modules.values()) { for (const [name, s] of mod.env?.vars || []) if (!s.from && s.v?.k === 'fn' && /^[A-Z]/.test(name)) made.set(name, (made.get(name) || 0) + 1);
-      visit(mod.ast.program, (n, up) => { if (n.type === 'Identifier' && /^[A-Z]/.test(n.name) && ((up?.type === 'ObjectProperty' && up.value === n) || up?.type === 'JSXExpressionContainer' || (up?.type === 'CallExpression' && up.arguments[0] === n && /createElement$/.test(called(up))))) uses.set(n.name, new Set()); // handed on as it is, to a router say: nobody gives it anything there
-        if (n.type !== 'JSXOpeningElement' || n.name.type !== 'JSXIdentifier' || !/^[A-Z]/.test(n.name.name)) return true;
-        const here = new Set(n.attributes.filter((a) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(a.name.name) && /^(?:ArrowFunction|Function)Expression$/.test(a.value?.expression?.type)).map((a) => a.name.name)); const was = uses.get(n.name.name);
-        uses.set(n.name.name, was ? new Set([...was].filter((x) => here.has(x))) : here); return true; }); }
-    return (label) => Object.fromEntries(made.get(label) === 1 ? [...uses.get(label) || []].map((n) => [n, sym(`props of ${label}.${n}`, { t: true })]) : []);
+  // `if (onSend) { onSend(x); return; }` is no fork. None for a component that is used in any other way than as a tag:
+  // who draws it then, and with what, is not to be seen.
+  alwaysGiven() {
+    const uses = new Map(); const loose = new Set(); const names = new Set(); const files = new Set(); const { modules } = this.repo;
+    const tops = (mod) => mod.env?.vars || new Map(); const made = (mod, name) => { const s = tops(mod).get(name); const v = s && (s.from ? this.m.read(s, name) : s.v); return v?.k === 'fn' ? v.node : null; };
+    for (const mod of modules.values()) visit(mod.ast.program, (n, up) => {
+      if (n.type === 'JSXOpeningElement') {
+        if (n.name.type === 'JSXMemberExpression') { names.add(n.name.property.name); return true; }
+        const f = /^[A-Z]/.test(n.name.name || '') && made(mod, n.name.name); if (!f) return true;
+        const here = new Set(n.attributes.filter((a) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(a.name.name) && /^(?:ArrowFunction|Function)Expression$/.test(a.value?.expression?.type)).map((a) => a.name.name)); const was = uses.get(f);
+        uses.set(f, was ? new Set([...was].filter((x) => here.has(x))) : here);
+      } else if (n.type === 'ImportExpression' || (n.type === 'CallExpression' && n.callee.type === 'Import')) { const from = this.repo.resolve(mod, (n.source || n.arguments[0])?.value || ''); if (from) files.add(from); } else if (/^(?:Import|Export)\w*Specifier$/.test(n.type)) {
+        return false; // under another name it is still the same function
+      } else if (n.type === 'Identifier' && /^[A-Z]/.test(n.name) && !(up?.id === n || up?.type === 'ExportDefaultDeclaration' || /^TS(?:TypeQuery|TypeReference|QualifiedName)$/.test(up?.type) || (/MemberExpression$/.test(up?.type) && !up.computed) || (up?.type === 'ObjectProperty' && up.key === n && !up.shorthand && !up.computed))) { const f = made(mod, n.name); if (f) loose.add(f); }
+      return true;
+    });
+    return (f, label) => Object.fromEntries(loose.has(f.node) || names.has(label) || files.has(f.node.mod) ? [] : [...uses.get(f.node) || []].map((n) => [n, sym(`props of ${label}.${n}`, { t: true })]));
   }
 
   roots() {
-    const out = []; const done = new Set(); const given = this.handed();
+    const out = []; const done = new Set(); const always = this.alwaysGiven();
     for (const mod of this.repo.modules.values()) for (const [name, s] of mod.env?.vars || []) {
       const f = s.v; if (s.from || f?.k !== 'fn' || f.lazy || done.has(f.node) || f.node.mod !== mod) continue;
       const label = f.node.id?.name || f.name || (name === '*default*' ? mod.file.split('/').pop().replace(/\.\w+$/, '') : name);
       if (!/^[A-Z]/.test(name === '*default*' ? 'D' : name) || !draws(f)) continue;
       done.add(f.node);
-      out.push({ name: label, node: f.node, f, draw: (m) => m.drawComponent(f, obj(given(label), { open: true, id: `props of ${label}` }), f.node) });
+      out.push({ name: label, node: f.node, f, draw: (m) => m.drawComponent(f, obj(always(f, label), { open: true, id: `props of ${label}` }), f.node) });
     }
     const n = new Map();
     for (const r of this.m.roots) { // effects that draw by hand
@@ -711,7 +719,7 @@ export class Scan {
     const net = heard.shown; const also = net === true ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
     const own = heard.several && split(q.of || called(here).split('.').pop()).toLowerCase(); const which = own && !PLAIN.test(own) ? `“${own}”` : ''; // which of the requests the press sends
     const server = how === 'http' ? `the server answers ${which ? `${which} ` : ''}with an error` : /clipboard/.test(q.what) ? 'the browser refuses' : `${which || 'the request'} fails`; const cut = `the connection fails${which ? ` during ${which}` : ''}`; const quiet = net ? cut : server; // where a server's error is told, or does no harm, only the connection is named
-    const label = labelOf(h, q); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL_CALL.test(split(inner || h.fn.name || '')));
+    const label = labelOf(h, q); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL.test(split(labelOf(h))) || FINAL_CALL.test(split(inner || h.fn.name || '')));
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), usedAt: feature(q, h), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
     const reads = !q.write; const clip = /clipboard/.test(q.what); const home = homeOf(base.node) || (h.fn.node?.mod ? h.fn.node : base.node);
     if (heard.bad) { this.add({ ...base, rule: 1, kind: 'body', harm: 3, says: `${what}: when ${server}, the error is kept as if it were the answer.`, node: here, sure: 'medium', key: `body ${spot(here)}` }); return; }
@@ -891,7 +899,7 @@ const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = fals
 // What is drawn when the request is sent: a button that says “Update” or “Activate” by the state that also decides what it does.
 const drawnAt = (tree, given) => tree.flatMap((n) => (n.t === 'if' && typeof given.get(n.c?.key) === 'boolean' ? drawnAt(given.get(n.c.key) !== !!n.c.neg ? n.a : n.b, given) : n.kids ? [{ ...n, kids: drawnAt(n.kids, given) }] : [n]));
 function labelOf(h, q) {
-  if (!h.label && h.el?.t === 'el' && q?.given?.size) h = { ...h, el: { ...h.el, kids: drawnAt(h.el.kids, q.given) } };
+  if (!h.label && h.el?.t === 'el' && q?.given?.size) { const then = labelOf({ ...h, el: { ...h.el, kids: drawnAt(h.el.kids, q.given) } }); if (then) return then; } // a picture then: it goes by its other words
   if (h.label) return h.label;
   if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = nodes(h.el.kids, (n) => /button|submit/i.test(n.name)).filter((n) => !/^(?:button|reset)$/.test(n.props?.get('type')?.v)).pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } const all = words(h.el.kids).filter((w) => !BUSY_WORD.test(w.s)); if (/change|select|value/i.test(h.attr) && all.length > 1) return v('aria-label') || v('label') || v('placeholder') || ''; /* the choices of a list are not its name */ return (all.find((w) => !DONE.test(w.s)) || all[0])?.s /* “Copy”, not the “Copied” it turns into */ || v('aria-label') || v('label') || v('title') || ''; }
   return '';
@@ -900,8 +908,8 @@ function press(h, q) {
   const said = q && split(q.of || called(where(q, h)).split('.').pop()).toLowerCase(); const does = said && !PLAIN.test(said) && !h.fn.name ? ` (“${said}”)` : ''; // no words on it: what it asks for tells it from its neighbours
   const s = labelOf(h, q); const short = s.length > 48 ? `${s.slice(0, 45)}…` : s;
   if (h.attr === 'onSubmit' || h.attr === 'onsubmit') return short ? `Sending the form with “${short}”` : 'Sending this form';
-  const kind = h.el?.t === 'el' && !h.el.host && !/input|field|select|picker|combo|radio|check|switch|toggle|slider|area|editor|form|control/i.test(h.el.name || '') ? h.el.name : ''; // a menu item is chosen and a whiteboard is used: neither is a field
-  if (h.attr === 'onSelect' && /item|option|command/i.test(h.el?.name || '')) return short ? `Choosing “${short}”` : `Choosing an item${does}`;
+  const kind = h.el?.t === 'el' && !h.el.host && !/input|field|select|picker|combo|radio|check|switch|toggle|slider|area|editor|form|control|complete|listbox|rating|calendar|date|time/i.test(h.el.name || '') ? (h.el.name || '').replace(/Primitive(?=\.|$)/, '').replace(/\.Root$/, '') : ''; // a menu item is chosen and a whiteboard is used: neither is a field
+  if (h.attr === 'onSelect' && /(?:item|option|command)$/i.test(h.el?.name || '')) return short ? `Choosing “${short}”` : `Choosing an item${does}`;
   if (/change|select|toggle|value/i.test(h.attr)) return short ? `Changing “${short}”` : kind ? `Using <${kind}>${does}` : `Changing this field${does}`;
   if (h.attr === 'effect') return 'What this screen sends without a button';
   if (/key/i.test(h.attr)) return 'Pressing a key here';
