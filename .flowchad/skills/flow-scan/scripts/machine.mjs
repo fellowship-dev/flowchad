@@ -138,7 +138,9 @@ export class Machine {
     const may = (e) => ({ ...e, may: true });
     this.log.push(...a.events.map(may), ...b.events.map(may));
   }
-  unwritten(slot) { return slot.state && this.initial ? slot.init : slot.key ? sym(slot.key) : UNDEF; }
+  // `initial` is 'own' where only what the component keeps itself is as it starts: a store has lived longer than the screen.
+  starts(slot) { return this.initial && !(slot.shared && this.initial === 'own'); }
+  unwritten(slot) { return slot.state && this.starts(slot) ? slot.init : slot.key ? sym(slot.key) : UNDEF; }
 
   // Both sides of a condition nobody can know, as one value.
   choose(c, yes, no) {
@@ -283,7 +285,7 @@ export class Machine {
     if (slot.top) this.reads?.add(slot);
     return slot.v === undefined ? sym(name) : slot.v;
   }
-  readState(slot) { this.reads?.add(slot); return slot.v !== null ? slot.v : this.initial ? slot.init : slot.sym ?? (slot.sym = sym(slot.key)); }
+  readState(slot) { this.reads?.add(slot); return slot.v !== null ? slot.v : this.starts(slot) ? slot.init : slot.sym ?? (slot.sym = sym(slot.key)); }
   setState(slot, v, node) { this.write(slot, v); this.note('state', { slot, val: v, node }); }
 
   load(mod) {
@@ -871,7 +873,7 @@ export class Machine {
   // One call that leaves this machine. `how` a chosen one ends is the scan's question.
   request({ node, what, url, path = null, data = null, write = false, value = null, http = null, none = null, err = null, bad = ERROR, verb = '', aside = false }) {
     const key = this.stack.map((n) => spot(n)).join('>') || spot(node);
-    this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, frames: this.frames.slice() });
+    this.note('request', { key, node, what, url, path, data, write, verb, aside: aside || !!this.warm, http: !!http, frames: this.frames.slice(), given: this.assume });
     const full = sym(this.answerId(node), { t: true, full: true });
     if (this.mode?.key !== key) return ok(value ?? full);
     if (this.hit.v && this.mode.how === 'pause') return ok(value ?? full);

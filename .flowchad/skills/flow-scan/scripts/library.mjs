@@ -57,7 +57,7 @@ function fromLib(m, spec, name) {
   if (spec === 'swr' || spec === 'swr/infinite') return name === 'mutate' ? again : native(name, (a, node) => swr(m, a, node));
   if (STORE.test(spec)) return /^create(?:WithEqualityFn|Store)?$/.test(name) ? store(m) : native(name, ([f]) => f ?? UNDEF);
   if (spec.startsWith('jotai')) {
-    if (name === 'atom') return native(name, ([init = NULL], node) => (init.k === 'fn' ? sym(`atom@${spot(node)}`) : { k: 'atom', slot: m.stateSlot(spot(node), m.naming, init) }));
+    if (name === 'atom') return native(name, ([init = NULL], node) => (init.k === 'fn' ? sym(`atom@${spot(node)}`) : { k: 'atom', slot: Object.assign(m.stateSlot(spot(node), m.naming, init), { shared: true }) }));
     const set = (a) => native('set', ([v = UNDEF], node) => { if (a.k === 'atom') m.setState(a.slot, isFn(v) ? m.callValue(v, [m.readState(a.slot)], node, null) : v, node); else m.note('unknown', { name: 'set', node }); return UNDEF; });
     const read = (a) => (a.k === 'atom' ? m.readState(a.slot) : sym(`value of ${m.ser(a)}`));
     if (name === 'useAtom') return native(name, ([a]) => arr([read(a), set(a)]));
@@ -365,7 +365,7 @@ function store(m) {
     });
     const get = native('get', () => state);
     const first = m.callValue(make, [set, get, sym('store api', { t: true })], node, null);
-    if (first.k === 'obj') for (const [n, s] of first.props) { const v = m.readSlot(s); state.props.set(n, isFn(v) ? { v } : m.stateSlot(`${spot(node)}.${n}`, n, v)); }
+    if (first.k === 'obj') for (const [n, s] of first.props) { const v = m.readSlot(s); state.props.set(n, isFn(v) ? { v } : Object.assign(m.stateSlot(`${spot(node)}.${n}`, n, v), { shared: true })); }
     const use = native('store', ([pick], at) => (isFn(pick) ? m.callValue(pick, [state], at, null) : state));
     use.props = new Map([['getState', { v: get }], ['setState', { v: set }], ['subscribe', { v: native('subscribe', () => native('off', () => UNDEF)) }], ['use', { v: obj({}, { open: true, id: 'store.use' }) }]]);
     return use;

@@ -1456,6 +1456,19 @@ export default function Orders() { const [list, setList] = useState([]); const [
   assert.deepEqual(r.read.left.filter((l) => l.why === 'generated').map((l) => l.where), [['src/other.gen.ts']]); assert.equal(r.read.asks, r.read.followed);
 });
 
+test('what a screen loads once somebody is signed in is followed, though the store starts with nobody', ({ put, scan }) => {
+  put('package.json', { dependencies: { react: '19', zustand: '5' } });
+  put('src/auth.ts', "import { create } from 'zustand'; export const useAuth = create((set) => ({ status: 'loading', user: null, signIn: (user) => set({ status: 'in', user }) }));");
+  const page = (caught) => `import { useEffect, useState } from 'react'; import { useAuth } from './auth';
+export default function Orders() { const signedIn = useAuth((s) => s.status === 'in'); const [list, setList] = useState([]); const [busy, setBusy] = useState(true); const [error, setError] = useState(false);
+  useEffect(() => { let on = true; if (!signedIn) { setBusy(false); return; } setBusy(true); setError(false);
+    fetch('/api/orders').then((r) => { if (!r.ok) throw new Error('no'); return r.json(); }).then((d) => { if (on) setList(d); }).catch(() => { if (on) { ${caught} } }).finally(() => { if (on) setBusy(false); });
+    return () => { on = false; }; }, [signedIn]);
+  return signedIn && busy ? <p>Loading</p> : error ? <p>Could not load your orders. Try again.</p> : list.length === 0 ? <p>No orders yet</p> : <ul>{list.map((o) => <li key={o.id}>{o.name}</li>)}</ul>; }`;
+  put('src/Orders.tsx', page('setError(true);')); let r = scan(); assert.deepEqual(r.findings.map((f) => f.says), []); assert.equal(r.read.followed, 1);
+  put('src/Orders.tsx', page('')); r = scan(); assert.deepEqual(r.findings.map((f) => /No orders yet/.test(f.says)), [true], JSON.stringify(r.unsure));
+});
+
 test('an app it does not understand is said to be so, and the exit is not zero', ({ dir, put, run }) => {
   const says = (re) => { const r = run(); assert.equal(r.status, 1, r.stdout); assert.match(r.stdout, re); assert.doesNotMatch(r.stdout, /None of/); };
   says(/No JavaScript or TypeScript was read/);

@@ -378,18 +378,19 @@ export class Scan {
   loadsOf(r) {
     if (r.effect || !r.effects) return;
     for (const e of r.effects.filter((x) => x.frames.length <= 1)) {
-      const start = (mode, then, initial = true) => this.ask((m) => {
+      const start = (mode, then, initial = true, given = null) => this.ask((m) => {
         const tree = then ? r.draw(m) : null; void tree; const mine = then ? m.effects.find((x) => spot(x.node) === spot(e.node)) || e : e;
         m.log.length = 0; let out; try { const p = m.callValue(mine.fn, [], e.node, null); out = p; } catch (x) { if (!(x instanceof Thrown || x instanceof Paused)) throw x; }
-        const n = m.log.length; m.mode = null; m.assume = new Map();
+        const n = m.log.length; m.mode = null; m.assume = new Map(given);
         const after = then ? r.draw(m) : []; m.log.length = n;
         return { after, out };
-      }, { mode, initial });
+      }, { mode, initial, assume: given || undefined });
       const first = start(null); const asked = unique(first.log.filter((x) => x.type === 'request'));
       for (const q of asked) {
         if (this.late()) return; this.seen.requests.add(spot(where(q))); this.mark(q);
-        const runs = {}; let big = false;
-        for (const [n, mode] of [['error', 'fail'], ['pending', 'pause'], ['none', 'none'], ['full', 'full']]) { const g = start({ key: q.key, how: mode }, true); if (g.tooMuch || !g.value) { big = true; break; } runs[n] = g; }
+        const runs = {}; let big = false; let from = []; // where a store still as it starts keeps the request back (nobody signed in yet), it is taken as the request found it
+        const met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch && start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given];
+        for (const [n, mode] of [['error', 'fail'], ['pending', 'pause'], ['none', 'none'], ['full', 'full']]) { const g = n === 'error' && !from.length ? met : start({ key: q.key, how: mode }, true, ...from); if (g.tooMuch || !g.value) { big = true; break; } runs[n] = g; }
         if (big) { this.unsureOf('a component too large to work through', q); continue; }
         if (this.lost(runs.error, q)) continue;
         const heard = this.heard(runs.error, runs.full, r);
