@@ -57,14 +57,6 @@ test('a script a skill tells people to run lies in that skill\'s folder, or goes
   }
 });
 
-test('the locales of a Next.js config, of a folder, and none', () => {
-  const DETECT = path.join(SKILLS, 'flowchad-setup', 'scripts', 'detect-i18n.sh');
-  const found = (files) => { const dir = tmp(); for (const [f, s] of Object.entries(files)) { plant(dir, f); fs.writeFileSync(path.join(dir, f), s); } return spawnSync('bash', [DETECT, dir], { encoding: 'utf8' }).stdout.trim(); };
-  assert.equal(found({ 'next.config.js': "module.exports = {\n  i18n: {\n    locales: ['en', 'es'],\n    defaultLocale: 'en',\n  },\n};" }), 'en es');
-  assert.equal(found({ 'next.config.mjs': 'export default { reactStrictMode: true };', 'messages/en.json': '{}', 'messages/pt-BR.json': '{}' }), 'en pt-BR');
-  assert.equal(found({ 'package.json': '{}' }), 'en');
-});
-
 // Claude Code replaces $0, $1, ... in skill text with the skill's arguments (zero-based), code
 // blocks included, so `/flow-reproduce 42` would turn awk's $0 into 42. Shipped scripts are
 // not substituted: positional parameters belong there.
@@ -133,6 +125,14 @@ for (const shell of shells) {
     assert.notEqual(r.status, 0);
   });
 }
+
+test('the locales of a Next.js config, of a folder, and none', () => {
+  const DETECT = path.join(SKILLS, 'flowchad-setup', 'scripts', 'detect-i18n.sh');
+  const found = (files) => { const dir = tmp(); for (const [f, s] of Object.entries(files)) { plant(dir, f); fs.writeFileSync(path.join(dir, f), s); } return spawnSync('bash', [DETECT, dir], { encoding: 'utf8' }).stdout.trim(); };
+  assert.equal(found({ 'next.config.js': "module.exports = {\n  i18n: {\n    locales: ['en', 'es'],\n    defaultLocale: 'en',\n  },\n};" }), 'en es');
+  assert.equal(found({ 'next.config.mjs': 'export default { reactStrictMode: true };', 'messages/en.json': '{}', 'messages/pt-BR.json': '{}' }), 'en pt-BR');
+  assert.equal(found({ 'package.json': '{}' }), 'en');
+});
 
 test('this checkout resolves every script the skills look up', () => {
   const asked = new Set(docs.flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/flowchad_skill ([a-z][\w./-]+)/g)].map((m) => m[1])));
