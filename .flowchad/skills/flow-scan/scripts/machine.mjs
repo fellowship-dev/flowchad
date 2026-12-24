@@ -21,6 +21,7 @@ export const fail = (v) => ({ k: 'promise', s: 'fail', v, f: true });
 export const PENDING = { k: 'promise', s: 'pending', v: UNDEF, f: false };
 export const ERROR = sym('the error', { t: true, err: true, whole: true });
 // Whatever is made of a failure keeps these words in its name, so a condition on it can be told from any other.
+const CLIENTS = /(?:^|\.|[a-z])(?:[cC]lient|[aA]pi|API|[sS]dk|SDK|[sS]ervice|[rR]epository|[bB]ackend|[gG]ateway)\b(?<!query[cC]lient)/; // what a thing is called that asks a server
 export const HINGE = /the error|error@/;
 
 export class Thrown { constructor(value, crash = null) { this.value = value; this.crash = crash; } }
@@ -258,7 +259,7 @@ export class Machine {
       case 'empty': return `none:${v.id}`;
       case 'cond': if (v.short) { this.bulk += v.size; return v.short; } return deep > 6 ? `?${v.c.key}` : `(${v.c.key}?${this.ser(v.a, deep + 1)}:${this.ser(v.b, deep + 1)})`;
       case 'arr': return deep > 4 ? '[…]' : `[${v.items.map((x) => this.ser(x, deep + 1)).join(',')}${v.open ? '…' : ''}]`;
-      case 'obj': return deep > 3 || v.cls ? `{${v.id || v.cls?.name || '…'}}` : `{${[...v.props].map(([n, s]) => `${n}:${s.get ? 'get' : this.ser(s.v, deep + 1)}`).join(',')}${v.open ? `…${v.id || ''}` : ''}}`;
+      case 'obj': return deep > 3 || v.cls ? `{${v.id || v.cls?.name || '…'}}` : `{${[...v.props].map(([n, s]) => `${n}:${s.get && !s.v ? 'get' : this.ser(s.v ? this.readSlot(s) : s.v, deep + 1)}`).join(',')}${v.open ? `…${v.id || ''}` : ''}}`;
       case 'fn': return `fn@${spot(v.node)}`;
       case 'native': return `native ${v.name}`;
       case 'jsx': return `<${v.name} ${[...v.props].map(([n, p]) => `${n}=${this.ser(p, deep + 1)}`).join(' ')}>${deep > 5 ? '…' : this.ser(v.children, deep + 1)}</>`;
@@ -569,9 +570,12 @@ export class Machine {
         // Inside a write, a call to code not in the repository whose failure is caught right here is the request.
         if (v.k !== 'sym' || v.full || !this.guard || node.argument.type !== 'CallExpression') return this.wait(v);
         if (this.writing) return this.wait(this.request({ node: node.argument, what: 'call', write: true }));
-        // A package this scan does not know, waited for in a `try` with a `catch`: the code itself says that this can fail.
-        const name = called(node.argument).split('.').pop(); const from = v.id.replace(/^new /, ''); if (this.initial || this.inner || !OUTSIDE.test(from) || LOCAL.test(from) || !REMOTE.test(name)) return this.wait(v);
-        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /[:.]use[A-Z]/.test(way(from)) || (madeSo(this, from) && 'made') }));
+        // A package this scan does not know, or a client that was handed over (`client.cancelTasks()`), waited for in a
+        // `try` with a `catch`: the code itself says that this can fail. Whoever handed it over may tell of its failures: a doubt.
+        const path = called(node.argument); const name = path.split('.').pop(); const from = v.id.replace(/^new /, '');
+        const handed = !OUTSIDE.test(from) && !/Quer(?:y|ies)|QueryData/.test(name) && CLIENTS.test(path.slice(0, -name.length)) && !/^props of [^.]*\.[^.]*$/.test(v.id);
+        if (this.initial || this.inner || !(handed || OUTSIDE.test(from)) || LOCAL.test(from) || !REMOTE.test(name)) return this.wait(v);
+        this.rpc.add(spot(node.argument)); return this.wait(this.request({ node: node.argument, what: name, write: !READS.test(name), theirs: /[:.]use[A-Z]/.test(way(from)) || ((handed || madeSo(this, from)) && 'made') }));
       }
       case 'YieldExpression': return node.argument ? this.eval(node.argument, env) : UNDEF;
       case 'NewExpression': return this.make(node, env);
@@ -692,6 +696,8 @@ export class Machine {
     if (from?.k === 'client' && from.kind === 'auth') return !/(?:^|\.)(?:use[A-Z]|\$)/.test(called(n)); // better-auth: `auth.signIn.email()`, or `signOut()` taken out of it
     const own = n.type === 'CallExpression' && n.callee.type === 'Identifier'; const o = own ? n.callee : n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.object; const s = o?.type === 'Identifier' && n.mod.env && this.slot(o.name, n.mod.env); const v = s && (s.from ? this.read(s, o.name) : this.readSlot(s)); return v?.k === 'client' && (own ? v.kind === 'axios' : v.kind === 'rpc');
   }
+  // Remember that somebody asked for this part of what a query or a mutation gives back.
+  watch(o, name, who) { const s = o.props.get(name); if (s) { const { v } = s; o.props.set(name, { v, get: () => { this.asked?.add(who); return v; } }); } }
   readSlot(s) { return s.get ? s.get() : s.state ? this.readState(s) : s.v; }
 
   // ---------- reaching into a value ----------

@@ -42,10 +42,10 @@ const apart = (f) => f.kind === 'blank';
 const HARM = { 5: 'the person is stuck or told something false about what they did', 4: 'something the person did, or is told, is wrong', 3: 'something the person needs is missing or done twice', 2: 'a smaller thing fails without a word', 1: 'a detail is missing' };
 
 export const MINUTES = 10;
-export function scan(root, minutes = MINUTES) {
+export function scan(root, minutes = MINUTES, say = undefined) {
   const start = Date.now(); const end = start + minutes * 60_000;
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new BadInput(`not a folder: ${root}`);
-  const repo = new Repo(root, start + (end - start) / 4); const s = new Scan(repo, { start, end }).run();
+  const repo = new Repo(root, start + (end - start) / 4); const s = new Scan(repo, { start, end, say }).run();
   const ui = [...repo.deps].filter((d) => /^(?:react|preact|@preact\/signals(?:-react)?|@tanstack\/react-query|swr|next|react-router(?:-dom)?|@tanstack\/react-router)$/.test(d)).sort();
   const read = {
     files: repo.modules.size, left: [...repo.left].map(([why, list]) => ({ why, count: list.reduce((n, x) => n + x.count, 0), where: list.map((x) => x.file) })), unfollowed: repo.unfollowed, unread: repo.unread, other: { ...repo.other }, libraries: ui,
@@ -157,7 +157,9 @@ function main(argv) {
   if (o.help) { process.stdout.write(`${USAGE}\n`); return; }
   o.repo ??= '.';
   if (o.html && !fs.existsSync(path.dirname(o.html))) throw new BadInput(`no folder ${path.dirname(o.html)} to write ${path.basename(o.html)} in`);
-  const r = scan(o.repo, o.minutes);
+  // A large app takes a minute or two: a person at a terminal sees how far it is, and a pipe sees nothing of it.
+  const { stderr } = process; let last = 0; const say = stderr.isTTY ? (text) => { if (Date.now() - last > 200) { last = Date.now(); stderr.write(`\r\x1b[K${text}`); } } : undefined;
+  const r = scan(o.repo, o.minutes, say); if (last) stderr.write('\r\x1b[K');
   if (o.html) fs.writeFileSync(o.html, page(r, o.doubts));
   process.stdout.write(`${o.json ? JSON.stringify(r, null, 2).replace(/[\u007f-\uffff]/g, (c) => (plain(c) === c ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)) : report(r, o.top, o.doubts)}\n`);
   process.exitCode = r.trouble ? 1 : r.headline.partial ? 4 : 0;

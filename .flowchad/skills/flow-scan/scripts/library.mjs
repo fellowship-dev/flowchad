@@ -65,6 +65,12 @@ function fromLib(m, spec, name) {
     if (name === 'useSetAtom') return native(name, ([a]) => set(a));
   }
   if (TOAST_LIBS.test(spec) && name !== 'Toaster' && !/^[A-Z]/.test(name)) return sym(`${spec}:toast.${name}`, { t: true, toast: true });
+  if (/^(?:react-i18next|next-i18next|next-intl|i18next|use-intl)(?:\/|$)/.test(spec)) {
+    if (name === 'useTranslation') return native(name, ([part, o]) => { const t = translate(m, part, o?.k === 'obj' ? m.get(o, 'keyPrefix') : UNDEF); return obj({ t, i18n: sym('i18next:i18n', { t: true }), ready: TRUE, 0: t, 1: sym('i18next:i18n', { t: true }) }); });
+    if (name === 'useTranslations') return native(name, ([part]) => translate(m, UNDEF, part));
+    if (name === 'getTranslations') return native(name, ([o]) => ok(translate(m, UNDEF, o?.k === 'obj' ? m.get(o, 'namespace') : o)));
+    if (name === 't') return translate(m);
+  }
   if (/^react-hook-form$/.test(spec) && name === 'useForm') return native(name, (a, node) => hookForm(m, a[0], node));
   if (/^@tanstack\/react-form/.test(spec) && name === 'useForm') return native(name, ([o], node) => { const f = obj({}, { open: true, id: `form@${spot(node)}` }); f.props.set('handleSubmit', { v: native('handleSubmit', (a, at) => submitting(m, () => { const s = o?.k === 'obj' ? m.get(o, 'onSubmit') : UNDEF; const seed = m.fresh && o.props.has('defaultValues') ? opt(m, o, 'defaultValues') : null; if (seed) m.seeds.push(seed); return isFn(s) ? m.callValue(s, [obj({ value: seed || sym('the form', { t: true }), formApi: f })], at, null) : UNDEF; })) }); return f; });
   if (spec === 'formik' && name === 'useFormik') return native(name, ([o], node) => formik(m, o, node));
@@ -100,7 +106,7 @@ function fromLib(m, spec, name) {
 }
 
 function dispatcher(m) { // `dispatch(c ? one() : other())` is followed down both sides
-  const d = native('dispatch', ([a = UNDEF], node) => { a = m.settle(a); return a.k === 'cond' ? m.choose(a.c, () => d.call([a.a], node), () => d.call([a.b], node)) : a.k === 'fn' || a.thunk ? m.callValue(a, [d, native('getState', () => sym('store'))], node, null) : (m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`)); });
+  const d = native('dispatch', ([a = UNDEF], node) => { a = m.settle(a); return a.k === 'cond' ? m.choose(a.c, () => d.call([a.a], node), () => d.call([a.b], node)) : a.k === 'fn' || a.thunk ? m.callValue(a, [d, native('getState', () => sym('store'))], node, null) : (SHOWS.test(typeOf(a) || '') ? m.note('tell', { name: typeOf(a), args: [a.props.get('payload')?.v ?? a], node }) : m.note('unknown', { name: 'dispatch', args: [a], node }), sym(`dispatched ${cut(m.ser(a))}`)); });
   return d;
 }
 // Redux Toolkit. What createAsyncThunk makes, dispatched, runs its payload creator. The promise dispatch gives back
@@ -108,6 +114,8 @@ function dispatcher(m) { // `dispatch(c ? one() : other())` is followed down bot
 // action keeps the failure in the store, for screens to read; which screen does, the scan does not follow. A `condition`
 // is read as a guard against a second send while the first is under way only when it reads the loading state through
 // `getState()`; any other is noted, for a doubt where a second press would send again. The first is taken as sent.
+// An action whose type says that it shows a message: `@message/create`, `toast/show`, `ADD_NOTIFICATION`.
+const SHOWS = /(?:^|[@/:_-])(?:toast|snackbar|alert|notification|message|flash|banner)s?(?:[/:_-](?:show|add|push|create|open|display|enqueue|set|error)\w*)$|(?:show|add|push|enqueue|open|display)_?(?:toast|snackbar|alert|notification|message|error)$/i;
 const typeOf = (a) => { const t = a?.k === 'obj' ? a.props.get('type')?.v : null; return t?.k === 'lit' ? t.v : null; };
 const action = (type) => { const a = native(type, ([payload = UNDEF]) => obj({ type: lit(type), payload })); a.action = type; a.props = new Map([['type', { v: lit(type) }], ['match', { v: native('match', ([x]) => { const t = typeOf(x); return t === null ? sym(`is ${type}`, { bool: true }) : bool(t === type); }) }]]); return a; };
 // isRejected(save), isAnyOf(a, b) and the like: a predicate on an action's type, unknown when that is not known.
@@ -289,6 +297,7 @@ export function query(m, o, node, more = {}) {
     const q = obj({ data, error: status === 'error' ? ERROR : NULL, status: lit(status), isError: is('error'), isLoadingError: is('error'), isRefetchError: FALSE, isSuccess: is('success'), isPending: is('pending'), isLoading: is('pending'), isInitialLoading: is('pending'), loading: is('pending'), fetching: is('pending'), isFetching: is('pending'), isRefetching: FALSE, isFetched: bool(status !== 'pending'), isFetchedAfterMount: bool(status !== 'pending'), isPlaceholderData: FALSE, isStale: FALSE, isPaused: FALSE, fetchStatus: lit(status === 'pending' ? 'fetching' : 'idle'), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(status === 'error' ? 1 : 0), errorUpdateCount: lit(status === 'error' ? 1 : 0), dataUpdatedAt: lit(status === 'success' ? 1 : 0), hasNextPage: sym(`${id} has more`, { bool: true }), isFetchingNextPage: FALSE, isFetchingPreviousPage: FALSE, called: TRUE, ...flags }, { query: key });
     for (const n of ['refetch', 'fetchNextPage', 'fetchPreviousPage', 'fetchMore', 'remove', 'mutate']) q.props.set(n, { v: native(n, () => ok(sym(`${id} again`))) });
     for (const [n, v] of Object.entries(more)) q.props.set(n, { v });
+    for (const n of ['error', 'status', 'isError', 'isLoadingError', 'failureReason', 'failureCount', 'errorUpdateCount']) m.watch(q, n, key);
     return q;
   };
   switch (how) {
@@ -317,6 +326,7 @@ export function mutation(m, o, node) {
   if (!slot) { slot = { v: 'idle', node, key }; m.mutations.set(key, slot); if (node.mod?.made) { const way = m.stack.filter((n) => n.mod); slot.by = way[way.findIndex((n) => n.mod.made) - 1] || way.at(-1); } }
   const status = slot.v; const is = (s) => bool(status === s);
   const r = obj({ error: status === 'error' ? ERROR : NULL, status: lit(status === 'unseen' ? 'idle' : status), isError: is('error'), isSuccess: is('success'), isIdle: bool(status === 'idle' || status === 'unseen'), isPending: is('pending'), isLoading: is('pending'), loading: is('pending'), data: status === 'success' ? sym(`result of ${key}`, { t: true }) : UNDEF, variables: status === 'idle' ? UNDEF : sym(`variables of ${key}`, { same: true }), failureReason: status === 'error' ? ERROR : NULL, failureCount: lit(0), submittedAt: lit(0), reset: native('reset', () => { m.write(slot, 'idle'); return UNDEF; }) }, { mutation: slot });
+  for (const n of ['error', 'status', 'isError', 'isIdle', 'variables', 'failureReason']) m.watch(r, n, slot); // whoever draws the error asks for one of these
   const run = (args, at) => {
     const [vars = UNDEF, mine] = args; const start = m.log.length;
     m.note('mutate', { slot, node: at });
@@ -655,6 +665,24 @@ function list(m, v, n, node) {
   });
 }
 
+// ---------- translated texts ----------
+
+// `t('users.delete')` is what the app's own file of texts says there. A name that is worked out, or that no file holds,
+// stays unknown, unless the call brings a text of its own.
+function translate(m, part = UNDEF, prefix = UNDEF) {
+  const parts = (part.k === 'arr' ? part.items : [part]).filter((x) => x.k === 'lit' && typeof x.v === 'string').map((x) => x.v); const first = prefix.k === 'lit' && prefix.v ? `${prefix.v}.` : '';
+  const t = native('t', ([key = UNDEF, ...more], node) => {
+    key = m.settle(key); if (key.k === 'cond') return m.choose(key.c, () => m.callValue(t, [key.a, ...more], node, null), () => m.callValue(t, [key.b, ...more], node, null));
+    const given = more.map((x) => m.settle(x)); const own = given.find((x) => x.k === 'lit' && typeof x.v === 'string') || (given[0]?.k === 'obj' && m.get(given[0], 'defaultValue'));
+    const text = key.k === 'lit' && typeof key.v === 'string' ? m.repo.words(first + key.v, parts, node?.mod) ?? own?.v : null;
+    if (typeof text !== 'string') return sym(`t(${[key, ...given].map((x) => m.ser(x, 2)).join()})`, { t: true });
+    const values = given.find((x) => x.k === 'obj'); const pieces = text.replace(/<\/?\w+\s*\/?>/g, '').split(/\{\{?\s*([\w.]+)[^{}]*\}\}?/);
+    return pieces.length < 2 ? lit(pieces[0]) : m.joinText(pieces.map((s, i) => (i % 2 ? (values ? m.get(values, s) : sym(`t.${s}`)) : lit(s))));
+  });
+  for (const [n, f] of [['rich', t], ['markup', t]]) t.props = (t.props || new Map()).set(n, { v: f });
+  return t;
+}
+
 // ---------- calls to what nobody here knows ----------
 
 // Packages that work on this device: storage, databases in the browser, translations, files. No server is asked.
@@ -694,11 +722,11 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (OUTSIDE.test(id) && args[0]?.k === 'client' && args[0].kind === 'axios') return args[0]; // axiosRetry(client), setupCache(client): the client again
   if (OUTSIDE.test(id) && mayTell(m, args)) m.telling.add(way(id).replace(/\.(?:on|use|addListener|addEventListener|subscribe)$/, ''));
   if (OUTSIDE.test(id) && !m.inner && !m.writing) m.outside.add(spot(node));
-  const ran = args.filter(isFn).map((a) => tryOnce(m, a, node));
+  const ran = /^(?:off|unsubscribe|remove\w*Listener)$/.test(name) ? [] : args.filter(isFn).map((a) => tryOnce(m, a, node)); // a listener taken off is not called
   const bad = ran.find((p) => p?.s === 'fail' && p.f); const wait = ran.find((p) => p?.s === 'pending');
   if (QUIET.test(id)) return /^(?:localStorage|sessionStorage)/.test(id) && name === 'getItem' ? sym(`${id}(${args.map((x) => m.ser(x))})`) : out();
   if (/(?:^|\.)classList\b|^location\b|\.location\b/.test(id)) { m.note(/location/.test(id) ? 'go' : 'dom', { key: `${id}()`, val: args[0] ?? UNDEF, node }); return UNDEF; }
-  if (TELLS.test(name) && !/^(?:use|is|get|to)[A-Z]/.test(name)) { m.note('tell', { name: id, args, node }); return out(); }
+  if ((TELLS.test(name) && !/^(?:use|is|get|to)[A-Z]/.test(name)) || (name === 'fire' && /^(?:new )?sweetalert2/.test(id))) { m.note('tell', { name: id, args, node }); return out(); }
   if (GOES.test(name)) { m.note('go', { key: name, val: args[0] ?? UNDEF, node }); return ok(UNDEF); }
   if (/^#|^<|^document\b|^the element of/.test(id)) { if (/^(?:append|prepend|replaceChildren|insertBefore|insertAdjacent\w*|replaceWith|remove|showModal|show|close|setAttribute|removeAttribute|toggleAttribute|hidePopover|showPopover)$/.test(name)) m.note('dom', { key: `${id}()`, val: args[0] ?? UNDEF, node }); return out(); }
   if (name === 'setQueryData') { m.note('cache', { node }); return out(); }
