@@ -2049,6 +2049,14 @@ test('a read that failed and is then asked another way is a doubt; one that is l
   const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{found && <p>{found.name}</p>}</>; }`);
   press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { try { x = await probe('/b'); } catch {} } setFound(x);"); assert.equal(scan().findings.filter((f) => /cannot be loaded|nothing on the screen/.test(f.says) && f.line === 3 && /\/a/.test(f.says)).length, 0);
   press("try { setFound(await probe('/a')); } catch {}"); assert.equal(only(scan().findings, 'quiet-read').kind, 'quiet-read');
+  press("try { setFound(await probe('/a')); } catch { await fetch('/errors', { method: 'POST' }); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // a report of the failure is no second way
+  press("try { await fetch('/cup', { method: 'POST' }).then((r) => { if (!r.ok) throw 1; }); setFound(await probe('/cups')); } catch { setFound(await probe('/cups')); }"); only(scan().findings, 'quiet'); // the list is read again: the save that failed is still untold
+});
+
+test('a table called analytics or clipboard is a table, and a chain told to throw throws', ({ app, scan }) => {
+  const press = (work) => app({ 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');", 'src/Page.tsx': `import { toast } from 'sonner'; import { supabase } from './db';\nexport const Page = () => <button onClick={async () => { ${work} }}>Remove</button>;` }, { react: '19', '@supabase/supabase-js': '2', sonner: '1' });
+  for (const name of ['analytics', 'track', 'clipboard']) { press(`await supabase.from('${name}').delete().eq('id', 1);`); const [f, ...more] = scan().findings.filter((x) => x.kind === 'quiet'); assert.ok(f, name); assert.equal(more.length, 0); assert.doesNotMatch(f.says, /browser refuses/); }
+  press("try { await supabase.from('cups').delete().eq('id', 1).throwOnError(); } catch { toast.error('No'); }"); assert.deepEqual(scan().findings.filter((x) => x.kind === 'quiet'), []);
 });
 
 test('a failure shown in a dialog that the large screen does not draw open is no silence', ({ app, scan }) => {
