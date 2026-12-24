@@ -198,7 +198,8 @@ export class Scan {
   handed() {
     const uses = new Map(); const made = new Map();
     for (const mod of this.repo.modules.values()) { for (const [name, s] of mod.env?.vars || []) if (!s.from && s.v?.k === 'fn' && /^[A-Z]/.test(name)) made.set(name, (made.get(name) || 0) + 1);
-      visit(mod.ast.program, (n) => { if (n.type !== 'JSXOpeningElement' || n.name.type !== 'JSXIdentifier' || !/^[A-Z]/.test(n.name.name)) return true;
+      visit(mod.ast.program, (n, up) => { if (n.type === 'Identifier' && /^[A-Z]/.test(n.name) && ((up?.type === 'ObjectProperty' && up.value === n) || up?.type === 'JSXExpressionContainer' || (up?.type === 'CallExpression' && up.arguments[0] === n && /createElement$/.test(called(up))))) uses.set(n.name, new Set()); // handed on as it is, to a router say: nobody gives it anything there
+        if (n.type !== 'JSXOpeningElement' || n.name.type !== 'JSXIdentifier' || !/^[A-Z]/.test(n.name.name)) return true;
         const here = new Set(n.attributes.filter((a) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(a.name.name) && /^(?:ArrowFunction|Function)Expression$/.test(a.value?.expression?.type)).map((a) => a.name.name)); const was = uses.get(n.name.name);
         uses.set(n.name.name, was ? new Set([...was].filter((x) => here.has(x))) : here); return true; }); }
     return (label) => Object.fromEntries(made.get(label) === 1 ? [...uses.get(label) || []].map((n) => [n, sym(`props of ${label}.${n}`, { t: true })]) : []);
@@ -304,7 +305,7 @@ export class Scan {
   askedBy(t) {
     const key = t.options.k === 'obj' ? t.options.props.get('queryKey')?.v : null;
     const names = [...t.stack.map((n) => called(n)), ...(key?.k === 'arr' ? key.items.slice(0, 2).map((x) => (x.k === 'lit' ? String(x.v) : '')) : [])];
-    const [q] = this.inside(t).asked; return { path: q?.path || null, names: q ? [...names, ...q.stack.map((n) => called(n)), q.what] : names };
+    const [q] = this.inside(t).asked; return { path: q?.path || null, names: q ? [...names, ...q.stack.map((n) => called(n)), q.of || q.what] : names };
   }
   // The screen is opened twice, once with the answer and once with the failure. Does a form start from the
   // answer, start from nothing after the failure, and send that nothing to the same place?
@@ -424,6 +425,7 @@ export class Scan {
         let met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch) { if (start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given]; else if (!q.write) for (const t of this.turns(r)) { turn = t; const g = start({ key: q.key, how: 'fail' }, true); if (g.hit) { met = g; break; } turn = null; } }
         for (const [n, mode] of [['error', 'fail'], ['pending', 'pause'], ['none', 'none'], ['full', 'full']]) { const g = n === 'error' && !from.length ? met : start({ key: q.key, how: mode }, true, ...from); if (g.tooMuch || !g.value) { big = true; break; } runs[n] = g; }
         if (big) { this.unsureOf('a component too large to work through', q); continue; }
+        runs.error = this.together({ key: q.key, how: 'fail' }, (x) => start(x, true, ...from), q, runs.full, runs.error); if (runs.error.tooMuch || !runs.error.value) { this.unsureOf('a component too large to work through', q); continue; }
         if (this.lost(runs.error, q)) continue;
         const heard = this.heard(runs.error, runs.full, r);
         if (heard.told) { this.seen.told++; continue; }
@@ -436,11 +438,11 @@ export class Scan {
           continue;
         }
         const over = this.fills(r, { id: `answer@${spot(q.node)}*`, path: q.path, names: q.stack.map((n) => called(n)), run: (how, m) => { turned(m); m.mode = { key: q.key, how, mark: true }; } });
-        if (over) { this.addFill(over, thing({ node: where(q), options: UNDEF, url: q.url || q.path, what: q.what }, this.m), r, { node: where(q), asks: where(q), key: spot(where(q)) }); continue; }
+        if (over) { this.addFill(over, thing({ node: where(q), options: UNDEF, url: q.url || q.path, what: q.of || q.what }, this.m), r, { node: where(q), asks: where(q), key: spot(where(q)) }); continue; }
         const v = judge(s, spot(q.node));
         if (v.kind === 'before') this.unsureOf(GRANTED, q);
         if (v.kind === 'same' || v.kind === 'before' || v.kind === 'told' || v.kind === 'flash') continue;
-        this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url || q.path, what: q.what }, verdict: v, r, turn: turn?.h }, this.reach.screens(r.node));
+        this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url || q.path, what: q.of || q.what }, verdict: v, r, turn: turn?.h }, this.reach.screens(r.node));
       }
     }
   }
@@ -499,7 +501,7 @@ export class Scan {
       if (measures(q)) { this.unsureOf('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', q); continue; }
       let noticed = false; for (const how of q.http ? ['fail', 'http'] : ['fail']) {
         const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
-        const bad = call(mode, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
+        const bad = this.together(mode, (x) => call(x, (m) => [...m.mutations.values()].filter((s) => s.v === 'error')), q, good);
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
@@ -532,10 +534,24 @@ export class Scan {
     const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
   }
 
+  // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
+  // the error, something put back, or the same tried another way. No name tells which. So both fail: whoever looks at the
+  // second answer tells the person then. Where the second answer is kept, it is another way to the first, and stays a doubt; a list read again is no way to save.
+  together(mode, run, q, good, bad = run(mode)) {
+    if (!q.chain) return bad;
+    const sent = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const also = new Set();
+    for (let n = 0; n < 3 && !bad.tooMuch; n++) { // the second may be followed by a third
+      const after = bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1); const more = after.filter((e) => e.type === 'request' && e.chain && !sent.has(e.key) && !also.has(e.key));
+      if (!more.length || more.some((o) => (o.write || !q.write) && after.some((e) => e.type === 'state' && ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))))) break;
+      for (const e of more) also.add(e.key); bad = run({ ...mode, also });
+    }
+    return bad;
+  }
+
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
   heard(bad, good, r, h = null, q = null) {
     const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map(); const always = new Map(); // by slot: every value a run that worked can leave there, and those it leaves whichever way it goes
-    const id = (e) => `${e.type} ${e.type === 'request' && !e.write ? e.key : e.node ? spot(e.node) : ''}`; // a request by the way that led to it: a second address tried through the same helper is another one
+    const id = (e) => `${e.type} ${e.node ? spot(e.node) : ''}`;
     for (const e of good.log) { if (e.may) sometimes.add(id(e)); else ok.add(id(e)); if (e.slot && e.val) { if (!states.has(e.slot)) { states.set(e.slot, new Map()); always.set(e.slot, new Set()); } const all = leaves(e.val); for (const v of all) if (!e.may || v.k === 'lit') states.get(e.slot).set(m.ser(v), v); if (!e.may && all.length === 1) always.get(e.slot).add(m.ser(all[0])); } if (e.type === 'dom' && !e.may) ok.add(`${e.key} ${m.ser(e.val)}`); }
     const fresh = (e) => !ok.has(id(e)) && !(e.may && !e.when.length && sometimes.has(id(e)));
     let unsure = false; let alike = false; const out = { told: false, part: false, unsure: false, done: null, reverts: false }; const tells = [];
@@ -558,12 +574,14 @@ export class Scan {
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
         case 'cache': out.reverts = true; break;
         case 'catch': if (h && ok.has(id(e))) unsure = true; break; // the run in which all is well ends in the same `catch`: something else in it could not be worked out, and there is nothing to compare with
-        case 'unknown': case 'request': if (e.handed || fresh(e)) { unsure = true; if (e.stored) out.stored = true; } break;
+        case 'unknown': case 'request': if (e.handed || (fresh(e) && !e.also)) { unsure = true; if (e.stored) out.stored = true; } break;
         default:
       }
       if (tells.length > n && !(e.val && (/\.hidden$/.test(e.key) || leaves(e.val).every((v) => isLit(v, false) || isLit(v, null))))) out.says = true; // not when it only shows or hides a part of the page
     }
-    if (q && !q.write) { const all = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const from = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); if (bad.log.slice(from + 1).some((e) => e.type === 'request' && !e.aside && !measures(e) && !all.has(e.key))) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer
+    if (q && !q.write) { const all = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const from = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); const rest = bad.log.slice(from + 1);
+      const others = rest.filter((e) => e.type === 'request' && !e.aside && !measures(e) && !all.has(e.key)); const kept = rest.filter((e) => e.type === 'state' && others.some((o) => ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))));
+      if (kept.length ? kept.some((e) => states.has(e.slot)) : others.some((e) => !e.write)) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer, unless what is kept of it belongs somewhere else
     if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, and a client made with a function that may tell keeps them there: both may well show them
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
     const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it?
@@ -877,7 +895,7 @@ function same(read, q) {
   const tidy = (p) => p.replace(/[?#&].*$/, '').replace(/^(?:https?:\/\/|…)[^/]*/, '').split('/').filter(Boolean).map((s) => (/^…|^:|^\$/.test(s) ? ':' : s.replace(/…+$/, ''))); const make = /\b(?:create|add|new|insert)\b/i.test(split(q.stack.map((n) => called(n)).join(' ')));
   if (read.path && q.path) { const [a, b] = [tidy(read.path), tidy(q.path)]; return !make && a.length > 0 && a.some((s) => s !== ':') && a.join('/') === b.join('/'); }
   const stems = (names) => new Set(names.flatMap((n) => split(n.split('.').pop() || '').toLowerCase().split(/\s+/)).filter((w) => w.length > 3 && !/^(?:use|get|fetch|load|read|update|save|set|put|patch|post|mutate|mutation|async|query|queries|suspense|call|then|catch|handle|submit|data|json|await|mutationfn|queryfn|service|client|trpc|api|current|default)$/.test(w)).map((w) => w.replace(/s$/, '')));
-  if (make || read.path || q.path) return false; const a = stems(read.names); const b = stems([...q.stack.map((n) => called(n)), q.what || '']);
+  if (make || read.path || q.path) return false; const a = stems(read.names); const b = stems([...q.stack.map((n) => called(n)), q.of || q.what || '']);
   return a.size > 0 && [...a].every((w) => b.has(w));
 }
 // The named function, smaller than a component, that a piece of code belongs to.

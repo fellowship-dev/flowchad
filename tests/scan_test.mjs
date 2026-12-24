@@ -2076,9 +2076,26 @@ test('Supabase: a sign-in call that fails gives data with nothing in it, a table
 });
 
 test('a read that failed and is then asked another way is a doubt; one that is let go is not', ({ app, scan }) => {
-  const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{found && <p>{found.name}</p>}</>; }`);
+  const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u, o) => { const r = await fetch(u, o); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); const [me, setMe] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{found && <p>{found.name}</p>}</>; }`);
   press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { try { x = await probe('/b'); } catch {} } setFound(x);"); assert.equal(scan().findings.filter((f) => /cannot be loaded|nothing on the screen/.test(f.says) && f.line === 3 && /\/a/.test(f.says)).length, 0);
   press("try { setFound(await probe('/a')); } catch {}"); assert.equal(only(scan().findings, 'quiet-read').kind, 'quiet-read');
+  press("try { setFound(await probe('/a')); } catch { await probe('/errors', { method: 'POST' }); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // a report of the failure is no second way
+  press("try { setFound(await probe('/a')); } catch { await probe('/audit', { method: 'POST' }); setFound([]); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // an emptied list is not its answer
+  press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { setMe(await probe('/me')); return; } setFound(x);"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // nor is what is asked for something else
+ 
+  press("try { await fetch('/cup', { method: 'POST' }).then((r) => { if (!r.ok) throw 1; }); setFound(await probe('/cups')); } catch { setFound(await probe('/cups')); }"); only(scan().findings, 'quiet'); // the list is read again: the save that failed is still untold
+});
+
+test('a table called analytics or clipboard is a table, and a chain told to throw throws', ({ app, scan }) => {
+  const press = (work) => app({ 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');", 'src/Page.tsx': `import { toast } from 'sonner'; import { supabase } from './db';\nexport const Page = () => <button onClick={async () => { ${work} }}>Remove</button>;` }, { react: '19', '@supabase/supabase-js': '2', sonner: '1' });
+  for (const name of ['analytics', 'track', 'clipboard']) { press(`await supabase.from('${name}').delete().eq('id', 1);`); const [f, ...more] = scan().findings.filter((x) => x.kind === 'quiet'); assert.ok(f, name); assert.equal(more.length, 0); assert.doesNotMatch(f.says, /browser refuses/); }
+  const quiet = (work) => { press(work); return scan().findings.filter((x) => /quiet|done/.test(x.kind)).length; }; const save = "const { error } = await supabase.from('cups').insert({ a: 1 }); if (error) ";
+  for (const after of ["supabase.from('audit_logs').insert({ a: 1 })", "supabase.from('orders').update({ status: 'failed' }).eq('id', 1)", "supabase.storage.from('pics').remove(['a'])", 'supabase.auth.signOut()']) assert.equal(quiet(`${save}{ await ${after}; return; }`), 1, after); // written down or put back, and nobody is told
+  assert.equal(quiet(`${save}{ await supabase.storage.from('pics').remove(['a']); const { error: two } = await supabase.from('cups').delete().eq('id', 1); if (two) await supabase.from('notes').insert({ a: 1 }); }`), 1); // and so on
+  app({ 'src/Page.tsx': "import { useState } from 'react'; import { supabase } from './db';\nexport function Page() { const [cups, setCups] = useState([]); return <main>{cups.map((c) => <button key={c.id} onClick={async () => { const { error } = await supabase.from('cups').delete().eq('id', c.id); if (error) { const { data } = await supabase.from('cups').select(); setCups(data ?? []); } }}>Remove</button>)}</main>; }", 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');" }, { react: '19', '@supabase/supabase-js': '2', sonner: '1' });
+  assert.equal(scan().findings.filter((x) => x.kind === 'quiet').length, 1); // the list is read again, and nobody hears that nothing was removed
+  assert.equal(quiet("const { error } = await supabase.rpc('delete_cup', { id: 1 }); if (error) { const { error: again } = await supabase.from('cups').delete().eq('id', 1); if (again) { toast.error('No'); return; } } toast.success('Deleted');"), 0); // a second way, and whoever fails there says so
+  press("try { await supabase.from('cups').delete().eq('id', 1).throwOnError(); } catch { toast.error('No'); }"); assert.deepEqual(scan().findings.filter((x) => x.kind === 'quiet'), []);
 });
 
 test('a failure shown in a dialog that the large screen does not draw open is no silence', ({ app, scan }) => {
@@ -2095,13 +2112,13 @@ test('what is drawn only where two things hold is pressed with each of them know
   const page = (shown) => app({ 'src/P.tsx': `import { useParams } from 'react-router-dom'; export function P() { const { id } = useParams(); const send = async () => { if (id === 'new') { await fetch('/api/create', { method: 'POST' }); return; } try { const r = await fetch('/api/send', { method: 'POST' }); if (!r.ok) throw 1; } catch { alert('No'); } }; return ${shown}; }` });
   page("id && id !== 'new' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
   page("!id || id === 'new' ? <p>Empty</p> : <button onClick={send}>Send</button>"); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
-  page("id && id !== 'old' ? <button onClick={send}>Send</button> : <p>Empty</p>"); only(scan().findings, 'quiet');
+  page("id && id !== 'old' ? <button onClick={send}>Send</button> : <p>Empty</p>"); assert.equal(scan().findings.filter((f) => f.kind === 'quiet').length, 1);
 });
 
 test('a component drawn alone has the functions that every place gives it', ({ app, scan }) => {
   const rail = "export function Rail({ onSend }) { const go = async () => { if (onSend) { onSend('x'); return; } try { await fetch('/api/x', { method: 'POST' }); } catch {} }; return <button onClick={go}>Send</button>; }";
   const page = (two = '') => app({ 'src/Rail.tsx': rail, 'src/Page.tsx': `import { Rail } from './Rail';\nexport const Page = () => <main><Rail onSend={async (p) => { try { const r = await fetch('/api/p', { method: 'POST', body: p }); if (!r.ok) throw 1; } catch { alert('No'); } }} />${two}</main>;` });
-  page(); assert.deepEqual(scan().findings.map((f) => f.kind), []); page('<Rail />'); assert.equal(only(scan().findings, 'quiet').line, 1);
+  page(); assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []); for (const other of ['<Rail />', '<Show as={Rail} />']) { page(other); assert.equal(scan().findings.find((f) => f.kind === 'quiet')?.line, 1); }
 });
 
 test('a button is named as it is drawn when it sends', ({ app, scan }) => {
