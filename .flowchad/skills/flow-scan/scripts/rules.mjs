@@ -53,6 +53,7 @@ const words = (tree, may = false, out = []) => { // what can be read, one line f
 };
 const nodes = (tree, test, out = []) => { for (const n of tree) { if (n.t === 'el' && test(n)) out.push(n); if (n.kids) nodes(n.kids, test, out); if (n.a) { nodes(n.a, test, out); nodes(n.b, test, out); } } return out; };
 const sure = (tree, test) => tree.some((n) => test(n) || (n.kids && sure(n.kids, test)));
+const WAITS = /\b(?:busy|loading|pending|saving|sending|submitting|processing|waiting|working|running|in (?:flight|progress)|\w{3,}ing)\b/i; // the name of a state that is on while something is under way
 const busyNode = (n) => n.t === 'el' && (BUSY_NAME.test(n.name) || isLit(n.props?.get('aria-busy') ?? FALSE, true) || n.props?.get('aria-busy')?.v === 'true' || /animate-(?:spin|pulse)|skeleton|spinner|loading/i.test(classes(n)));
 const classes = (n) => { const c = n.props?.get('className') ?? n.props?.get('class'); return c?.k === 'lit' ? String(c.v) : ''; };
 const leaves = (v) => (v.k === 'cond' ? [...leaves(v.a), ...leaves(v.b)] : [v]);
@@ -588,9 +589,9 @@ export class Scan {
       const a = look(v); const b = look(slot.init ?? UNDEF);
       if (a.tooMuch || b.tooMuch || a.value?.text === b.value?.text) continue;
       const how = a.value?.off && !b.value?.off ? 'dead' : 'state'; const says = words(a.value?.tree || []).find((w) => BUSY_WORD.test(w.s) && !words(b.value?.tree || []).some((y) => y.s === w.s))?.s;
-      // Kept on by a success that leaves the page, it is stuck only if it keeps the screen busy: a spinner, a busy word, something switched off.
+      // It is stuck only if it keeps the screen busy: a spinner, a busy word, something switched off, or a name that says so. (`submitted` may only show what is wrong with a form.)
       const busy = (t) => anyNode(t || [], (n) => busyNode(n) || (n.t === 'el' && isLit(n.props?.get('disabled') ?? FALSE, true)));
-      if (kept && how !== 'dead' && !says && !(busy(a.value?.tree) && !busy(b.value?.tree))) continue;
+      if (how !== 'dead' && !says && (kept || !WAITS.test(split(slot.name || ''))) && !(busy(a.value?.tree) && !busy(b.value?.tree))) continue;
       return { slot, how, says };
     }
     return null;

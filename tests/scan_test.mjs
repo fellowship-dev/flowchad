@@ -1675,6 +1675,13 @@ test('what one press puts in an object under a name nobody knows is gone when th
   const says = (...all) => { const found = app(`const pending = {};\nexport function Cup({ id }) { return <>${all.join('')}</>; }`, { react: '19' }).map((f) => f.says).sort(); return [found, scan().read.followed]; };
   assert.deepEqual(says(mark, save, drop), says(save, mark, drop));
 });
+test('a state that a failure leaves on is a busy screen only if it looks or is named like one', ({ app }) => {
+  const page = (name, shows) => `import { useState } from 'react'; import { toast } from 'sonner';
+export function Cup() { const [cup, setCup] = useState(''); const [${name}, set] = useState(false);
+  return <><input value={cup} onChange={(e) => setCup(e.target.value)} />${shows}<button onClick={async () => { set(true); try { const r = await fetch('/api/cup', { method: 'PUT', body: cup }); if (!r.ok) throw new Error('no'); set(false); } catch { toast.error('Could not save the cup.'); } }}>Save cup</button></>; }`; const deps = { react: '19', sonner: '2' };
+  assert.deepEqual(kinds(app(page('submitted', "{submitted && cup === '' && <p>Give the cup a name.</p>}"), deps)), []);
+  for (const [name, shows] of [['submitted', '{submitted && <p>Saving…</p>}'], ['submitted', '{submitted && <span className="animate-spin" />}'], ['saving', '{saving && <p>One moment</p>}']]) only(app(page(name, shows), deps), 'stuck');
+});
 test('a function kept in a ref is the one the parent gives in this render', ({ app, scan }) => {
   const f = only(app(`import { useRef } from 'react'; import { toast } from 'sonner';
 function Ask({ onYes, what }) { const yes = useRef(onYes); return <button onClick={() => { yes.current(); }}>{what}</button>; }
