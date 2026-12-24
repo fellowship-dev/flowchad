@@ -2061,6 +2061,11 @@ test('a press whose good run ends in the same catch is a doubt', ({ app, scan })
   assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
 });
 
+test('a button is named as it is drawn when it sends', ({ app, scan }) => {
+  app("import { useState, useEffect } from 'react';\nexport function Cup({ cup, go }) { return <button onClick={async () => { if (cup.active) { go('/cups'); return; } await fetch('/api/cup', { method: 'PUT' }); }}>{cup.active ? 'Update cup' : 'Activate cup'}</button>; }");
+  assert.match(only(scan().findings, 'quiet').says, /“Activate cup”/);
+});
+
 test('a picture made smaller on the device asks no server', ({ app, scan }) => {
   app("import shrink from 'browser-image-compression';\nexport const Photo = ({ onPick }) => <input type=\"file\" onChange={async (e) => { try { const f = await shrink(e.target.files[0], {}); onPick(await shrink.getDataUrlFromFile(f)); } catch (x) { console.error(x); } }} />;\nexport const Go = () => <button onClick={async () => { try { await fetch('/api/go', { method: 'POST' }); } catch { alert('No'); } }}>Go</button>;", { react: '19', 'browser-image-compression': '2' });
   const s = scan(); assert.equal(s.read.asks, 1); assert.deepEqual(s.findings.filter((f) => !/Go/.test(f.says)), []);
