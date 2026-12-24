@@ -198,19 +198,22 @@ export class Scan {
   // who draws it then, and with what, is not to be seen.
   alwaysGiven() {
     const uses = new Map(); const loose = new Set(); const names = new Set(); const files = new Set(); const { modules } = this.repo;
-    const tops = (mod) => mod.env?.vars || new Map(); const made = (mod, name) => { const s = tops(mod).get(name); const v = s && (s.from ? this.m.read(s, name) : s.v); return v?.k === 'fn' ? v.node : null; };
+    const mark = (v) => { if (v?.k === 'fn') loose.add(v.node); else if (v?.k === 'ns') whole(v.mod); };
+    const whole = (mod) => { if (files.has(mod)) return; files.add(mod); this.m.load(mod); for (const n of ['default', ...mod.out.keys()]) mark(this.m.exported(mod, n)); mod.stars.forEach(whole); }; // all a file exports, its own or another's
+    const tops = (mod) => mod.env?.vars || new Map(); const means = (mod, name) => { const s = tops(mod).get(name); return s && (s.from ? this.m.read(s, name) : s.v); };
+    for (const x of this.found.routes) if (x.node === x.mod?.ast.program || x.refs.includes(x.mod?.ast.program)) whole(x.mod); // a page that is one by where its file stands
     for (const mod of modules.values()) visit(mod.ast.program, (n, up) => {
       if (n.type === 'JSXOpeningElement') {
         if (n.name.type === 'JSXMemberExpression') { names.add(n.name.property.name); return true; }
-        const f = /^[A-Z]/.test(n.name.name || '') && made(mod, n.name.name); if (!f) return true;
+        const { k, node: f } = (/^[A-Z]/.test(n.name.name || '') && means(mod, n.name.name)) || {}; if (k !== 'fn') return true;
         const here = new Set(n.attributes.filter((a) => a.type === 'JSXAttribute' && /^on[A-Z]/.test(a.name.name) && /^(?:ArrowFunction|Function)Expression$/.test(a.value?.expression?.type)).map((a) => a.name.name)); const was = uses.get(f);
         uses.set(f, was ? new Set([...was].filter((x) => here.has(x))) : here);
-      } else if (n.type === 'ImportExpression' || (n.type === 'CallExpression' && n.callee.type === 'Import')) { const from = this.repo.resolve(mod, (n.source || n.arguments[0])?.value || ''); if (from) files.add(from); } else if (/^(?:Import|Export)\w*Specifier$/.test(n.type)) {
+      } else if (n.type === 'ImportExpression' || (n.type === 'CallExpression' && n.callee.type === 'Import')) { const from = this.repo.resolve(mod, (n.source || n.arguments[0])?.value || ''); if (from) whole(from); } else if (/^(?:Import|Export)\w*Specifier$/.test(n.type)) {
         return false; // under another name it is still the same function
-      } else if (n.type === 'Identifier' && /^[A-Z]/.test(n.name) && !(up?.id === n || up?.type === 'ExportDefaultDeclaration' || /^TS(?:TypeQuery|TypeReference|QualifiedName)$/.test(up?.type) || (/MemberExpression$/.test(up?.type) && !up.computed) || (up?.type === 'ObjectProperty' && up.key === n && !up.shorthand && !up.computed))) { const f = made(mod, n.name); if (f) loose.add(f); }
+      } else if (n.type === 'MemberExpression' && !n.computed && /^[A-Z]/.test(n.property.name || '')) names.add(n.property.name); else if (n.type === 'Identifier' && /^[A-Z]/.test(n.name) && !(up?.id === n || up?.type === 'ExportDefaultDeclaration' || /^TS(?:TypeQuery|TypeReference|QualifiedName)$/.test(up?.type) || (/MemberExpression$/.test(up?.type) && !up.computed) || (up?.type === 'ObjectProperty' && up.key === n && !up.shorthand && !up.computed))) mark(means(mod, n.name));
       return true;
     });
-    return (f, label) => Object.fromEntries(loose.has(f.node) || names.has(label) || files.has(f.node.mod) ? [] : [...uses.get(f.node) || []].map((n) => [n, sym(`props of ${label}.${n}`, { t: true })]));
+    return (f, label) => Object.fromEntries(loose.has(f.node) || names.has(label) ? [] : [...uses.get(f.node) || []].map((n) => [n, sym(`props of ${label}.${n}`, { t: true })]));
   }
 
   roots() {
@@ -908,7 +911,7 @@ function press(h, q) {
   const said = q && split(q.of || called(where(q, h)).split('.').pop()).toLowerCase(); const does = said && !PLAIN.test(said) && !h.fn.name ? ` (“${said}”)` : ''; // no words on it: what it asks for tells it from its neighbours
   const s = labelOf(h, q); const short = s.length > 48 ? `${s.slice(0, 45)}…` : s;
   if (h.attr === 'onSubmit' || h.attr === 'onsubmit') return short ? `Sending the form with “${short}”` : 'Sending this form';
-  const kind = h.el?.t === 'el' && !h.el.host && !/input|field|select|picker|combo|radio|check|switch|toggle|slider|area|editor|form|control|complete|listbox|rating|calendar|date|time/i.test(h.el.name || '') ? (h.el.name || '').replace(/Primitive(?=\.|$)/, '').replace(/\.Root$/, '') : ''; // a menu item is chosen and a whiteboard is used: neither is a field
+  const kind = h.el?.t === 'el' && !h.el.host && !/input|field|select|picker|combo|radio|check|switch|toggle|slider|area|editor|form|control|complete|listbox|rating|calendar|\b(?:date|time)\b/i.test(split(h.el.name || '')) ? (h.el.name || '').replace(/Primitive(?=\.|$)/, '').replace(/\.Root$/, '') : ''; // a menu item is chosen and a whiteboard is used: neither is a field
   if (h.attr === 'onSelect' && /(?:item|option|command)$/i.test(h.el?.name || '')) return short ? `Choosing “${short}”` : `Choosing an item${does}`;
   if (/change|select|toggle|value/i.test(h.attr)) return short ? `Changing “${short}”` : kind ? `Using <${kind}>${does}` : `Changing this field${does}`;
   if (h.attr === 'effect') return 'What this screen sends without a button';
