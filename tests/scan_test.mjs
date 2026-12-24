@@ -1893,6 +1893,11 @@ test('a button drawn by the useRender of Base UI is pressed like any other', ({ 
   assert.match(only(page('<Button render={<a>Let it go</a>} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet').says, /Pressing “Let it go”/);
   // Two buttons of the same kind are two handlers.
   assert.equal(page(`${plain}<Button disabled={busy} onClick={async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the plate</Button>`, { own: 'mergeProps({ onClick: () => console.log(1) }, props)' }).length, 2);
+  assert.equal(page(`${plain}<Button disabled={busy} onClick={async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the plate</Button>`, { own: 'mergeProps(props, { onClick: () => console.log(1) })' }).length, 2);
+  // The handler given last runs first, and may keep the other from running.
+  none(page('<Button onClick={drop} loading={busy}>Drop the cup</Button>', { own: 'mergeProps(props, { onClick: (e) => { e.preventBaseUIHandler(); } })' }));
+  // Its button does not send the form it is in, unless it says so.
+  assert.match(only(page("<form onSubmit={(e) => { e.preventDefault(); drop(); }}><button type=\"submit\">Save the cup</button><Button onClick={() => setBusy(false)}>Cancel</Button></form>"), 'quiet').says, /Save the cup/);
   none(page(plain, { o: 'enabled: false,' })); // not drawn
 });
 test('a chat of the AI SDK that fails says so where the screen draws its error, or in onError; else nobody is told', ({ app, scan }) => {
