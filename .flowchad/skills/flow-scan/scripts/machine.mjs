@@ -961,6 +961,7 @@ export class Machine {
       if (el.children.length) props.props.set('children', { v: el.children.length === 1 ? el.children[0] : arr(el.children) });
       return this.drawComponent(type, props, el.node);
     }
+    if (type.draws) return this.draw(type.call([obj(Object.fromEntries(p))], el.node));
     if (type.k === 'lit' && type.v === '<>') return el.children.flatMap((c) => this.draw(c));
     const host = type.k === 'lit'; const name = host ? type.v : el.name;
     if (!host && ['open', 'isOpen', 'visible', 'show', 'opened'].some((n) => isLit(this.settle(p.get(n) ?? UNDEF), false))) return []; // a package's dialog, closed

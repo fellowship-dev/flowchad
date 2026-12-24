@@ -71,15 +71,16 @@ function fromLib(m, spec, name) {
     if (name === 'getTranslations') return native(name, ([o]) => ok(translate(m, UNDEF, o?.k === 'obj' ? m.get(o, 'namespace') : o)));
     if (name === 't') return translate(m);
   }
-  // TanStack Table draws nothing itself: `flexRender` is asked for each cell, and which column it is of nobody knows, so it draws them all.
-  if (/^@tanstack\/react-table$/.test(spec)) {
-    if (name === 'useReactTable') return native(name, ([o], node) => { const frame = m.frames.at(-1); if (frame && o?.k === 'obj') frame.columns = opt(m, o, 'columns'); return sym(`${spec}:${name}@${spot(node)}`, { t: true }); });
-    if (name === 'flexRender') return native(name, ([x = UNDEF, given = UNDEF], node) => {
-      const draw = (f) => (isFn(f) ? m.callValue(f, [given], node, null) : f); const part = x.k === 'sym' && x.id.match(/\.(cell|header|footer)$/)?.[1]; if (!part) return draw(x);
+  // TanStack Table draws nothing itself: `flexRender`, or `<FlexRender cell={cell} />`, is asked for each cell, and which column it is of nobody knows, so it draws them all.
+  if (/^@tanstack\/(?:react|preact)-table$/.test(spec)) {
+    const cells = (part, given, node) => {
       const each = (v) => { v = v && m.settle(v); return v?.k === 'arr' ? v.items.flatMap(each) : v?.k === 'spread' ? each(v.v) : v?.k === 'cond' ? [...each(v.a), ...each(v.b)] : v?.k === 'obj' ? [m.get(v, part), ...(v.props.has('columns') ? each(m.get(v, 'columns')) : [])] : []; };
-      return arr(each(m.frames.findLast((f) => f.columns)?.columns).filter((f) => isFn(f) || f?.k === 'jsx' || f?.k === 'lit').map(draw));
-    });
-    if (name === 'createColumnHelper') return native(name, () => { const second = native('accessor', ([, o = obj()]) => o); return obj({ accessor: second, display: native('display', ([o = obj()]) => o), group: native('group', ([o = obj()]) => o) }); });
+      return arr((m.frames.findLast((f) => f.columns)?.columns || []).flatMap(each).filter((f) => isFn(f) || f?.k === 'jsx' || f?.k === 'lit').map((f) => (isFn(f) ? m.callValue(f, [given], node, null) : f)));
+    };
+    if (name === 'useReactTable' || name === 'useTable') return native(name, ([o], node) => { const frame = m.frames.at(-1); if (frame && o?.k === 'obj') (frame.columns ||= []).push(opt(m, o, 'columns')); return sym(`${spec}:${name}@${spot(node)}`, { t: true }); });
+    if (name === 'flexRender') return native(name, ([x = UNDEF, given = UNDEF], node) => { const part = x.k === 'sym' && x.id.match(/\.(cell|header|footer)$/)?.[1]; return part ? cells(part, given, node) : isFn(x) ? m.callValue(x, [given], node, null) : x; });
+    if (name === 'FlexRender') return { ...native(name, ([props], node) => { const part = ['cell', 'header', 'footer'].find((n) => props.props.has(n)); return part ? cells(part, sym(`the ${part}`, { t: true }), node) : NULL; }), draws: true };
+    if (name === 'createColumnHelper') return native(name, () => obj({ accessor: native('accessor', ([, o = obj()]) => o), ...Object.fromEntries(['display', 'group', 'columns'].map((n) => [n, native(n, ([o = obj()]) => o)])) }, { open: true, id: `${spec}:helper` }));
   }
   if (/^react-hook-form$/.test(spec) && name === 'useForm') return native(name, (a, node) => hookForm(m, a[0], node));
   if (/^@tanstack\/react-form/.test(spec) && name === 'useForm') return native(name, ([o], node) => { const f = obj({}, { open: true, id: `form@${spot(node)}` }); f.props.set('handleSubmit', { v: native('handleSubmit', (a, at) => submitting(m, () => { const s = o?.k === 'obj' ? m.get(o, 'onSubmit') : UNDEF; const seed = m.fresh && o.props.has('defaultValues') ? opt(m, o, 'defaultValues') : null; if (seed) m.seeds.push(seed); return isFn(s) ? m.callValue(s, [obj({ value: seed || sym('the form', { t: true }), formApi: f })], at, null) : UNDEF; })) }); return f; });
