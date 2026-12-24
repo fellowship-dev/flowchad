@@ -481,6 +481,19 @@ test('a failure that ends in the outcome the expected answer gives: a fault when
   assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
 });
 
+test('7: that doubt does not stand in for a fault the same press shows: “Sent” said whether or not it worked is still reported', ({ app, scan }) => {
+  const button = BREW_BUTTON(undefined, 'const brew = await pourKettle(2);\n    setState(brew.kind === "spilled" ? "spilled" : "hot");\n    toast.success("Sent");').replace('import { useState } from "react";', 'import { useState } from "react";\nimport { toast } from "sonner";');
+  const j = brew(app, scan, button); const f = only(j.findings, 'done');
+  assert.match(f.says, /still says it worked/); assert.ok(!j.unsure.some((u) => ALIKE.test(u.why)), JSON.stringify(made(j)));
+});
+
+test('a screen that adds a line of failure and a line of success is a doubt, whichever outcome the failure ends in', ({ app, scan }) => {
+  const both = '<div><p role="status">Tea is ready, thanks.</p><p>Something went wrong? Reload the page.</p></div>';
+  const button = BREW_BUTTON().replace('<p role="status">Tea is ready.</p>', both); assert.ok(button.includes(both));
+  const j = brew(app, scan, button, BREW_LIB('{ kind: "hot" }')); none([...j.findings, ...j.aside]);
+  assert.equal(j.unsure.length, 1, JSON.stringify(made(j))); assert.match(j.unsure[0].why, ALIKE);
+});
+
 test('7: the same outcome, when nothing is drawn for it, fails without a word', ({ app, scan }) => {
   const j = brew(app, scan, BREW_BUTTON('')); const f = only(j.findings, 'quiet');
   assert.deepEqual([f.rule, j.read.followed], [7, 1], JSON.stringify(made(j))); assert.match(f.says, /can fail without a word/);
