@@ -15,13 +15,13 @@
 // be mounted (gallery.mjs) leaves sides.json with `apart`, the reason, `side`, and no
 // states: today's page built before the mount contract is not comparable; a proposal that
 // does not mount is a fault. Exit: 0 both were compared in every state, or today's page is
-// not comparable, 1 in one they could not be or the proposal does not mount, 2 bad input.
+// not comparable, 1 in one they could not be or the proposal does not mount, 2 bad input or no browser.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
 import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
 import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
@@ -422,9 +422,8 @@ async function main(argv) {
   if (!before || !after || !planFile || !flowDir || !reportFile || !out) { process.stderr.write('usage: sides.mjs --before <folder> --after <folder> --plan <plan.mjs> --flows <folder> --report <report.json> --out <folder> [--workers 6]\n'); process.exitCode = 2; return; }
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
   const states = pageData(readFlowFiles([flowDir]), plan, { findings: [], ...JSON.parse(fs.readFileSync(reportFile, 'utf8')) }).groups.flatMap((g) => g.states);
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
   // what changed is drawn with all that is around it, as on a page that had it from the start
-  const browser = await chromium.launch({ args: ['--disable-partial-raster'] });
+  const browser = await browserForScript({ args: ['--disable-partial-raster'] });
   const builds = { before: buildId(before), after: buildId(after) };
   const apart = await notComparable(browser, { before, after });
   if (apart) {

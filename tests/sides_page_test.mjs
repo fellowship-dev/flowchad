@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { findBrowser } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
 import { serve } from '../.flowchad/skills/flow-mock/scripts/photograph.mjs';
 import { mountStory } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
 import { app, openClosed, pick, side } from '../.flowchad/skills/flow-mock/scripts/photograph-sides.mjs';
@@ -50,6 +51,11 @@ await test('what differs is read off the two pages', () => {
 const made = run('page.mjs', ...ALL, '--sides', 'found/sides.json', '--out', 'out'); assert.equal(made.status, 0, made.stdout);
 await test('every state is picked in a closed frame, on a phone and on a desktop', () => { const r = run('photograph-sides.mjs', '--page', 'out', '--out', 'pictures'); assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /^8 times both sides were in the state that was picked, in a closed frame; 2 times one was not, and the page says so; 0 things wrong/m); // Help, at two sizes
+});
+// Playwright's own build goes first, so the installed Chrome is named: it treats such a frame otherwise (browser.mjs).
+const installed = findBrowser(); if (installed?.source !== 'system') console.log('skip the same in an installed Chrome: there is none');
+else await test(`the same in the installed ${installed.name}`, () => { process.env.FLOWCHAD_BROWSER = installed.path; const r = run('photograph-sides.mjs', '--page', 'out', '--out', 'pictures-installed'); delete process.env.FLOWCHAD_BROWSER;
+  assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /^8 times both sides .* 0 things wrong/m);
 });
 
 // What a tool that did not look would call the same. Each state is a page of its own;
