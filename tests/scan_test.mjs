@@ -2227,6 +2227,29 @@ Menu.Item = ({ id }) => <button onClick={async () => { try { await fetch('/api/x
 export const Page = () => <Menu><Menu.Item id={1} /></Menu>;`, { react: '19' }), 'quiet');
 });
 
+test('a read before the write whose answer nobody looks at is not the fault', ({ app, scan }) => {
+  const send = (after, read = "await fetch('/api/token');") => `import { useState } from 'react'; import { toast } from 'sonner';
+export function Cup() { const [bad, setBad] = useState(''); return <>{bad && <p role="alert">{bad}</p>}<button onClick={async () => { setBad(''); try {
+  ${read} ${after} toast.success('Saved'); } catch (e) { setBad('Could not save'); } }}>Save</button></>; }`;
+  app(send("const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no');"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
+  const write = (a = "'/api/cup'", more = '') => `const r = await fetch(${a}, { method: 'POST'${more} }); if (!r.ok) throw new Error('no');`;
+  for (const used of [write("'/api/cup'", ', body: list.id'), write('`/api/cup/${list.id}`'), write("'/api/cup'", ", headers: { 'X-Token': list.token }"), `localStorage.setItem('list', list.id); ${write()}`, `await navigator.clipboard.writeText(list.id).catch(() => {}); ${write()}`]) {
+    app(send(used, "const list = await (await fetch('/api/token')).json();"), { react: '19', sonner: '1' }); assert.ok(scan().findings.some((f) => f.kind === 'done'), used); // what it says is used
+  }
+  for (const kept of ["window.last = await fetch('/api/token');", "await fetch('/api/token').then((r) => { window.last = r; });", "const t = await fetch('/api/token'); window.keep(t);"]) { app(send(write(), kept), { react: '19', sonner: '1' }); assert.ok(scan().findings.some((f) => f.kind === 'done'), kept); } // or may be
+  app(send(write(), "await fetch('/api/token').then(() => undefined).catch(() => { throw new Error('no'); });"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
+  for (const said of ["await fetch('/api/token'); toast.success('Cleared');", "await fetch('/api/token').then(() => { toast.success('Sent'); });", "const ok = await fetch('/api/token').then(() => true).catch(() => false); setBad(ok ? 'Ready' : 'Not ready');"]) { app(send(write(), said), { react: '19', sonner: '1' }); assert.ok(scan().findings.some((f) => f.kind === 'done'), said); } // the screen says that the read went well
+  const by = (after) => send(after).replace('Cup() {', 'Cup({ id, onStatus }) {'); // no write is surely sent, or it is one that is never judged, or the parent may have told
+  for (const after of ["await fetch('/api/track', { method: 'POST' });", "fetch('/api/cup', { method: 'POST', keepalive: true });", `if (id) { ${write()} }`, `if (!id) { toast.success('Done'); return; } ${write()}`, `onStatus('Refreshed'); ${write()}`]) { app(by(after), { react: '19', sonner: '1' }); assert.equal(scan().findings.length, 1, after); }
+  app({ 'src/App.tsx': `import { useState } from 'react'; import { useDispatch, useSelector } from 'react-redux'; import { toast } from 'sonner'; import { setNotice } from './notice';
+export function Cup() { const dispatch = useDispatch(); const text = useSelector((s) => s.notice.text); const [bad, setBad] = useState(''); return <>{text && <p>{text}</p>}{bad && <p role="alert">{bad}</p>}<button onClick={async () => { setBad(''); try {
+  await fetch('/api/token'); dispatch(setNotice('Refreshed')); ${write()} toast.success('Saved'); } catch (e) { setBad('Could not save'); } }}>Save</button></>; }`, 'src/notice.ts': `import { createSlice } from '@reduxjs/toolkit';
+const notice = createSlice({ name: 'notice', initialState: { text: '' }, reducers: { setNotice: (s, a) => { s.text = a.payload; } } }); export const { setNotice } = notice.actions; export default notice.reducer;` }, { react: '19', sonner: '1', 'react-redux': '9', '@reduxjs/toolkit': '2' }); assert.equal(scan().findings.length, 1); // the store may tell
+  for (const [how, call] of [["import { useDispatch } from 'react-redux'; const useSend = useDispatch.withTypes<any>();", "useSend()"], ["import { useNotify } from 'react-admin';", "useNotify()"]]) { app(by(`tell({ text: 'Refreshed' }); ${write()}`).replace("from 'sonner';", `from 'sonner'; ${how}`).replace('return <>', `const tell = ${call}; return <>`), { react: '19', sonner: '1', 'react-redux': '9', 'react-admin': '5' }); assert.equal(scan().findings.length, 1, how); }
+  app(send(`const xsrf = document.cookie.split(';').map((c) => c.trim().split('=')).find((c) => c[0] === 'x')?.slice(1).join('='); ${write("'/api/cup'", ", headers: { 'X-Token': xsrf }")}`), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []); // the token is read from its cookie
+  app(send("await fetch('/api/cup', { method: 'POST' });"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings.map((f) => f.kind), ['done']); // the write itself still counts
+});
+
 test('bad input: no folder, an unknown option', ({ put, run }) => {
   put('a.txt', '');
   for (const args of [['--nope'], ['--html'], ['--html', 'no/such/folder/out.html'], ['--html', '.'], ['--html', 'a.txt/out.html'], ['--html', 'a.txt/sub/out.html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));

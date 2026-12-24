@@ -518,6 +518,8 @@ export class Scan {
         const bad = this.together(mode, (x) => call(x, (m) => [...m.mutations.values()].filter((s) => s.v === 'error')), q, good);
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
+        // What a read answered is thrown away where it is sent (a token that comes as a cookie), so an error in it stops nothing: the write after it is sent all the same, and judged by itself.
+        if (how === 'http' && !q.write && thrownAway(q.node) && this.passedBy(bad, q)) { this.doubt('a read before a write, whose answer the code does not look at', q.node); continue; }
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         const heard = this.heard(bad, fine, r, h, q);
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
@@ -529,6 +531,13 @@ export class Scan {
       if (r && q.theirs !== true && q.what !== 'chat' && q === asked.find((x) => x.write)) this.twice(h, r, q);
     }
     return good.handlers;
+  }
+
+  // Is a write that will be judged surely sent after this read, with nothing told, kept in a state, gone to or handed to the parent in between?
+  passedBy(run, q) {
+    const rest = run.log.slice(run.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1);
+    const at = rest.findIndex((e) => e.type === 'request' && e.write && !e.may && !e.aside && !measures(e) && [...e.given.keys()].every((k) => q.given.has(k)));
+    return at >= 0 && !rest.slice(0, at).some((e) => /^(?:tell|state|go|dom|cache|parent)$/.test(e.type) || (e.type === 'unknown' && !/\bdocument\.cookie\b/.test(e.name))); // whatever is called there may tell; reading the token from its cookie does not
   }
 
   // A lost connection goes untold or leaves the screen busy. Does a server's error do the same? A fetch wrapper may tell
@@ -954,6 +963,17 @@ function now(m) { const out = new Map(); for (const j of m.journals) for (const 
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };
 // What is drawn when the request is sent: a button that says “Update” or “Activate” by the state that also decides what it does.
 const drawnAt = (tree, given) => tree.flatMap((n) => (n.t === 'if' && typeof given.get(n.c?.key) === 'boolean' ? drawnAt(given.get(n.c.key) !== !!n.c.neg ? n.a : n.b, given) : n.kids ? [{ ...n, kids: drawnAt(n.kids, given) }] : [n]));
+// Is what this call answers thrown away on the spot: `await fetch(…);` alone, or `.then(() => undefined)`, with a function that takes, does and gives nothing?
+function thrownAway(call) {
+  let yes = false; const bare = (n) => { while (/^(?:Await|Unary)Expression$/.test(n.type)) n = n.argument; return n === call; };
+  const idle = (fn) => /Function/.test(fn?.type) && !fn.params.length && (fn.body.type === 'BlockStatement' ? !fn.body.body.length : fn.body.type === 'Identifier' && fn.body.name === 'undefined');
+  visit(call.mod.ast.program, (n) => {
+    if (n.start > call.start || n.end < call.end) return false;
+    if ((n.type === 'ExpressionStatement' && bare(n.expression)) || (n.type === 'CallExpression' && n.callee.object === call && n.callee.property?.name === 'then' && idle(n.arguments[0]))) yes = true;
+    return !yes;
+  });
+  return yes;
+}
 function labelOf(h, q) {
   if (!h.label && h.el?.t === 'el' && q?.given?.size) { const then = labelOf({ ...h, el: { ...h.el, kids: drawnAt(h.el.kids, q.given) } }); if (then) return then; } // a picture then: it goes by its other words
   if (h.label) return h.label;
