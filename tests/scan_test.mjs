@@ -1238,6 +1238,16 @@ test('a request that only runs later, or only beside another, is met but not rea
   const lost = () => scan().unsure.filter((u) => /could not reach again/.test(u.why)).map((u) => u.where); assert.deepEqual(lost(), [['src/App.tsx:2']]);
 });
 
+test('what a panel loads once a press has opened it is judged as it is then', ({ app, scan }) => {
+  const page = (after, more = '') => `${HOOKS}export function Side() { const [open, setOpen] = useState(false); const [bad, setBad] = useState(false); const [rows, setRows] = useState(null);
+  useEffect(() => { if (open) fetch('/api/chats').then((r) => r.json()).then((d) => setRows(d))${after}; }, [open]);
+  return <aside><button aria-label="History" onClick={() => setOpen((was) => !was)}>=</button>{open && <div>${more}{rows === null ? <p>Loading…</p> : rows.length ? rows.map((x) => <p key={x.id}>{x.title}</p>) : <p>No chats yet</p>}</div>}</aside>; }`;
+  const f = only(app(page(''), { react: '19' }), 'stuck'); assert.match(f.says, /keeps saying “Loading…”\. Nothing/); assert.match(f.note, /after pressing/); assert.equal(scan().read.followed, 1);
+  none(app(page('.catch(() => setBad(true))', '{bad && <p>Could not load your chats.</p>}'), { react: '19' })); assert.equal(scan().read.followed, 1);
+  // Nothing the scan can press sets it: a doubt, as before.
+  none(app(page('').replace('onClick={() => setOpen((was) => !was)}', '').replace('return <aside>', "window.addEventListener('message', () => setOpen(true)); return <aside>"), { react: '19' })); assert.ok(scan().unsure.some((u) => /could not reach again/.test(u.why)));
+});
+
 test('an answer from an effect that is read before it can be there is a doubt', ({ app, scan }) => {
   none(app(`${HOOKS}export function App() { const [me, setMe] = useState(null); useEffect(() => { fetch('/api/me').then((r) => r.json()).then(setMe).catch(() => {}); }, []); return <p>{me.name}</p>; }`, { react: '19' }).filter((f) => f.rule !== 5));
   assert.ok(scan().unsure.some((u) => /takes for granted/.test(u.why)));
