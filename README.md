@@ -25,6 +25,21 @@ npx skills add Fellowship-dev/flowchad --skill '*'                     # other a
 
 **First value, no browser:** `/flowchad:flow-scan` (`/flow-scan` after a `skills` CLI install) reads the repository, with no setup and no browser, and ranks the places where a screen leaves people stuck or misled: failed requests nobody is told about, empty states shown as the truth, stuck buttons.
 
+Not sure yet? Try it on any React app with nothing to install:
+
+```bash
+npx github:Fellowship-dev/flowchad path/to/your/app
+```
+
+It needs Node 18 or later, reads the source and runs nothing of yours. A small app takes seconds, a very large one about two minutes. What you get looks like this, each with the lines of code:
+
+```
+1. Pressing “Delete order”: if the request fails, nothing on the screen says so.
+   src/orders/Row.tsx:41  <OrderRow>
+2. If “orders” cannot be loaded, the screen says “No orders yet”, as if that were the truth.
+   src/orders/List.tsx:18  <OrderList>
+```
+
 Installed from inside a running session? Its skills load in the next session; the scan runs now:
 
 ```bash

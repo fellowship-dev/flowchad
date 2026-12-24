@@ -20,7 +20,6 @@ Both read `.claude-plugin/plugin.json` (`skills`, `agents`); `marketplace.json` 
 .flowchad/knowledge/          # Reference docs loaded by skills during execution
 .flowchad/config.yml          # Config template — ships to user projects on install
 .flowchad/templates/          # Example flow YAMLs users copy and customize
-scripts/                      # Portable bash utilities called by skill specs
 agents/flowchad.md            # Claude Code subagent definition (ships in the plugin)
 .claude-plugin/                # plugin.json + marketplace.json: what the one install line ships
 examples/                     # A whole mockup of a real app (flow-mock), built in CI only
