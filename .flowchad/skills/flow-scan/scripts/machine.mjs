@@ -95,7 +95,7 @@ export function sameValue(a, b, seen = new Map(), left = { n: 1500 }) {
     const names = (a.node.free ??= (() => { const out = new Set(); visit(a.node, (n) => { if (/Identifier$/.test(n.type)) out.add(n.name); return true; }); return [...out]; })());
     return names.every((n) => same(slotIn(n, a.env), slotIn(n, b.env)));
   }
-  const keys = (x) => Object.keys(x).filter((k) => !/^(?:by|hinge)$/.test(k)); const all = keys(a);
+  const keys = (x) => Object.keys(x).filter((k) => !/^(?:by|hinge|said)$/.test(k)); const all = keys(a);
   return all.length === keys(b).length && all.every((k) => k in b && (k === 'get' && a.who !== undefined ? same(a.who, b.who) : same(a[k], b[k])));
 }
 const slotIn = (name, env) => { for (let e = env; e; e = e.parent) { const s = e.vars.get(name); if (s) return s; } return null; };
@@ -173,6 +173,7 @@ export class Machine {
     this.ran = new Set(); // every call that was worked through
     this.dropped = []; // statements of a file given up as too large, and where a conditional that held code was
     this.top = null; // the statement of a file being read, while it is
+    this.loose = false; // whether what was last spelled holds an object or a list
     this.bulk = 0; // the size of the conditionals met under a short name, since either() last asked
     this.fuel = Infinity; this.mode = null; this.initial = false; this.depth = 0;
     this.fresh = null; // a screen opened anew: each state starts from what its first value is now
@@ -346,9 +347,14 @@ export class Machine {
       case 'lit': return v.err ? `the error ${v.v}` : v.v instanceof RegExp ? String(v.v) : typeof v.v === 'bigint' ? `${v.v}n` : JSON.stringify(v.v) ?? 'undefined';
       case 'sym': return v.id;
       case 'empty': return `none:${v.id}`;
-      case 'cond': if (v.short) { this.bulk += v.size; return v.short; } return deep > 6 ? `?${v.c.key}` : `(${v.c.key}?${this.ser(v.a, deep + 1)}:${this.ser(v.b, deep + 1)})`;
-      case 'arr': return deep > 4 ? '[…]' : `[${v.items.map((x) => this.ser(x, deep + 1)).join(',')}${v.open ? '…' : ''}]`;
-      case 'obj': return deep > 3 || v.cls ? `{${v.id || v.cls?.name || '…'}}` : `{${[...v.props].map(([n, s]) => `${n}:${s.get && !s.v ? 'get' : this.ser(s.v ? this.readSlot(s) : s.v, deep + 1)}`).join(',')}${v.open ? `…${v.id || ''}` : ''}}`;
+      case 'cond': {
+        if (v.short) { this.bulk += v.size; return v.short; } if (deep > 6) return `?${v.c.key}`; if (v.said?.[deep]) return v.said[deep];
+        // The same condition is spelled at every fork: kept, unless an object or a list is in it, which may be filled later.
+        const { bulk, loose } = this; this.loose = false; const s = `(${v.c.key}?${this.ser(v.a, deep + 1)}:${this.ser(v.b, deep + 1)})`;
+        if (!this.loose && this.bulk === bulk) (v.said ||= [])[deep] = s; this.loose ||= loose; return s;
+      }
+      case 'arr': this.loose = true; return deep > 4 ? '[…]' : `[${v.items.map((x) => this.ser(x, deep + 1)).join(',')}${v.open ? '…' : ''}]`;
+      case 'obj': this.loose = true; return deep > 3 || v.cls ? `{${v.id || v.cls?.name || '…'}}` : `{${[...v.props].map(([n, s]) => `${n}:${s.get && !s.v ? 'get' : this.ser(s.v ? this.readSlot(s) : s.v, deep + 1)}`).join(',')}${v.open ? `…${v.id || ''}` : ''}}`;
       case 'fn': return `fn@${spot(v.node)}`;
       case 'native': return `native ${v.name}`;
       case 'jsx': return `<${v.name} ${[...v.props].map(([n, p]) => `${n}=${this.ser(p, deep + 1)}`).join(' ')}>${deep > 5 ? '…' : this.ser(v.children, deep + 1)}</>`;
