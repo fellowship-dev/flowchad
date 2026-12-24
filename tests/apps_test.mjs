@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { HERE, chosen, differ, loadApps, report, scanApp, ROOT } from './apps/run.mjs';
-import { report as planted, tells } from './apps/plant.mjs';
+import { blank, report as planted, tells } from './apps/plant.mjs';
 
 let failed = 0; const test = async (name, fn) => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.stack}`); } };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apps-test-'));
@@ -33,6 +33,10 @@ await test('what tells of a failure: a catch that waited, .catch, onError, a ref
 await test('left out: a try that waits for nothing, a wait of another function in it, clearing an error, a function that tells twice', () => {
   for (const body of ["function f() { try { JSON.parse(x); } catch { toast.error('no'); } }", "function f() { try { run(async () => { await go(); }); } catch { toast.error('no'); } }",
     "async function f() { try { await go(); } catch { setError(null); } }", "async function f() { try { await go(); } catch { setError('no'); toast.error('no'); } }", "function F({ error }) { if (error) { toast.error(error); } }"]) assert.deepEqual(tells(body, 'a.tsx'), [], body);
+});
+await test('a line taken out leaves a file that can still be read, each line where it was', () => {
+  const text = "async function f() {\n  try { await go(); } catch (e) {\n    if (on) toast.error(\n      'no');\n  }\n}\n"; const [t] = tells(text, 'a.tsx'); const now = blank(text, t);
+  assert.doesNotMatch(now, /toast/); assert.equal(now.length, text.length); assert.equal(now.split('\n').length, text.split('\n').length); assert.doesNotThrow(() => new Function(now));
 });
 const f = (key, says) => ({ key, says, file: 'a.tsx', line: 1, kind: 'quiet' }); const run = (list) => ({ ms: 1000, trouble: null, stopped: false, asks: 4, followed: 3, doubts: 1, findings: list });
 await test('two builds: what is gone and what is new; of a held app only how many', () => {

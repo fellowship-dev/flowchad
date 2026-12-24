@@ -56,6 +56,9 @@ export function tells(text, file) {
   return out.filter((t) => out.filter((x) => x.fn === t.fn).length === 1).map((t) => ({ ...t, file }));
 }
 
+// The file without that line. A `;` stays, since it may be all that an `if` without braces does.
+export const blank = (text, t) => `${text.slice(0, t.start)};${text.slice(t.start + 1, t.end).replace(/[^\n]/g, ' ')}${text.slice(t.end)}`;
+
 // The report on a run: `all` is what --out keeps.
 export function report(all) {
   const count = (list, end) => list.filter((r) => r.end === end).length; const share = (n, of) => `${n} (${Math.round((100 * n) / Math.max(1, of))}%)`; const out = [];
@@ -81,7 +84,7 @@ async function main() {
   });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'plant-'));
   const res = await pool(jobs, async (j, n) => {
-    const text = fs.readFileSync(path.join(j.dir, j.t.file), 'utf8'); const swap = path.join(tmp, `${n}.txt`); fs.writeFileSync(swap, `${text.slice(0, j.t.start)}${text.slice(j.t.start, j.t.end).replace(/[^\n]/g, ' ')}${text.slice(j.t.end)}`);
+    const text = fs.readFileSync(path.join(j.dir, j.t.file), 'utf8'); const swap = path.join(tmp, `${n}.txt`); fs.writeFileSync(swap, blank(text, j.t));
     const now = await scanApp(ROOT, j.dir, o.minutes, { SWAP_FILE: fs.realpathSync(path.join(j.dir, j.t.file)), SWAP_TEXT: swap }); if (now.broke || now.stopped) return { ...j, end: 'none' };
     const id = (f) => `${f.file}|${f.line}|${f.kind}`; const old = new Set(j.was.findings.map(id)); const fresh = now.findings.filter((f) => !old.has(id(f)));
     return { ...j, fresh, end: fresh.length ? 'found' : Object.entries(now.why).some(([w, c]) => c > (j.was.why[w] || 0)) ? 'doubt' : 'silent' };
