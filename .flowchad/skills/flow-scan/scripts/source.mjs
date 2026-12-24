@@ -287,7 +287,7 @@ export class Repo {
   }
 }
 
-const DULL = new Set(['loc', 'start', 'end', 'mod', 'leadingComments', 'trailingComments', 'innerComments', 'extra', 'range', 'errors', 'comments', 'tokens', 'typeAnnotation', 'typeParameters', 'returnType']);
+const DULL = new Set(['loc', 'spot', 'start', 'end', 'mod', 'leadingComments', 'trailingComments', 'innerComments', 'extra', 'range', 'errors', 'comments', 'tokens', 'typeAnnotation', 'typeParameters', 'returnType']);
 export function* children(node) {
   for (const k in node) {
     if (DULL.has(k)) continue;
@@ -313,4 +313,4 @@ function exportedNames(mod) {
 }
 
 export const at = (node) => `${node.mod.file}:${node.loc.start.line}`;
-export const spot = (node) => `${node.mod.file}:${node.start}`;
+export const spot = (node) => (node.spot ??= `${node.mod.file}:${node.start}`);
