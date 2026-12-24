@@ -257,6 +257,11 @@ test('requests through one home-made client are judged each where the app calls 
   put('src/App.tsx', "import { deleteCup, deletePot, deleteTray } from './cups'; import { report } from 'some-kit';\nexport const App = () => <><button onClick={async () => { try { await deleteCup(1); } catch { alert('Could not delete it.'); } }}>Delete cup</button><button onClick={async () => { try { await deletePot(1); } catch {} }}>Delete pot</button><button onClick={async () => { try { await deleteTray(1); } catch (e) { report(e); } }}>Delete tray</button></>;");
   const r = scan(); assert.deepEqual(r.findings.map((f) => [f.kind, f.says.match(/“([^”]*)”/)[1]]), [['quiet', 'Delete pot']], JSON.stringify(r.findings)); assert.deepEqual(r.unsure.flatMap((u) => u.where).length, 1, JSON.stringify(r.unsure)); assert.ok(r.read.followed >= 2 && r.read.followed === r.read.asks - 1, JSON.stringify(r.read));
 });
+test('what is put on an error is shown to nobody, and can still be read from it', ({ app }) => {
+  const page = (caught) => ({ 'src/api.ts': "export const del = async (u) => { const r = await fetch(u, { method: 'DELETE' }); if (!r.ok) { const err = new Error('no'); err.status = r.status; err.info = await r.json(); throw err; } };", 'src/App.tsx': `import { del } from './api'; export const Cup = () => <button onClick={async () => { ${caught} }}>Delete cup</button>;` });
+  for (const caught of ["await del('/api/cups/1');", "try { await del('/api/cups/1'); } catch (e) { e.seen = true; }"]) assert.match(only(app(page(caught), { react: '19' }), 'quiet').says, /if the request fails, nothing/, caught);
+  none(app(page("try { await del('/api/cups/1'); } catch (e) { alert(e.status ? 'The server said no.' : 'No connection.'); }"), { react: '19' }));
+});
 test('a file no screen imports is counted apart, and one a screen loads later is not', ({ put, scan }) => {
   put('package.json', { dependencies: { react: '19' } }); const ask = (n) => `export const ${n} = async () => { const r = await fetch('/api/${n}', { method: 'POST' }); return r.json(); };`;
   put('src/worker.ts', ask('grind')); put('src/providers/drive.ts', ask('upload')); put('src/later.ts', ask('pour')); put('src/index.ts', "export * from './App'; export * from './setup';"); put('src/setup.ts', ask('warm'));

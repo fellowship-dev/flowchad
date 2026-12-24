@@ -757,7 +757,7 @@ export class Machine {
     if (o.k !== 'sym' && o.k !== 'obj') return;
     const key = `${o.id}.${String(name)}`;
     let s = this.heap.get(key); if (!s) { s = { v: null, key }; this.heap.set(key, s); }
-    this.write(s, v);
+    this.write(s, v); if (o.err) return; // `err.status = 500`: what an error carries is on no screen
     if (/^on(?!message|open$|error|close$|load|progress|timeout|abort|readystate)[a-z]+$/.test(String(name)) && (v.k === 'fn' || v.k === 'native')) { this.listen({ fn: v, attr: String(name), el: o, node, host: true }); return; }
     if (/^location\b|^window\.location/.test(key)) this.note('go', { key, val: v, node }); else this.note('dom', { key, slot: s, val: v, node });
   }
