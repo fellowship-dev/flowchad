@@ -111,7 +111,7 @@ export class Scan {
     this.global = this.whoTellsAll();
     const roots = (this.all = this.roots());
     this.components = roots.length;
-    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = null; }; // a drawn screen is large: one at a time
+    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = null; }; // a drawn screen is large: one at a time
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
     m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.look(r); this.queriesOf(r); drop(r); this.went.looked++; }
     this.settleQueries();
@@ -456,6 +456,13 @@ export class Scan {
     if (bad.tooMuch || !bad.hit) return false;
     const heard = this.heard(bad, fine, r, h, q); return heard.told && !heard.part && !heard.unsure;
   }
+  // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
+  // changes the answer, and drawing is the dear part, so each screen is asked once.
+  drawsError(r, slot) {
+    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot);
+    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask((x) => r.draw(x)); slot.v = was; return g.tooMuch ? null : { tree: g.value || [] }; };
+    const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
+  }
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
   heard(bad, good, r, h = null, q = null) {
@@ -489,10 +496,8 @@ export class Scan {
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
     const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it?
     for (const s of slots) if (r && !r.effect) {
-      const show = (v) => { const was = s.v; s.v = v; const g = this.ask((x) => r.draw(x)); s.v = was; return g.tooMuch ? null : { tree: g.value || [] }; };
-      const [x, y] = [show('error'), show('unseen')];
-      if (x === null || y === null) { unsure = true; continue; }
-      const drawn = looked(x, y); if (drawn === 'all') { out.told = out.says = true; return out; } if (drawn === 'some') out.part = true;
+      const drawn = this.drawsError(r, s);
+      if (drawn === null) unsure = true; else if (drawn === 'all') { out.told = out.says = true; return out; } else if (drawn === 'some') out.part = true;
     } else unsure = true;
     const end = bad.value?.out; const rejects = end?.threw || (end?.k === 'promise' && end.s === 'fail');
     if (h && rejects && !(h.native || h.host)) unsure = true; // given to a package's component, which may show it
