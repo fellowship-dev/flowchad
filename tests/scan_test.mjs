@@ -1491,6 +1491,32 @@ for (const check of PLAIN_OBJECT) {
     only(app(TEAPOT(check, ''), { react: '19', next: '15' }), 'quiet');
   });
 }
+// The same, with the outcome kept whole: an object or a list in state, not one word.
+const CUPS = ({ check = '!Array.isArray(d)', bad = '{ kind: "bad", rows: [], error: "Could not brew the cups" }', init = 'null', put = 'setV(out);', drawn }) => `import { useState } from 'react';
+async function load() {
+  try {
+    const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) return ${bad};
+    const d = await r.json(); if (${check}) return ${bad};
+    return { kind: 'ok', rows: d, error: '' };
+  } catch { return ${bad}; }
+}
+export function Cups() {
+  const [v, setV] = useState(${init});
+  async function go() { const out = await load(); ${put} }
+  return <div>${drawn}<button onClick={go}>Brew</button></div>;
+}`;
+const WHOLE = {
+  'an object, its kind': { drawn: '{v?.kind === "bad" && <p role="alert">Could not brew the cups</p>}' },
+  'an object, its words': { init: '{ kind: "idle", rows: [], error: "" }', drawn: '{v.error && <p role="alert">{v.error}</p>}' },
+  'an object or null': { put: 'setV(out.kind === "bad" ? { text: "Could not brew the cups" } : null);', drawn: '{v && <p role="alert">{v.text}</p>}' },
+  'a list of messages': { init: '[]', put: 'setV(out.kind === "bad" ? ["Could not brew the cups"] : []);', drawn: '<ul>{v.map((x) => <li key={x}>{x}</li>)}</ul>' },
+};
+for (const [name, o] of Object.entries(WHOLE)) for (const check of ['!Array.isArray(d)', 'd.verdict !== "hot"']) {
+  test(`a failure kept in state as ${name}, told on screen (${check})`, ({ app, scan }) => { app(CUPS({ ...o, check }), { react: '19' }); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] }); });
+}
+for (const [name, o] of Object.entries(WHOLE)) {
+  test(`a failure kept in state as ${name}, which the screen draws no word of`, ({ app }) => { only(app(CUPS({ ...o, drawn: '<p>{v ? "" : ""}Cups</p>' }), { react: '19' }), 'quiet'); });
+}
 test('a list taken only when it is one: a failed read that says there is nothing is still found', ({ app }) => {
   only(app(`import { useEffect, useState } from 'react';
 export function Cups() {

@@ -510,7 +510,7 @@ export class Scan {
   // null: it is no screen of its own, or it only says it worked, or there is no screen to draw; the value tells
   // nobody, as when every path leaves it.
   apart(slot, v, rest, r, h) {
-    if (!r || r.effect || !slot.state || v.k !== 'lit') return null;
+    if (!r || r.effect || !slot.state || !/^(?:lit|obj|arr)$/.test(v.k)) return null;
     const was = h?.assume?.get(`=${slot.key}`);
     const show = (x) => { const g = this.ask((m) => { m.write(slot, x); const tree = r.draw(m); return { text: treeText(tree), said: words(tree).map((w) => w.s) }; }); return g.tooMuch || !g.value ? null : g.value; };
     const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
