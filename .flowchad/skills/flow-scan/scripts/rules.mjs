@@ -554,13 +554,13 @@ export class Scan {
   // expected one ends where a lost connection does). Its screen is drawn, beside the one before the press and the one
   // each other path of that run gives. 'sorry': it adds a line that says something went wrong and none that says it
   // worked, so the person is told. 'unsure': it adds lines of neither kind, or of both, so the scan cannot tell.
-  // So is a state that shows nowhere in the drawn screen. null: the screen is that of a run that worked, or it only says
+  // So is a state whose part of the page is not in the drawn screen. null: the screen is that of a run that worked, or it only says
   // it worked, or there is no screen to draw; the value tells nobody, as when every path leaves it.
   apart(slot, v, rest, r, h) {
     if (!r || r.effect || !slot.state || !/^(?:lit|obj|arr)$/.test(v.k)) return null;
     const was = h?.assume?.get(`=${slot.key}`);
     const show = (x) => this.with(slot, x, r); const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
-    if (!mine || others.some((o) => !o) || others.every((o) => o.text === mine.text)) return 'unsure'; // too large to draw, or this state shows nowhere in it: it belongs to a dialog or a tab that is not open there
+    if (!mine || others.some((o) => !o) || !mine.read) return 'unsure'; // too large to draw, or the part that holds this state is not in it: a dialog or a tab that is not open there
     if (others.some((o) => o.text === mine.text)) return null;
     const known = new Set(others.flatMap((o) => o.said)); const added = mine.said.filter((w) => !known.has(w));
     const sorry = added.some((w) => SORRY.test(w)); const done = added.some((w) => DONE.test(w) && !SORRY.test(w));
@@ -571,7 +571,7 @@ export class Scan {
   // asked about the same few values by each of its buttons, so it is drawn once for each. Null when it is too large.
   with(slot, x, r) {
     r.drawn ||= new Map(); const id = `${slot.key}\n${this.m.ser(x)}`; if (r.drawn.has(id)) return r.drawn.get(id);
-    const g = this.ask((m) => { m.write(slot, x); const tree = r.draw(m); return { text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
+    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
   }
 
   // An error's text kept in something made unlike an answer: does the screen show it as what it is? 'own' when it draws
@@ -679,7 +679,7 @@ export class Scan {
   addPress(h, r, q, how, bad, fine, stuck, heard) {
     const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const what = press(h, heard.several ? null : q);
     const net = heard.shown; const also = net === true ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
-    const own = heard.several && split(called(here).split('.').pop()).toLowerCase(); const which = own && !PLAIN.test(own) ? `“${own}”` : ''; // which of the requests the press sends
+    const own = heard.several && split(q.of || called(here).split('.').pop()).toLowerCase(); const which = own && !PLAIN.test(own) ? `“${own}”` : ''; // which of the requests the press sends
     const server = how === 'http' ? `the server answers ${which ? `${which} ` : ''}with an error` : /clipboard/.test(q.what) ? 'the browser refuses' : `${which || 'the request'} fails`; const cut = `the connection fails${which ? ` during ${which}` : ''}`; const quiet = net ? cut : server; // where a server's error is told, or does no harm, only the connection is named
     const label = labelOf(h); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL_CALL.test(split(inner || h.fn.name || '')));
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), usedAt: feature(q, h), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
@@ -864,7 +864,7 @@ function labelOf(h) {
   return '';
 }
 function press(h, q) {
-  const said = q && split(called(where(q, h)).split('.').pop()).toLowerCase(); const does = said && !PLAIN.test(said) && !h.fn.name ? ` (“${said}”)` : ''; // no words on it: what it asks for tells it from its neighbours
+  const said = q && split(q.of || called(where(q, h)).split('.').pop()).toLowerCase(); const does = said && !PLAIN.test(said) && !h.fn.name ? ` (“${said}”)` : ''; // no words on it: what it asks for tells it from its neighbours
   const s = labelOf(h); const short = s.length > 48 ? `${s.slice(0, 45)}…` : s;
   if (h.attr === 'onSubmit' || h.attr === 'onsubmit') return short ? `Sending the form with “${short}”` : 'Sending this form';
   if (/change|select|toggle|value/i.test(h.attr)) return short ? `Changing “${short}”` : `Changing this field${does}`;
@@ -918,6 +918,7 @@ function thing(t, m) {
   const name = key?.k === 'arr' ? key.items.find((x) => x.k === 'lit' && typeof x.v === 'string')?.v : null;
   const hook = [...(t.stack || [])].reverse().map((n) => called(n)).find((n) => /^use[A-Z]/.test(n) && !/^use(?:Infinite)?Query$|^useSWR$/.test(n)); void m;
   const s = hook ? hook.replace(/^use/, '').replace(/Query$/, '') : name || (t.url && t.url.replace(/^.*?\/api\//, '').replace(/[?].*$/, '')) || (t.what && !/^(?:fetch|mutation)$/.test(t.what) ? t.what : '') || (called(t.node) && !/^use|fetch/.test(called(t.node)) ? called(t.node) : '');
+  if (/\.use(?:Suspense|Infinite)?Quer(?:y|ies)$/.test(s)) return `“${split(s.split('.').at(-2).replace(/^(?:get|list|fetch|find)(?=[A-Z])/, '')).toLowerCase()}”`; // trpc.cup.getAll.useQuery
   return s ? `“${split(s.replace(/:/g, ' ')).replace(/\s+/g, ' ').trim().toLowerCase().replace(/^.*\bservice (?:get|list) (?=\w)/, '')}”` : 'this data';
 }
 const offNear = (el, m) => !!el && anyNode([el], (n) => n === el && n.name === 'fieldset' && m.truth(n.props.get('disabled') ?? FALSE) !== false);

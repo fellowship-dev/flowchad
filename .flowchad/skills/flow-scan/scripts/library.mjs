@@ -501,7 +501,7 @@ export function settleClient(m, c, node) {
   node = c.at || node; const own = m.stack.at(-1) !== node; if (own) m.stack.push(node); // it is sent when it is waited for, and it stands where the chain is written: two in one function are two
   try {
     m.rpc.add(spot(node)); const full = sym(m.answerId(node), { t: true, full: true }); const auth = c.kind === 'supabase' && /\.auth\.(?!admin)/.test(c.path); // a sign-in call gives `data` in both cases, with the person in it or with nothing, so that it can be taken apart
-    return m.request({ node, what: c.of || c.path, write: c.write, value: obj({ data: auth ? obj({ user: full, session: full }, { open: true, id: full.id }) : full, error: NULL }), none: obj({ data: auth ? obj({ user: NULL, session: NULL }) : { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: auth ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) });
+    return m.request({ node, what: c.of || c.path, of: c.of || null, write: c.write, value: obj({ data: auth ? obj({ user: full, session: full }, { open: true, id: full.id }) : full, error: NULL }), none: obj({ data: auth ? obj({ user: NULL, session: NULL }) : { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: auth ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) });
   } finally { if (own) m.stack.pop(); }
 }
 
