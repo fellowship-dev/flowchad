@@ -31,6 +31,8 @@ export class TooMuch {}
 function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0; return h.toString(36); }
 // A long name cut short: it still says whether it is made of the failure.
 export function brief(s, max) { return s.length > max ? `${s.slice(0, max / 2)}~${hash(s)}${HINGE.test(s) ? ' of the error' : ''}` : s; }
+const isFn = (v) => v?.k === 'fn' || v?.k === 'native';
+const LISTS = /^(?:columns|columnDefs|items|menu|actions|buttons|tabs)$/; // what a package is given to draw entry by entry
 export const isLit = (v, x) => v.k === 'lit' && v.v === x;
 // The two sides of a conditional are compared, and named, by their text. A value changed under one condition after
 // another doubles each time, so the text is kept in full only up to LONG characters. Longer than that, a conditional
@@ -969,11 +971,25 @@ export class Machine {
       if (v.k === 'fn' || v.k === 'native') { if (/^on[A-Z]/.test(n) || n === 'action') held.push([n, v]); else if (!host && /^render|^cell|^header|^children/i.test(n)) kids.push(...this.draw(this.callValue(v, [sym(`${name} gives`)], el.node, null))); continue; }
       if (!host && v.k === 'jsx' && !/^(?:element|errorElement|Component|fallback)$/.test(n)) { kids.push(...this.draw(v)); continue; }
       if (v.k === 'jsx') continue;
+      if (!host && LISTS.test(n)) kids.push(...this.entries(v, name, el.node));
       sig.push(`${n}=${this.ser(v)}`);
     }
     const tree = { t: 'el', name, host, node: el.node, props: p, sig: sig.join(' '), kids };
     for (const [attr, fn] of held) this.listen({ fn, attr, el: tree, node: el.node, host, native: host || /^on(?:Click|Submit|Press|Select|Change|CheckedChange|ValueChange|OpenChange|KeyDown|Blur|Action)$/.test(attr), disabled: ['disabled', 'loading', 'isLoading', 'pending', 'isPending', 'busy', 'aria-disabled', 'submitting', 'isDisabled'].map((d) => p.get(d)).filter(Boolean) });
     return [tree];
+  }
+  // What a package draws from a list it is given: the cells of a table's columns, the entries of a menu.
+  entries(v, name, node, deep = 0) {
+    v = this.settle(v);
+    if (v.k === 'spread') return this.entries(v.v, name, node, deep);
+    if (v.k === 'cond') return [...this.entries(v.a, name, node, deep), ...this.entries(v.b, name, node, deep)];
+    if (v.k === 'arr') return v.items.flatMap((x) => this.entries(x, name, node, deep));
+    if (v.k !== 'obj' || v.dom || deep > 3) return [];
+    const has = [...v.props.keys()].map((n) => [n, this.get(v, n, node)]); const label = has.find(([n, x]) => /^(?:label|title|text|name|children)$/.test(n) && x?.k === 'lit' && typeof x.v === 'string' && x.v.trim())?.[1].v.trim() || ''; const out = [];
+    for (const [n, x] of has) {
+      if (isFn(x)) { if (/^render|^cell|^(?:header|footer)$/i.test(n)) out.push(...this.draw(this.callValue(x, [sym(`${name} gives`), sym(`${name} gives 2`), sym(`${name} gives 3`)], node, null))); else if (/^on(?:Click|Press|Select)$/.test(n)) this.listen({ fn: x, attr: n, node: x.node || node, label }); } else if (x?.k === 'jsx') out.push(...this.draw(x)); else if (LISTS.test(n) || n === 'children') out.push(...this.entries(x, name, node, deep + 1));
+    }
+    return out;
   }
   drawComponent(f, props, node) {
     if (f.lazy) { const t = this.settle(f.type); return t.k === 'fn' && !t.lazy ? this.drawComponent(t, props, node) : [{ t: 'val', id: `lazy@${spot(f.node)}` }]; }
