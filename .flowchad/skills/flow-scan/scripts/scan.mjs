@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { page } from './page.mjs';
 import { Scan, TOO_LARGE, worth } from './rules.mjs';
-import { at, plain, Repo } from './source.mjs';
+import { at, plain, Repo, TEMPLATE } from './source.mjs';
 
 const USAGE = 'usage: flowchad [folder] [--json] [--html <out.html>] [--top <n>] [--minutes <n>] [--doubts]\nReads the source of a React app (this folder when none is named) and lists what leaves a person stuck, misled or untold. Nothing is installed or run, and nothing leaves the machine.';
 class BadInput extends Error {} // this skill runs with no other skill beside it, so it borrows nothing from them
@@ -82,7 +82,7 @@ export const short = (f) => { const after = / It runs after (.*?)\.?$/.exec(f.sa
 
 // The one place that says how the scan went, for the terminal, the page and the JSON: what was looked for and what
 // was found, never that the app is fine.
-const broken = (read) => read.unread.filter((u) => !/\.json$/.test(u.file)).length;
+const broken = (read) => read.unread.filter((u) => !/\.json$/.test(u.file) && u.why !== TEMPLATE).length;
 function headline(read, findings, why) {
   if (why) return { kind: 'trouble', partial: false, text: `Not scanned. ${why}` };
   const n = read.followed; const cut = [read.stopped && 'it ran out of time', broken(read) && `${many(broken(read), 'file')} could not be read`].filter(Boolean);

@@ -105,6 +105,10 @@ const generated = (text, name = '') => (/\.(?:gen|generated)\.[jt]sx?$/.test(nam
 // A generated file that asks a server is an app's client, and is read once something imports it. The rest is types and tables.
 export const CLIENT = /\b(?:fetch|axios\w*|ky|request|\w*[mM]utator)\s*(?:<[^;]{0,200}>)?\(|\buse(?:Query|Mutation)\b|\burl\s*:\s*[`'"]|\.(?:get|post|put|patch|delete)\s*(?:<[^;]{0,200}>)?\(/;
 
+// A page filled in later (`<%= title %>`) is no JavaScript yet. When its script loads nothing and asks no server, no code of the app is lost with it.
+export const TEMPLATE = 'a page template with a script that is filled in later and asks no server';
+const template = (code) => code.includes('%>', code.indexOf('<%') + 1 || code.length) && !CLIENT.test(code) && !/\bimport\b|XMLHttpRequest|EventSource|sendBeacon|\bajax\b|getJSON/.test(code);
+
 function parseCode(text, ext, from = {}, decorators = 'decorators') {
   const ts = /ts/.test(ext);
   const jsx = !/^\.[cm]?ts$/.test(ext);
@@ -205,7 +209,7 @@ export class Repo {
       for (let i = text.indexOf('\n', counted); i >= 0 && i < at; i = text.indexOf('\n', i + 1)) line++;
       counted = at;
       const key = n++ ? `${p}#${n}` : p;
-      try { this.add(key, text, parseCode(code, '.js', { startLine: line, startIndex: at, startColumn: at - text.lastIndexOf('\n', at - 1) - 1 }), p, lines); } catch (e) { this.unread.push({ file: this.rel(p), why: `a script in it ${reason(e)}` }); }
+      try { this.add(key, text, parseCode(code, '.js', { startLine: line, startIndex: at, startColumn: at - text.lastIndexOf('\n', at - 1) - 1 }), p, lines); } catch (e) { this.unread.push({ file: this.rel(p), why: template(code) ? TEMPLATE : `a script in it ${reason(e)}` }); }
     }
   }
 
