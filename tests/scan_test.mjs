@@ -1592,6 +1592,16 @@ export function Door() { return <button onClick={async () => { ${then} }}>Sign i
   app(page("const r = await signIn('credentials', { redirect: false }); if (r?.error) toast.error('Wrong password.');"), deps); assert.deepEqual(made(scan()).faults, []);
   app(page("const r = await signIn('credentials', { redirect: false }); if (r && !r.ok) toast.error('Wrong password.');"), deps); assert.deepEqual(made(scan()).faults, []);
 });
+// One hook of the app in two components: each has its own state and its own function.
+const SEND = `import { useCallback, useEffect, useRef, useState } from 'react';
+export function useSend(fn) { const kept = useRef(fn); const [bad, setBad] = useState(false); useEffect(() => { kept.current = fn; }, [fn]);
+  return { bad, send: useCallback(async (...args) => { try { const r = await kept.current(...args); if (!r.ok) throw new Error('no'); } catch (e) { setBad(true); } }, []) }; }`;
+test('a hook two components share: the request of each is followed, and the one that shows nothing is the one named', ({ app, scan }) => {
+  const f = only(app({ 'src/send.ts': SEND, 'src/A.tsx': `import { useSend } from './send';
+export function Cups() { const { bad, send } = useSend(() => fetch('/api/cups/1', { method: 'DELETE' })); return <>{bad && <p>Could not delete the cup.</p>}<button onClick={() => send()}>Delete cup</button></>; }`, 'src/B.tsx': `import { useSend } from './send';
+export function Pots() { const { send } = useSend(() => fetch('/api/pots/1', { method: 'DELETE' })); return <button onClick={() => send()}>Delete pot</button>; }` }, { react: '19' }), 'quiet');
+  assert.match(f.says, /Delete pot/); const s = scan(); assert.deepEqual([s.read.asks, s.read.followed], [2, 2]);
+});
 // A press that opens a dialog: what the dialog's own button sends is followed too.
 const ERASE = (lost) => `async () => { try { const r = await fetch('/api/cup/1', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${lost} } }`;
 const DIALOGS = {

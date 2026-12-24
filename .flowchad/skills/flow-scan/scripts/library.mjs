@@ -186,13 +186,16 @@ function lazy(m, load) {
 }
 function react(m, name) {
   switch (name) {
-    case 'useState': return native(name, ([init = UNDEF], node) => { const key = spot(node); const n = m.naming; const slot = m.states.get(key) || m.stateSlot(key, n, isFn(init) ? m.callValue(init, [], node, null) : init); slot.node = node; if (m.fresh && !m.fresh.has(slot)) { m.fresh.add(slot); if (slot.v === null) m.write(slot, isFn(init) ? m.callValue(init, [], node, null) : init); } return arr([m.readState(slot), setter(m, slot)]); });
+    case 'useState': return native(name, ([init = UNDEF], node) => { const key = m.place(node); const n = m.naming; const slot = m.states.get(key) || m.stateSlot(key, n, isFn(init) ? m.callValue(init, [], node, null) : init); slot.node = node; slot.via = m.hooks(node).pop(); if (m.fresh && !m.fresh.has(slot)) { m.fresh.add(slot); if (slot.v === null) m.write(slot, isFn(init) ? m.callValue(init, [], node, null) : init); } return arr([m.readState(slot), setter(m, slot)]); });
     case 'useReducer': return native(name, ([reduce, init = UNDEF, make], node) => {
-      const slot = m.stateSlot(spot(node), m.naming, isFn(make) ? m.callValue(make, [init], node, null) : init); slot.node = node;
+      const slot = m.stateSlot(m.place(node), m.naming, isFn(make) ? m.callValue(make, [init], node, null) : init); slot.node = node;
       return arr([m.readState(slot), slot.setter ||= native('dispatch', ([a = UNDEF], at) => { m.setState(slot, isFn(reduce) ? m.callValue(reduce, [m.readState(slot), a], at, null) : sym(`after ${m.ser(a)}`), at); return UNDEF; })]);
     });
     // A ref that starts at null is taken to hold an element, as most do, until the code fills it itself (`unset`).
-    case 'useRef': case 'createRef': return native(name, ([init = name === 'useRef' ? UNDEF : NULL], node) => { const key = `ref ${spot(node)}`; if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : init }, { ref: true })); return m.boxes.get(key); });
+    case 'useRef': case 'createRef': return native(name, ([init = name === 'useRef' ? UNDEF : NULL], node) => {
+      const key = `ref ${m.place(node)}`; if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : init }, { ref: true }));
+      const box = m.boxes.get(key); if (isFn(init)) m.write(box.props.get('current'), init); return box; // a function kept in a ref is the one of this render: that is what such a ref is for
+    });
     case 'useMemo': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));
     case 'useCallback': case 'useEffectEvent': case 'useDeferredValue': return native(name, ([f = UNDEF]) => f);
     case 'useEffect': case 'useLayoutEffect': case 'useInsertionEffect': return native(name, effect(m));
@@ -215,9 +218,9 @@ function react(m, name) {
     });
     case 'useId': return native(name, (a, node) => sym(`id@${spot(node)}`, { t: true }));
     case 'useSyncExternalStore': return native(name, (a, node) => sym(`outside store@${spot(node)}`));
-    case 'useTransition': return native(name, (a, node) => { const slot = m.stateSlot(`${spot(node)} pending`, 'isPending', FALSE); return arr([m.readState(slot), native('startTransition', ([f], at) => transition(m, slot, f, at))]); });
+    case 'useTransition': return native(name, (a, node) => { const slot = m.stateSlot(`${m.place(node)} pending`, 'isPending', FALSE); return arr([m.readState(slot), native('startTransition', ([f], at) => transition(m, slot, f, at))]); });
     case 'startTransition': return native(name, ([f], node) => transition(m, null, f, node));
-    case 'useActionState': case 'useFormState': return native(name, ([f, init = UNDEF], node) => { const s = m.stateSlot(spot(node), m.naming, init); const p = m.stateSlot(`${spot(node)} pending`, 'isPending', FALSE); return arr([m.readState(s), native('action', (a, at) => transition(m, p, native('run', () => { const r = isFn(f) ? m.callValue(f, [m.readState(s), ...a], at, null) : UNDEF; if (r.k === 'promise' && r.s === 'ok') m.later(r.f, () => { m.setState(s, r.v, at); return UNDEF; }); return r; }), at)), m.readState(p)]); });
+    case 'useActionState': case 'useFormState': return native(name, ([f, init = UNDEF], node) => { const s = m.stateSlot(m.place(node), m.naming, init); const p = m.stateSlot(`${m.place(node)} pending`, 'isPending', FALSE); return arr([m.readState(s), native('action', (a, at) => transition(m, p, native('run', () => { const r = isFn(f) ? m.callValue(f, [m.readState(s), ...a], at, null) : UNDEF; if (r.k === 'promise' && r.s === 'ok') m.later(r.f, () => { m.setState(s, r.v, at); return UNDEF; }); return r; }), at)), m.readState(p)]); });
     case 'useOptimistic': return native(name, ([v = UNDEF]) => arr([v, native('setOptimistic', () => UNDEF)]));
     case 'useImperativeHandle': case 'useDebugValue': return native(name, () => UNDEF);
     case 'flushSync': case 'unstable_batchedUpdates': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));
@@ -377,7 +380,7 @@ function submitting(m, run) {
 }
 // What a form from a package starts from is kept only while the scan asks about it.
 function hookForm(m, o, node) {
-  const slot = m.stateSlot(`form ${spot(node)}`, 'form', UNDEF); const from = (n) => (o?.k === 'obj' ? opt(m, o, n) : UNDEF);
+  const slot = m.stateSlot(`form ${m.place(node)}`, 'form', UNDEF); const from = (n) => (o?.k === 'obj' ? opt(m, o, n) : UNDEF);
   if (m.fresh) { const now = from('values'); if (!isLit(now, undefined)) m.write(slot, now); else if (!m.fresh.has(slot) && slot.v === null) m.write(slot, isFn(from('defaultValues')) ? UNDEF : from('defaultValues')); m.fresh.add(slot); }
   const typed = () => { const v = m.fresh ? m.settle(m.readState(slot)) : UNDEF; if (isLit(v, undefined)) return sym('the form', { t: true }); m.seeds.push(v); return v; };
   const f = obj({}, { open: true, id: `form@${spot(node)}` });

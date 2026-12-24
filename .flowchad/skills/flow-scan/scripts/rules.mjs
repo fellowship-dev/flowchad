@@ -536,7 +536,8 @@ export class Scan {
     visit(home, (n) => { if (n !== home && /Function|Method/.test(n.type)) return false; if (n.type === 'ReturnStatement') give(n.argument); return true; }); give(home.body);
     let hook = home.id?.name; visit(program, (n) => { if (n.type === 'VariableDeclarator' && n.init === home) hook = n.id.name; return true; });
     if (!/^use[A-Z]/.test(hook || '') || !uses.every((n) => given.has(n))) return false;
-    const names = new Set(given.values()); let calls = 0; let plain = true;
+    const names = new Set(given.values()); if (slot.via && called(slot.via) === hook) return (slot.unread = drops(slot.via.mod.ast.program, slot.via, names)); // this state is of one caller
+    let calls = 0; let plain = true;
     for (const mod of this.repo.modules.values()) if (mod.text.includes(hook)) visit(mod.ast.program, (n, up) => {
       if ((n.type === 'ImportSpecifier' && n.imported.name === hook && n.local.name !== hook) || (n.type === 'ExportSpecifier' && n.local.name === hook && n.exported.name !== hook) || (n.type === 'ExportDefaultDeclaration' && (n.declaration === home || n.declaration.name === hook))) plain = false; // it may go by another name
       if (n.type !== 'Identifier' || n.name !== hook || /^(?:Import|Export)|^Function|^VariableDeclarator$/.test(up.type)) return plain;

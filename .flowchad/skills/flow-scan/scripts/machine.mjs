@@ -958,7 +958,7 @@ export class Machine {
   drawComponent(f, props, node) {
     if (f.lazy) { const t = this.settle(f.type); return t.k === 'fn' && !t.lazy ? this.drawComponent(t, props, node) : [{ t: 'val', id: `lazy@${spot(f.node)}` }]; }
     if (this.depth > 34 || (this.active.get(f.node) || 0) > 1) return [{ t: 'val', id: `${f.name} again` }];
-    this.frames.push({ f, node });
+    this.frames.push({ f, node, from: this.stack.length });
     try {
       let v;
       if (f.cls) {
@@ -978,6 +978,10 @@ export class Machine {
     } finally { this.frames.pop(); }
   }
   mount(v, node) { if (!this.initial) (this.drawn ||= []).push(...this.draw(v)); else this.mounted = true; return node; }
+  // Which state this is: the call that makes it, and the hooks of the app it was reached through, from the component
+  // down. Two components with one hook have a state each.
+  hooks(node) { return this.stack.slice(this.frames[this.frames.length - 1]?.from ?? 0).filter((n) => n !== node && /^use[A-Z]/.test(called(n).split('.').pop())); }
+  place(node) { return [...this.hooks(node), node].map((n) => spot(n)).join('>'); }
   stateSlot(key, name, init) {
     let s = this.states.get(key);
     if (!s) { s = { state: true, key: `state ${key}`, name, init, v: null }; this.states.set(key, s); }
