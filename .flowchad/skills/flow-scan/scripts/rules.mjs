@@ -127,12 +127,22 @@ export class Scan {
     this.settleQueries();
     m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
     this.loose(); this.afterwards();
-    this.links(); this.deadStates(); this.oneCause(); this.sites();
+    this.links(); this.deadStates(); this.leftovers(); this.oneCause(); this.sites();
     for (const f of this.findings.values()) f.says = (typeof f.says === 'function' ? f.says(f) : f.says).replaceAll(GAP, '…');
     // A write that mostly follows another is housekeeping, not what the person asked for.
     for (const f of this.findings.values()) if (f.kind === 'quiet' && f.after && f.mains.size * 2 < f.acts.size) Object.assign(f, { harm: 2, final: false });
     for (const f of this.findings.values()) if (f.after) f.says += f.acts.size > 1 ? ` It runs after ${f.acts.size} different actions, ${f.after} among them.` : ` It runs after ${f.after}.`;
     return this;
+  }
+  // A fault in a component that no file uses meets nobody, unless a framework finds that file another way: a doubt.
+  leftovers() {
+    if (!this.reach.any) return; const mods = new Map([...this.repo.modules.values()].map((m) => [m.file, m]));
+    for (const [key, f] of this.findings) {
+      if (f.screens.length) continue;
+      const from = [...f.acts].filter(Boolean).map((p) => mods.get(p.replace(/:\d+$/, ''))); if (!from.length) from.push(f.node.mod);
+      if (from.some((m) => !m || this.repo.used(m))) continue;
+      this.findings.delete(key); this.doubt('a fault in a component that no file of this repository uses, so perhaps nobody meets it', f.node, f.final);
+    }
   }
   // Places in the code that ask a server, and how many of them a screen or a handler led to. Those of a server or a
   // script are only counted, unless a screen led there.
@@ -498,6 +508,7 @@ export class Scan {
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
+        if (how === 'http' && !q.write && asked.some((x) => x.write) && this.same(bad, fine, q)) continue;
         const heard = this.heard(bad, fine, r, h, q);
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
         if (heard.told) { noticed = heard.says; this.seen.told++; if (q.write) this.seen.toldWrites++; if (!stuck) continue; }
@@ -508,6 +519,13 @@ export class Scan {
       if (r && q.theirs !== true && q === asked.find((x) => x.write)) this.twice(h, r, q);
     }
     return good.handlers;
+  }
+
+  // Does the press do the same whether a read is answered with an error or as it should be? Then nobody looks at that
+  // answer (a token fetched into a cookie), and what the press is for is sent all the same and judged by itself.
+  same(bad, fine, q) {
+    const did = (run) => run.log.filter((e) => e.type !== 'request' || e.key !== q.key).map((e) => `${e.type} ${e.key ?? ''} ${e.node ? spot(e.node) : ''} ${[e.val, e.data, ...(e.args || [])].map((v) => (v?.k ? this.m.ser(v) : '')).join()}`).join('\n');
+    return did(bad) === did(fine);
   }
 
   // A lost connection goes untold or leaves the screen busy. Does a server's error do the same? A fetch wrapper may tell
@@ -701,7 +719,7 @@ export class Scan {
         const free = mine.filter((x) => (x.disabled || []).every((d) => m.truth(d) === false) && !offNear(x.el, m));
         if (!free.length) return mine.length ? 'off' : 'gone';
         // A submit is also stopped by its own button.
-        if (h.attr === 'onSubmit') { const all = nodes(free[0].el.kids, (n) => /button|submit/i.test(n.name) && !/^(?:button|reset)$/.test(n.props?.get('type')?.v)); const hosts = all.filter((n) => n.host); const buttons = hosts.length ? hosts : all;
+        if (h.attr === 'onSubmit') { const all = senders(free[0].el.kids); const hosts = all.filter((n) => n.host); const buttons = hosts.length ? hosts : all;
           if (buttons.length && buttons.every((b) => ['disabled', 'isDisabled', 'loading', 'isLoading', 'pending', 'isPending', 'busy'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) !== false))) return 'off';
           if (!hosts.length || !free[0].host || buttons.every((b) => b.props.has('onClick') && ['aria-busy', 'aria-disabled'].some((d) => b.props.get(d) && m.truth(b.props.get(d)) === true))) return 'unseen'; } // a package's form or button may well switch itself off, and so may one that says it is busy and looks at the press itself
         else if (!free[0].host) return 'unseen';
@@ -901,10 +919,15 @@ function now(m) { const out = new Map(); for (const j of m.journals) for (const 
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };
 // What is drawn when the request is sent: a button that says “Update” or “Activate” by the state that also decides what it does.
 const drawnAt = (tree, given) => tree.flatMap((n) => (n.t === 'if' && typeof given.get(n.c?.key) === 'boolean' ? drawnAt(given.get(n.c.key) !== !!n.c.neg ? n.a : n.b, given) : n.kids ? [{ ...n, kids: drawnAt(n.kids, given) }] : [n]));
+// The buttons that send a form: those that say so, or, where none does, those that do not say another thing.
+function senders(kids) {
+  const all = nodes(kids, (n) => /button|submit/i.test(n.name) && !/^(?:button|reset)$/.test(n.props?.get('type')?.v)); const say = all.filter((n) => n.props?.get('type')?.v === 'submit');
+  return say.length ? say : all;
+}
 function labelOf(h, q) {
   if (!h.label && h.el?.t === 'el' && q?.given?.size) { const then = labelOf({ ...h, el: { ...h.el, kids: drawnAt(h.el.kids, q.given) } }); if (then) return then; } // a picture then: it goes by its other words
   if (h.label) return h.label;
-  if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = nodes(h.el.kids, (n) => /button|submit/i.test(n.name)).filter((n) => !/^(?:button|reset)$/.test(n.props?.get('type')?.v)).pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } const all = words(h.el.kids).filter((w) => !BUSY_WORD.test(w.s)); if (/change|select|value/i.test(h.attr) && all.length > 1) return v('aria-label') || v('label') || v('placeholder') || ''; /* the choices of a list are not its name */ return (all.find((w) => !DONE.test(w.s)) || all[0])?.s /* “Copy”, not the “Copied” it turns into */ || v('aria-label') || v('label') || v('title') || ''; }
+  if (h.el?.t === 'el') { const p = h.el.props; const v = (n) => (p?.get(n)?.k === 'lit' && typeof p.get(n).v === 'string' ? p.get(n).v : null); if (h.attr === 'onSubmit') { const b = senders(h.el.kids).pop(); const s = b && words(b.kids)[0]?.s; return s || v('aria-label') || ''; } const all = words(h.el.kids).filter((w) => !BUSY_WORD.test(w.s)); if (/change|select|value/i.test(h.attr) && all.length > 1) return v('aria-label') || v('label') || v('placeholder') || ''; /* the choices of a list are not its name */ return (all.find((w) => !DONE.test(w.s)) || all[0])?.s /* “Copy”, not the “Copied” it turns into */ || v('aria-label') || v('label') || v('title') || ''; }
   return '';
 }
 function press(h, q) {

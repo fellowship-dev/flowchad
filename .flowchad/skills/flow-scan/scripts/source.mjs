@@ -167,6 +167,26 @@ export class Repo {
     return !!interpreter || !!part?.server || directives.some((d) => d.value.value === 'use server') || /^(?:scripts|bin)[\\/]/.test(path.relative(part?.dir || this.root, mod.path))
       || body.some((s) => s.type === 'ImportDeclaration' && s.importKind !== 'type' && (ON_SERVER.test(s.source.value) || SERVER.test(s.source.value)) && !this.resolve(mod, s.source.value));
   }
+  // Does something in the repository name this file: an import, a page, a folder that is imported by a name made on the
+  // way? In doubt it does: a file a framework finds by its place or its name, one that starts something by itself, or
+  // any file where the code imports what it cannot say, or where files that are not read (.mdx, .vue) may import it.
+  used(mod) {
+    if (!this.wanted) {
+      this.wanted = new Set(); this.folders = []; this.guess = Object.keys(this.other).some((x) => /mdx|astro|vue|svelte/i.test(x));
+      for (const m of this.modules.values()) visit(m.ast.program, (n) => {
+        const own = /^(?:Import|ExportNamed|ExportAll)Declaration$/.test(n.type) ? n.source : null;
+        const src = own || (n.type === 'ImportExpression' ? n.source : n.type === 'CallExpression' && (n.callee.type === 'Import' || n.callee.name === 'require') ? n.arguments[0] : null);
+        if (n.type === 'MemberExpression' && /^(?:glob|globEager|context)$/.test(n.property.name) && /^(?:MetaProperty|Identifier)$/.test(n.object.type) && (n.object.type === 'MetaProperty' || n.object.name === 'require')) this.guess = true;
+        if (!src) return true;
+        if (src.type === 'StringLiteral') { const to = this.resolve(m, src.value); if (to && to !== m) this.wanted.add(to.key); } else {
+          const head = src.type === 'TemplateLiteral' ? src.quasis[0].value.cooked : ''; if (/^\.{1,2}\//.test(head)) this.folders.push(path.resolve(path.dirname(m.path), head.slice(0, head.lastIndexOf('/') + 1)) + path.sep); else this.guess = true;
+        }
+        return true;
+      });
+    }
+    return this.guess || this.wanted.has(mod.key) || mod.page || this.loaded.has(path.basename(mod.path)) || this.folders.some((f) => mod.path.startsWith(f))
+      || /(?:^|\/)(?:app|pages|routes)\//.test(mod.file) || /^(?:index|main|app|root|entry|client|server|_)/i.test(path.basename(mod.path)) || mod.ast.program.body.some((s) => s.type === 'ExpressionStatement');
+  }
   leave(why, file, count = 1) { if (!this.left.has(why)) this.left.set(why, []); this.left.get(why).push({ file, count }); }
   // What a file says, or null with the reason noted.
   text(p) {

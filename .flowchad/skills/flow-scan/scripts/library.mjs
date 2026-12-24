@@ -198,6 +198,17 @@ function router(m) {
 
 // ---------- React, Preact and signals ----------
 
+// A flag that says “still on the screen”: a ref that starts at false and that an effect of the same component sets to true
+// first of all. Whoever presses a button sees a screen whose effects have run.
+function raised(node) {
+  let name = null; let home = null; const at = (n) => n.start <= node.start && n.end >= node.end;
+  visit(node.mod.ast.program, (n) => { if (!at(n)) return false; if (n.type === 'VariableDeclarator' && n.init === node) name = n.id.name; if (n !== node && /Function/.test(n.type)) home = n; return true; });
+  let yes = false; if (name && home) visit(home, (n) => {
+    if (n.type === 'CallExpression' && /^use(?:Layout)?Effect$/.test(called(n).split('.').pop()) && n.arguments[0]?.body?.type === 'BlockStatement') yes ||= n.arguments[0].body.body.some((s) => s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' && s.expression.left.object?.name === name && s.expression.left.property?.name === 'current' && s.expression.right.value === true);
+    return !yes;
+  });
+  return yes;
+}
 const effect = (m) => (a, node) => { if (isFn(a[0])) m.effects.push({ fn: a[0], node, frames: m.frames.slice(), contexts: m.contexts.slice(), assume: new Map(m.assume) }); return UNDEF; };
 function setter(m, slot) { return slot.setter ||= native(`set ${slot.name || 'state'}`, ([v = UNDEF], node) => { m.setState(slot, isFn(v) ? m.callValue(v, [m.readState(slot)], node, null) : v, node); return UNDEF; }); }
 function lazy(m, load) {
@@ -214,7 +225,7 @@ function react(m, name) {
     });
     // A ref that starts at null is taken to hold an element, as most do, until the code fills it itself (`unset`).
     case 'useRef': case 'createRef': return native(name, ([init = name === 'useRef' ? UNDEF : NULL], node) => {
-      const key = `ref ${m.place(node)}${isFn(init) && init.node ? ` ${spot(init.node)}` : ''}`; /* one component given two functions keeps each in a ref of its own */ if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : init }, { ref: true }));
+      const key = `ref ${m.place(node)}${isFn(init) && init.node ? ` ${spot(init.node)}` : ''}`; /* one component given two functions keeps each in a ref of its own */ if (!m.boxes.has(key)) m.boxes.set(key, obj({ current: isLit(init, null) ? sym(`the element of ${m.naming || 'a ref'}@${spot(node)}`, { unset: true }) : isLit(init, false) && raised(node) ? TRUE : init }, { ref: true }));
       return m.boxes.get(key);
     });
     case 'useMemo': return native(name, ([f], node) => (isFn(f) ? m.callValue(f, [], node, null) : UNDEF));

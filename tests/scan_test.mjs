@@ -2144,6 +2144,41 @@ Menu.Item = ({ id }) => <button onClick={async () => { try { await fetch('/api/x
 export const Page = () => <Menu><Menu.Item id={1} /></Menu>;`, { react: '19' }), 'quiet');
 });
 
+test('a “still here” flag that an effect raises is up when somebody presses', ({ app, scan }) => {
+  const cup = (start, raise) => `import { useEffect, useRef } from 'react'; import { toast } from 'sonner';
+export function Cup() { const here = useRef(${start}); useEffect(() => { ${raise} return () => { here.current = false; }; }, []);
+  return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { if (!here.current) return; toast.error('Could not save'); } }}>Save</button>; }`;
+  app(cup('false', 'here.current = true;'), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
+  only(app(cup('false', 'if (window.wide) here.current = true;'), { react: '19', sonner: '1' }), 'quiet'); // not always, so it is not taken for up
+});
+
+test('a read before the write whose answer nobody looks at is not the fault', ({ app, scan }) => {
+  const send = (after) => `import { useState } from 'react'; import { toast } from 'sonner';
+export function Cup() { const [bad, setBad] = useState(''); return <>{bad && <p role="alert">{bad}</p>}<button onClick={async () => { setBad(''); try {
+  const t = await fetch('/api/token'); ${after} toast.success('Saved'); } catch (e) { setBad('Could not save'); } }}>Save</button></>; }`;
+  app(send("const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no');"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
+  app(send("const list = await t.json(); const r = await fetch('/api/cup', { method: 'POST', body: list.id }); if (!r.ok) throw new Error('no');"), { react: '19', sonner: '1' }); assert.equal(scan().findings.length, 1); // what it says is used
+  app(send("await fetch('/api/cup', { method: 'POST' });"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings.map((f) => f.kind), ['done']); // the write itself still counts
+});
+
+test('a form is sent by the button that says so, not by one beside it that starts something else', ({ app, scan }) => {
+  const form = (off) => `import { useState } from 'react';
+const Button = ({ children, ...p }) => <button {...p}>{children}</button>;
+export function Cup() { const [busy, setBusy] = useState(false); const [bad, setBad] = useState(false);
+  return <form onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { setBad(true); } setBusy(false); }}>
+    {bad && <p>Could not save</p>}<Button ${off} type="submit">Create cup</Button><Button onClick={(e) => { e.preventDefault(); }}>GitHub</Button></form>; }`;
+  app(form('disabled={busy}'), { react: '19' }); assert.deepEqual(scan().findings, []);
+  app(form(''), { react: '19' }); assert.match(scan().findings[0].says, /^Sending the form with “Create cup” twice/);
+});
+
+test('a fault in a component that no file uses is a doubt', ({ app, scan }) => {
+  const del = "() => <button onClick={async () => { try { await fetch('/api/cup', { method: 'DELETE' }); } catch {} }}>Delete cup</button>;"; const files = (more) => ({ 'src/main.jsx': `import { createRoot } from 'react-dom/client'; import { createBrowserRouter, RouterProvider } from 'react-router-dom'; import { Home } from './Home';
+createRoot(document.body).render(<RouterProvider router={createBrowserRouter([{ path: '/', element: <Home /> }])} />);`, 'src/Home.jsx': `${more} export const Home = () => <p>Hello</p>;`, 'src/old/Cup.jsx': `export const Cup = ${del}` });
+  const deps = { react: '19', 'react-router-dom': '7' };
+  app(files(''), deps); let s = scan(); assert.deepEqual(s.findings, []); assert.match(s.unsure.map((u) => u.why).join(), /no file of this repository uses/);
+  for (const more of ["import './old/Cup';", 'export const load = (n) => import(`./old/${n}`);']) { app(files(more), deps); s = scan(); assert.deepEqual(s.findings.map((f) => f.kind), ['quiet'], more); }
+});
+
 test('bad input: no folder, an unknown option', ({ put, run }) => {
   put('a.txt', '');
   for (const args of [['--nope'], ['--html'], ['--html', 'no/such/folder/out.html'], ['--html', '.'], ['--html', 'a.txt/out.html'], ['--html', 'a.txt/sub/out.html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
