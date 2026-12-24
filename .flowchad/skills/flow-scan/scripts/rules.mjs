@@ -122,11 +122,12 @@ export class Scan {
     this.global = this.whoTellsAll();
     const roots = (this.all = this.roots());
     this.components = roots.length;
-    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = null; }; // a drawn screen is large: one at a time
+    const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = null; }; // a drawn screen is large: kept until its buttons are pressed only while there is room (counted in steps), and drawn again otherwise
+    let room = 1_500_000; const lay = (r) => { if (r.steps > room) return drop(r); room -= r.steps; r.errors = r.drawn = null; };
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
-    m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); if (!r.effect) this.stands(r.handlers || []); this.queriesOf(r); drop(r); this.went.looked++; }
+    m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); if (!r.effect) this.stands(r.handlers || []); this.queriesOf(r); lay(r); this.went.looked++; }
     this.settleQueries();
-    m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
+    m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); if (r.tree) this.now = r.node; else this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
     this.loose(); this.afterwards();
     this.links(); this.deadStates(); this.oneCause(); this.sites();
     for (const f of this.findings.values()) f.says = (typeof f.says === 'function' ? f.says(f) : f.says).replaceAll(GAP, '…');
@@ -223,7 +224,7 @@ export class Scan {
   }
   look(r) {
     this.now = r.node; r.asked = this.m.asked = new Set(); const got = this.ask((m) => r.draw(m)); this.m.asked = null; // the mutations whose error the screen asks after
-    r.tooMuch = got.tooMuch; r.tree = got.value || []; r.handlers = got.handlers; r.effects = got.effects; r.touched = got.touched;
+    r.steps = FUEL - this.m.fuel; r.tooMuch = got.tooMuch; r.tree = got.value || []; r.handlers = got.handlers; r.effects = got.effects; r.touched = got.touched;
     if (got.tooMuch) this.doubt('a component too large to work through', r.node);
   }
 
