@@ -3,7 +3,7 @@
 // nothing; the rest of the app is taken to work.
 import { CLIENT, at, spot, visit } from './source.mjs';
 import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, lit, obj, sym, treeText } from './machine.mjs';
-import { OUTSIDE, REMOTE } from './library.mjs';
+import { REMOTE } from './library.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
 const FUEL = 400_000;
@@ -537,7 +537,7 @@ export class Scan {
   passedBy(run, q) {
     const rest = run.log.slice(run.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1);
     const at = rest.findIndex((e) => e.type === 'request' && e.write && !e.may && !e.aside && !measures(e) && [...e.given.keys()].every((k) => q.given.has(k)));
-    return at >= 0 && !rest.slice(0, at).some((e) => /^(?:tell|state|go|dom|cache|parent)$/.test(e.type) || (e.type === 'unknown' && (/^(?:props of|context) |^dispatch$/.test(e.name) || OUTSIDE.test(e.name)))); // a context, a store or a package may tell; a method of a text does not
+    return at >= 0 && !rest.slice(0, at).some((e) => /^(?:tell|state|go|dom|cache|parent)$/.test(e.type) || (e.type === 'unknown' && !/\bdocument\.cookie\b/.test(e.name))); // whatever is called there may tell; reading the token from its cookie does not
   }
 
   // A lost connection goes untold or leaves the screen busy. Does a server's error do the same? A fetch wrapper may tell
