@@ -475,7 +475,7 @@ function fetchCall(m, a, node) {
 const isKind = (m, name, x) => { const is = /^is(?:AxiosError|Error|\w*(?:Abort|Cancel)\w*)$/.test(name) && x ? kindOf(m, x, name.slice(2)) : undefined; return is === undefined ? null : bool(is); };
 function clientCall(m, c, a, node) {
   const name = c.path.split('.').pop();
-  if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, path: `${c.path}()`, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
+  if (c.kind === 'supabase') return /^(?:channel|on|subscribe|removeChannel|onAuthStateChange|getPublicUrl)$/.test(name) ? sym(`supabase.${name}()`, { t: true }) : { ...c, at: node, path: `${c.path}()`, throws: c.throws || name === 'throwOnError', of: /^(?:from|rpc|invoke)$/.test(name) && a[0]?.k === 'lit' && typeof a[0].v === 'string' ? a[0].v : c.of, write: c.write || /insert|update|upsert|delete|sign|upload|remove|invoke|rpc/i.test(name) };
   if (name === 'create' || name === 'extend') return client(c.kind, c.path.replace(/\.\w+$/, ''), c.made.v || mayTell(m, a)); // it can be called itself, as axios can
   if (name === 'use' && mayTell(m, a)) c.made.v = true;
   if (/^(?:isAxiosError|isCancel|use|eject|CancelToken)$/.test(name)) return isKind(m, name, a[0]) ?? sym(`${c.path}(${a.map((x) => m.ser(x, 2))})`);
@@ -498,8 +498,11 @@ function authCall(m, name, a, node, c) {
   return m.then(p, native('answered', ([v]) => { const bad = v.props.get('error').v === ERROR; say('onResponse', {}); say(bad ? 'onError' : 'onSuccess', bad ? { error: ERROR } : { data: full }); return v; }), null);
 }
 export function settleClient(m, c, node) {
-  const full = sym(m.answerId(node), { t: true, full: true });
-  return m.request({ node, what: c.path, write: c.write, value: obj({ data: full, error: NULL }), none: obj({ data: { k: 'empty', id: full.id }, error: NULL }), err: obj({ data: NULL, error: ERROR }) });
+  node = c.at || node; const own = m.stack.at(-1) !== node; if (own) m.stack.push(node); // it is sent when it is waited for, and it stands where the chain is written: two in one function are two
+  try {
+    m.rpc.add(spot(node)); const full = sym(m.answerId(node), { t: true, full: true }); const auth = c.kind === 'supabase' && /\.auth\.(?!admin)/.test(c.path); // a sign-in call gives `data` in both cases, with the person in it or with nothing, so that it can be taken apart
+    return m.request({ node, what: c.path, of: c.of || null, chain: true, write: c.write, value: obj({ data: auth ? obj({ user: full, session: full }, { open: true, id: full.id }) : full, error: NULL }), none: obj({ data: auth ? obj({ user: NULL, session: NULL }) : { k: 'empty', id: full.id }, error: NULL }), err: c.throws ? null : obj({ data: auth ? obj({ user: NULL, session: NULL }) : NULL, error: ERROR }) });
+  } finally { if (own) m.stack.pop(); }
 }
 
 // ---------- the browser ----------
@@ -702,7 +705,7 @@ function translate(m, part = UNDEF, prefix = UNDEF) {
 // ---------- calls to what nobody here knows ----------
 
 // Packages that work on this device: storage, databases in the browser, translations, files. No server is asked.
-export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|pdfjs-dist|exceljs|xlsx|ffmpeg|util|webextension-polyfill|expo-(?!auth|updates|notifications)[a-z-]+)(?:[/-][^:]*)?:/;
+export const LOCAL = /^[^:]*(?:^|[/@-])(?:dexie|idb|localforage|async-storage|mmkv|secure-store|encrypted-storage|keychain|sqlite|pouchdb|rxdb|i18next|intl|i18n|lingui|file-system|filesystem|fs|plugin-store|preferences|clipboard|haptics|jszip|jspdf|browser-image-compression|compressorjs|heic2any|pica|qrcode|html2canvas|html-to-image|dom-to-image|papaparse|tesseract\.js|pdfjs-dist|exceljs|xlsx|ffmpeg|util|webextension-polyfill|expo-(?!auth|updates|notifications)[a-z-]+)(?:[/-][^:]*)?:/;
 const NODE = /^(?:node:)?(?:fs|fs\/promises|path|os|zlib|crypto):/; // part of Node: a file, a path, a digest; never a screen, nor handed one
 export const OUTSIDE = /^(?!react)(?![^:(]*\.[cm]?[jt]sx?:)[@~./\w-]+:/; // named after where it is imported from, when that is no file of this app
 export function callUnknown(m, f, args, node, self, isNew = false) {

@@ -28,7 +28,7 @@ li.row { padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anyw
 `;
 
 const fault = ({ first: f, more }, i) => `<li class="fault" id="f${i + 1}"><h3><span class="n">${i + 1}.</span> ${esc(f.says)}</h3>
-<p class="where">${esc(f.file)}:${f.line}${f.component ? ` · ${esc(f.component)}` : ''}${usedAt(f) ? `<br>${esc(usedAt(f))}` : ''}</p>
+<p class="where">${usedAt(f) ? `${esc(usedAt(f))}<br>` : ''}${esc(f.file)}:${f.line}${f.component ? ` · ${esc(f.component)}` : ''}</p>
 <pre tabindex="0">${f.code.map((l) => `<i>${l.n}</i>${esc(l.s)}`).join('\n')}</pre>
 <p class="soft">${esc(f.why)} Score ${f.score}. How sure: ${esc(f.sure)}. Rule ${f.rule}: ${esc(f.title.toLowerCase())}.${f.note ? ` ${esc(f.note[0].toUpperCase() + f.note.slice(1))}.` : ''}</p>
 ${f.screens.length ? `<p class="soft">Screens: ${f.screens.slice(0, 12).map(esc).join(', ')}${f.screens.length > 12 ? ` and ${f.screens.length - 12} more` : ''}</p>` : ''}${more.length ? `<details><summary>The same in ${more.length} more ${more.length === 1 ? 'place' : 'places'}</summary><ul>${more.map((x) => `<li class="row">${esc(short(x))}<p class="where">${esc(place(x))}</p></li>`).join('')}</ul></details>` : ''}</li>`;

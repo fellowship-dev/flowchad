@@ -293,7 +293,7 @@ export class Scan {
   askedBy(t) {
     const key = t.options.k === 'obj' ? t.options.props.get('queryKey')?.v : null;
     const names = [...t.stack.map((n) => called(n)), ...(key?.k === 'arr' ? key.items.slice(0, 2).map((x) => (x.k === 'lit' ? String(x.v) : '')) : [])];
-    const [q] = this.inside(t).asked; return { path: q?.path || null, names: q ? [...names, ...q.stack.map((n) => called(n)), q.what] : names };
+    const [q] = this.inside(t).asked; return { path: q?.path || null, names: q ? [...names, ...q.stack.map((n) => called(n)), q.of || q.what] : names };
   }
   // The screen is opened twice, once with the answer and once with the failure. Does a form start from the
   // answer, start from nothing after the failure, and send that nothing to the same place?
@@ -412,6 +412,7 @@ export class Scan {
         const met = start({ key: q.key, how: 'fail' }, true); if (!met.hit && !met.tooMuch && start({ key: q.key, how: 'fail' }, true, 'own', q.given).hit) from = ['own', q.given];
         for (const [n, mode] of [['error', 'fail'], ['pending', 'pause'], ['none', 'none'], ['full', 'full']]) { const g = n === 'error' && !from.length ? met : start({ key: q.key, how: mode }, true, ...from); if (g.tooMuch || !g.value) { big = true; break; } runs[n] = g; }
         if (big) { this.unsureOf('a component too large to work through', q); continue; }
+        runs.error = this.together({ key: q.key, how: 'fail' }, (x) => start(x, true, ...from), q, runs.full, runs.error); if (runs.error.tooMuch || !runs.error.value) { this.unsureOf('a component too large to work through', q); continue; }
         if (this.lost(runs.error, q)) continue;
         const heard = this.heard(runs.error, runs.full, r);
         if (heard.told) { this.seen.told++; continue; }
@@ -424,11 +425,11 @@ export class Scan {
           continue;
         }
         const over = this.fills(r, { id: `answer@${spot(q.node)}*`, path: q.path, names: q.stack.map((n) => called(n)), run: (how, m) => { m.mode = { key: q.key, how, mark: true }; } });
-        if (over) { this.addFill(over, thing({ node: where(q), options: UNDEF, url: q.url || q.path, what: q.what }, this.m), r, { node: where(q), asks: where(q), key: spot(where(q)) }); continue; }
+        if (over) { this.addFill(over, thing({ node: where(q), options: UNDEF, url: q.url || q.path, what: q.of || q.what }, this.m), r, { node: where(q), asks: where(q), key: spot(where(q)) }); continue; }
         const v = judge(s, spot(q.node));
         if (v.kind === 'before') this.unsureOf(GRANTED, q);
         if (v.kind === 'same' || v.kind === 'before' || v.kind === 'told' || v.kind === 'flash') continue;
-        this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url || q.path, what: q.what }, verdict: v, r }, this.reach.screens(r.node));
+        this.addQuery({ key: spot(where(q)), t: { node: where(q), frames: [], options: UNDEF, url: q.url || q.path, what: q.of || q.what }, verdict: v, r }, this.reach.screens(r.node));
       }
     }
   }
@@ -470,7 +471,7 @@ export class Scan {
       if (measures(q)) { this.unsureOf('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', q); continue; }
       let noticed = false; for (const how of q.http ? ['fail', 'http'] : ['fail']) {
         const mode = { key: q.key, how, seen: (m) => { mode.during = now(m); } };
-        const bad = call(mode, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
+        const bad = this.together(mode, (x) => call(x, (m) => [...m.mutations.values()].filter((s) => s.v === 'error')), q, good);
         if (bad.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         if (this.lost(bad, q)) continue;
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
@@ -503,6 +504,20 @@ export class Scan {
     const [x, y] = [show('error'), show('unseen')]; const drawn = x && y ? looked(x, y) : null; r.errors.set(slot, drawn); return drawn;
   }
 
+  // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
+  // the error, something put back, or the same tried another way. No name tells which. So both fail: whoever looks at the
+  // second answer tells the person then. Where the second answer is kept, it is another way to the first, and stays a doubt; a list read again is no way to save.
+  together(mode, run, q, good, bad = run(mode)) {
+    if (!q.chain) return bad;
+    const sent = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const also = new Set();
+    for (let n = 0; n < 3 && !bad.tooMuch; n++) { // the second may be followed by a third
+      const after = bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key) + 1); const more = after.filter((e) => e.type === 'request' && e.chain && !sent.has(e.key) && !also.has(e.key));
+      if (!more.length || more.some((o) => (o.write || !q.write) && after.some((e) => e.type === 'state' && ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))))) break;
+      for (const e of more) also.add(e.key); bad = run({ ...mode, also });
+    }
+    return bad;
+  }
+
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
   heard(bad, good, r, h = null, q = null) {
     const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map(); const always = new Map(); // by slot: every value a run that worked can leave there, and those it leaves whichever way it goes
@@ -528,11 +543,15 @@ export class Scan {
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
         case 'cache': out.reverts = true; break;
-        case 'unknown': case 'request': if (e.handed || fresh(e)) { unsure = true; if (e.stored) out.stored = true; } break;
+        case 'catch': if (h && ok.has(id(e))) unsure = true; break; // the run in which all is well ends in the same `catch`: something else in it could not be worked out, and there is nothing to compare with
+        case 'unknown': case 'request': if (e.handed || (fresh(e) && !e.also)) { unsure = true; if (e.stored) out.stored = true; } break;
         default:
       }
       if (tells.length > n && !(e.val && (/\.hidden$/.test(e.key) || leaves(e.val).every((v) => isLit(v, false) || isLit(v, null))))) out.says = true; // not when it only shows or hides a part of the page
     }
+    if (q && !q.write) { const all = new Set(good.log.filter((e) => e.type === 'request').map((e) => e.key)); const from = bad.log.findIndex((e) => e.type === 'request' && e.key === q.key); const rest = bad.log.slice(from + 1);
+      const others = rest.filter((e) => e.type === 'request' && !e.aside && !measures(e) && !all.has(e.key)); const kept = rest.filter((e) => e.type === 'state' && others.some((o) => ids(e.val).some((x) => x.includes(`answer@${spot(o.node)}`))));
+      if (kept.length ? kept.some((e) => states.has(e.slot)) : others.some((e) => !e.write)) unsure = true; } // it failed, and something else is asked that is not asked when all is well: another way to the same answer, unless what is kept of it belongs somewhere else
     if (q?.theirs) unsure = true; // what a package's hook gives back keeps its failures in that hook, and a client made with a function that may tell keeps them there: both may well show them
     const given = new Set(h?.assume?.keys()); const sum = toldOf(tells.map((w) => w.filter(([k]) => !given.has(k)))); if (sum === 'all') { out.told = true; return out; } out.part = sum === 'some';
     const slots = bad.value?.more || []; // a mutation keeps its error: does the screen draw it?
@@ -553,13 +572,14 @@ export class Scan {
   // expected one ends where a lost connection does). Its screen is drawn, beside the one before the press and the one
   // each other path of that run gives. 'sorry': it adds a line that says something went wrong and none that says it
   // worked, so the person is told. 'unsure': it adds lines of neither kind, or of both, so the scan cannot tell.
-  // null: it is no screen of its own, or it only says it worked, or there is no screen to draw; the value tells
-  // nobody, as when every path leaves it.
+  // So is a state whose part of the page is not in the drawn screen. null: the screen is that of a run that worked, or it only says
+  // it worked, or there is no screen to draw; the value tells nobody, as when every path leaves it.
   apart(slot, v, rest, r, h) {
     if (!r || r.effect || !slot.state || !/^(?:lit|obj|arr)$/.test(v.k)) return null;
     const was = h?.assume?.get(`=${slot.key}`);
     const show = (x) => this.with(slot, x, r); const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
-    if (!mine || others.some((o) => !o || o.text === mine.text)) return null;
+    if (!mine || others.some((o) => !o) || !mine.read) return 'unsure'; // too large to draw, or the part that holds this state is not in it: a dialog or a tab that is not open there
+    if (others.some((o) => o.text === mine.text)) return null;
     const known = new Set(others.flatMap((o) => o.said)); const added = mine.said.filter((w) => !known.has(w));
     const sorry = added.some((w) => SORRY.test(w)); const done = added.some((w) => DONE.test(w) && !SORRY.test(w));
     return sorry && !done ? 'sorry' : done && !sorry ? null : 'unsure';
@@ -569,7 +589,7 @@ export class Scan {
   // asked about the same few values by each of its buttons, so it is drawn once for each. Null when it is too large.
   with(slot, x, r) {
     r.drawn ||= new Map(); const id = `${slot.key}\n${this.m.ser(x)}`; if (r.drawn.has(id)) return r.drawn.get(id);
-    const g = this.ask((m) => { m.write(slot, x); const tree = r.draw(m); return { text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
+    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
   }
 
   // An error's text kept in something made unlike an answer: does the screen show it as what it is? 'own' when it draws
@@ -677,7 +697,7 @@ export class Scan {
   addPress(h, r, q, how, bad, fine, stuck, heard) {
     const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const what = press(h, heard.several ? null : q);
     const net = heard.shown; const also = net === true ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
-    const own = heard.several && split(called(here).split('.').pop()).toLowerCase(); const which = own && !PLAIN.test(own) ? `“${own}”` : ''; // which of the requests the press sends
+    const own = heard.several && split(q.of || called(here).split('.').pop()).toLowerCase(); const which = own && !PLAIN.test(own) ? `“${own}”` : ''; // which of the requests the press sends
     const server = how === 'http' ? `the server answers ${which ? `${which} ` : ''}with an error` : /clipboard/.test(q.what) ? 'the browser refuses' : `${which || 'the request'} fails`; const cut = `the connection fails${which ? ` during ${which}` : ''}`; const quiet = net ? cut : server; // where a server's error is told, or does no harm, only the connection is named
     const label = labelOf(h); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL_CALL.test(split(inner || h.fn.name || '')));
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), usedAt: feature(q, h), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
@@ -845,7 +865,7 @@ function same(read, q) {
   const tidy = (p) => p.replace(/[?#&].*$/, '').replace(/^(?:https?:\/\/|…)[^/]*/, '').split('/').filter(Boolean).map((s) => (/^…|^:|^\$/.test(s) ? ':' : s.replace(/…+$/, ''))); const make = /\b(?:create|add|new|insert)\b/i.test(split(q.stack.map((n) => called(n)).join(' ')));
   if (read.path && q.path) { const [a, b] = [tidy(read.path), tidy(q.path)]; return !make && a.length > 0 && a.some((s) => s !== ':') && a.join('/') === b.join('/'); }
   const stems = (names) => new Set(names.flatMap((n) => split(n.split('.').pop() || '').toLowerCase().split(/\s+/)).filter((w) => w.length > 3 && !/^(?:use|get|fetch|load|read|update|save|set|put|patch|post|mutate|mutation|async|query|queries|suspense|call|then|catch|handle|submit|data|json|await|mutationfn|queryfn|service|client|trpc|api|current|default)$/.test(w)).map((w) => w.replace(/s$/, '')));
-  if (make || read.path || q.path) return false; const a = stems(read.names); const b = stems([...q.stack.map((n) => called(n)), q.what || '']);
+  if (make || read.path || q.path) return false; const a = stems(read.names); const b = stems([...q.stack.map((n) => called(n)), q.of || q.what || '']);
   return a.size > 0 && [...a].every((w) => b.has(w));
 }
 // The named function, smaller than a component, that a piece of code belongs to.
@@ -862,7 +882,7 @@ function labelOf(h) {
   return '';
 }
 function press(h, q) {
-  const said = q && split(called(where(q, h)).split('.').pop()).toLowerCase(); const does = said && !PLAIN.test(said) && !h.fn.name ? ` (“${said}”)` : ''; // no words on it: what it asks for tells it from its neighbours
+  const said = q && split(q.of || called(where(q, h)).split('.').pop()).toLowerCase(); const does = said && !PLAIN.test(said) && !h.fn.name ? ` (“${said}”)` : ''; // no words on it: what it asks for tells it from its neighbours
   const s = labelOf(h); const short = s.length > 48 ? `${s.slice(0, 45)}…` : s;
   if (h.attr === 'onSubmit' || h.attr === 'onsubmit') return short ? `Sending the form with “${short}”` : 'Sending this form';
   if (/change|select|toggle|value/i.test(h.attr)) return short ? `Changing “${short}”` : `Changing this field${does}`;
@@ -916,6 +936,7 @@ function thing(t, m) {
   const name = key?.k === 'arr' ? key.items.find((x) => x.k === 'lit' && typeof x.v === 'string')?.v : null;
   const hook = [...(t.stack || [])].reverse().map((n) => called(n)).find((n) => /^use[A-Z]/.test(n) && !/^use(?:Infinite)?Query$|^useSWR$/.test(n)); void m;
   const s = hook ? hook.replace(/^use/, '').replace(/Query$/, '') : name || (t.url && t.url.replace(/^.*?\/api\//, '').replace(/[?].*$/, '')) || (t.what && !/^(?:fetch|mutation)$/.test(t.what) ? t.what : '') || (called(t.node) && !/^use|fetch/.test(called(t.node)) ? called(t.node) : '');
+  if (/\.use(?:Suspense|Infinite)?Quer(?:y|ies)$/.test(s)) return `“${split(s.split('.').at(-2).replace(/^(?:get|list|fetch|find)(?=[A-Z])/, '')).toLowerCase()}”`; // trpc.cup.getAll.useQuery
   return s ? `“${split(s.replace(/:/g, ' ')).replace(/\s+/g, ' ').trim().toLowerCase().replace(/^.*\bservice (?:get|list) (?=\w)/, '')}”` : 'this data';
 }
 const offNear = (el, m) => !!el && anyNode([el], (n) => n === el && n.name === 'fieldset' && m.truth(n.props.get('disabled') ?? FALSE) !== false);

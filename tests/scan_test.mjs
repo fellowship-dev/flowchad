@@ -2001,6 +2001,8 @@ test('a server action that hands its failure back as a value: what the server re
   assert.match(says(`${lead} ${caught}`, shown), /server's own errors are shown/); assert.doesNotMatch(says(`${lead} await db.drop(id); return { success: true };`, shown), /server's own/);
   act(`${lead} ${caught}`, "try { await dropCup(1); toast.success('Gone'); } catch { toast.error('No'); }"); assert.match(only(scan().findings, 'done').says, /the server answers with an error, the screen still says it worked/);
   assert.match(says('const r = await db.drop(id); if (!r.ok) return { success: false, error: r.error.message }; const errors = r.data.errors; if (errors?.length) return errors[0].message ? { success: false, error: errors[0].message } : { success: false, errorKey: "x" }; return { success: true };', shown), /server's own errors are shown/);
+  assert.doesNotMatch(says('const { error } = schema.safeParse(id); if (error) return { error: "bad" }; const { error: dbError } = await db.drop(id); return { success: true };', shown), /server's own/); // two errors, and only the form's is asked about
+  assert.match(says('const p = schema.safeParse(id); if (!p.success) return { error: p.error.message }; const db2 = await createClient(); const { error } = await db2.from("cups").delete(); if (error) return { error: error.message }; return { success: true };', shown), /server's own errors are shown/);
   // Callers that hear it, whatever they ask, and actions whose failures are thrown all the same.
   const told = (body, page) => { act(body, `try { ${page} } catch { toast.error('No'); }`); assert.deepEqual(made(scan()).faults, [], `${body} ${page}`); };
   const pair = 'try { const cup = await db.drop(id); return { data: cup, error: null }; } catch (e) { return { data: null, error: "no" }; }';
@@ -2011,7 +2013,7 @@ test('a server action that hands its failure back as a value: what the server re
   told('try { await db.drop(id); return { success: true } as const; } catch { return { success: false, message: "no" } as const; }', 'const r = await dropCup(1); if (r.message) toast.error(r.message);');
   told('const row = await db.drop(id); if (row) return { error: false, row }; throw new Error("no");', "const r = await dropCup(1); if (!r.error) toast.success('Gone');");
   for (const both of ['return { data, error };', 'return { success: !error, error: error?.message };']) told(`try { const { data, error } = await db.drop(id); ${both} } catch { return { data: null, error: "no" }; }`, "const r = await dropCup(1); if (r.error) toast.error('No');");
-  for (const name of ['findByIdAndDelete', 'getOrCreateCart', 'checkInGuest', 'verifyEmail', 'cancelUserPlan', 'issueUserToken', 'updateLimit']) assert.doesNotMatch(says(`await db.${name}(id); try { await db.log(id); return { success: true }; } catch { return { error: "no" }; }`, shown), /server's own/, name);
+  for (const name of ['findByIdAndDelete', 'getOrCreateCart', 'checkInGuest', 'verifyEmail', 'ensureProfile', 'findOneAndReplace', 'cancelUserPlan', 'issueUserToken', 'updateLimit']) assert.doesNotMatch(says(`await db.${name}(id); try { await db.log(id); return { success: true }; } catch { return { error: "no" }; }`, shown), /server's own/, name);
   assert.doesNotMatch(says('const form = await schema.safeParseAsync(id); if (!form.success) return { success: false, errors: ["bad"] }; try { await db.drop(id); return { success: true }; } catch { return { success: false, message: "no" }; }', 'const r = await dropCup(1); if (r.errors) toast.error(r.errors[0]);'), /server's own/);
   for (const thrown of ['const cup = await db.find(id); if (!cup) return { error: "none" }; await db.drop(id); return { success: true };', 'const user = await requireUser(); if (!user) return { error: "who" }; await db.drop(id); return { success: true };', 'try { JSON.parse(id); } catch { return { error: "bad" }; } await db.drop(id); return { success: true };', 'try { await db.drop(id); return { success: true }; } catch (e) { if (e instanceof Odd) return { error: "odd" }; throw e; }']) assert.doesNotMatch(says(thrown, shown), /server's own/, thrown);
 });
@@ -2028,6 +2030,64 @@ test('words: a query that asks again, a load after a save, a list by its choices
 test('a button without words is named by what it asks for', ({ app, scan }) => {
   app({ 'src/act.ts': `'use server';\nimport { db } from './db';\nexport async function dropCup() { await db.drop(1); }`, 'src/Cup.tsx': `import { Bin } from 'some-icons'; import { dropCup } from './act';\nexport function Cup() { return <button onClick={async () => { await dropCup(); }}><Bin /></button>; }` }, { next: '15', react: '19', 'some-icons': '1' });
   assert.match(only(scan().findings, 'quiet').says, /^Pressing a button in Cup \(“drop cup”\)/);
+});
+
+test('Supabase: a sign-in call that fails gives data with nothing in it, a table is named, what is told is told', ({ app, scan }) => {
+  const db = { 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');" }; const deps = { react: '19', '@supabase/supabase-js': '2', sonner: '1' };
+  const page = (work, view = '') => app({ ...db, 'src/Cups.tsx': `import { useEffect, useState } from 'react'; import { toast } from 'sonner'; import { supabase } from './db';\nexport function Cups() { const [cups, setCups] = useState([]); const [busy, setBusy] = useState(false); ${work} return <main>${view}{cups.map((c) => <p key={c.id}>{c.name}</p>)}</main>; }` }, deps);
+  const save = (rest) => page(`const save = async () => { setBusy(true); const { data: { session } } = await supabase.auth.getSession(); if (!session) { toast.error('Not signed in'); setBusy(false); return; } ${rest} setBusy(false); };`, '<button disabled={busy} onClick={save}>Save cup</button>');
+  save("const { error } = await supabase.from('cups').insert({ a: 1 }); if (error) toast.error('No');"); assert.deepEqual(made(scan()).faults, []); // it is taken apart, and nothing breaks
+  save("await supabase.from('cups').insert({ a: 1 }); toast.success('Saved');"); assert.match(only(scan().findings, 'done').says, /still says it worked/); // the client throws nothing: only who looks at `error` knows
+  // Two in one function are two, and each stands at its own line, whichever button leads there.
+  page("const save = async () => {\n const { error } = await supabase.from('cups').update({ a: 1 }).eq('id', 1); if (error) { toast.error('No'); return; }\n await supabase.from('logs').insert({ b: 1 }); };", '<button onClick={() => save()}>Save cup</button>');
+  const two = scan(); assert.deepEqual([two.read.asks, two.read.followed], [2, 2]); const lost = only(two.findings, 'quiet'); assert.match(lost.code.find((l) => l.n === lost.line).s, /'logs'/);
+  page("useEffect(() => { supabase.from('cups').select('*').order('name').then(({ data }) => setCups(data ?? [])); }, []);", '{cups.length === 0 && <p>No cups yet.</p>}');
+  assert.equal(scan().read.asks, 1); assert.match(only(scan().findings, 'none').says, /^If “cups” cannot be loaded, the screen says “No cups yet\.”/);
+});
+
+test('a read that failed and is then asked another way is a doubt; one that is let go is not', ({ app, scan }) => {
+  const press = (body) => app(`import { useState } from 'react';\nconst probe = async (u, o) => { const r = await fetch(u, o); if (!r.ok) throw new Error('no'); return r.json(); };\nexport function Find() { const [found, setFound] = useState(null); const [me, setMe] = useState(null); return <><button onClick={async () => { ${body} }}>Find</button>{found && <p>{found.name}</p>}</>; }`);
+  press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { try { x = await probe('/b'); } catch {} } setFound(x);"); assert.equal(scan().findings.filter((f) => /cannot be loaded|nothing on the screen/.test(f.says) && f.line === 3 && /\/a/.test(f.says)).length, 0);
+  press("try { setFound(await probe('/a')); } catch {}"); assert.equal(only(scan().findings, 'quiet-read').kind, 'quiet-read');
+  press("try { setFound(await probe('/a')); } catch { await probe('/errors', { method: 'POST' }); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // a report of the failure is no second way
+  press("try { setFound(await probe('/a')); } catch { await probe('/audit', { method: 'POST' }); setFound([]); }"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // an emptied list is not its answer
+  press("let x = null; try { x = await probe('/a'); } catch {} if (!x) { setMe(await probe('/me')); return; } setFound(x);"); assert.ok(scan().findings.some((f) => f.kind === 'quiet-read')); // nor is what is asked for something else
+ 
+  press("try { await fetch('/cup', { method: 'POST' }).then((r) => { if (!r.ok) throw 1; }); setFound(await probe('/cups')); } catch { setFound(await probe('/cups')); }"); only(scan().findings, 'quiet'); // the list is read again: the save that failed is still untold
+});
+
+test('a table called analytics or clipboard is a table, and a chain told to throw throws', ({ app, scan }) => {
+  const press = (work) => app({ 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');", 'src/Page.tsx': `import { toast } from 'sonner'; import { supabase } from './db';\nexport const Page = () => <button onClick={async () => { ${work} }}>Remove</button>;` }, { react: '19', '@supabase/supabase-js': '2', sonner: '1' });
+  for (const name of ['analytics', 'track', 'clipboard']) { press(`await supabase.from('${name}').delete().eq('id', 1);`); const [f, ...more] = scan().findings.filter((x) => x.kind === 'quiet'); assert.ok(f, name); assert.equal(more.length, 0); assert.doesNotMatch(f.says, /browser refuses/); }
+  const quiet = (work) => { press(work); return scan().findings.filter((x) => /quiet|done/.test(x.kind)).length; }; const save = "const { error } = await supabase.from('cups').insert({ a: 1 }); if (error) ";
+  for (const after of ["supabase.from('audit_logs').insert({ a: 1 })", "supabase.from('orders').update({ status: 'failed' }).eq('id', 1)", "supabase.storage.from('pics').remove(['a'])", 'supabase.auth.signOut()']) assert.equal(quiet(`${save}{ await ${after}; return; }`), 1, after); // written down or put back, and nobody is told
+  assert.equal(quiet(`${save}{ await supabase.storage.from('pics').remove(['a']); const { error: two } = await supabase.from('cups').delete().eq('id', 1); if (two) await supabase.from('notes').insert({ a: 1 }); }`), 1); // and so on
+  app({ 'src/Page.tsx': "import { useState } from 'react'; import { supabase } from './db';\nexport function Page() { const [cups, setCups] = useState([]); return <main>{cups.map((c) => <button key={c.id} onClick={async () => { const { error } = await supabase.from('cups').delete().eq('id', c.id); if (error) { const { data } = await supabase.from('cups').select(); setCups(data ?? []); } }}>Remove</button>)}</main>; }", 'src/db.ts': "import { createClient } from '@supabase/supabase-js'; export const supabase = createClient('u', 'k');" }, { react: '19', '@supabase/supabase-js': '2', sonner: '1' });
+  assert.equal(scan().findings.filter((x) => x.kind === 'quiet').length, 1); // the list is read again, and nobody hears that nothing was removed
+  assert.equal(quiet("const { error } = await supabase.rpc('delete_cup', { id: 1 }); if (error) { const { error: again } = await supabase.from('cups').delete().eq('id', 1); if (again) { toast.error('No'); return; } } toast.success('Deleted');"), 0); // a second way, and whoever fails there says so
+  press("try { await supabase.from('cups').delete().eq('id', 1).throwOnError(); } catch { toast.error('No'); }"); assert.deepEqual(scan().findings.filter((x) => x.kind === 'quiet'), []);
+});
+
+test('a failure shown in a dialog that the large screen does not draw open is no silence', ({ app, scan }) => {
+  const text = (extra = '') => `import { useState } from 'react'; import { check } from './check';\nfunction Row({ id }) { const [bad, setBad] = useState(false); const run = async () => { setBad(false); try { await fetch('/api/row', { method: 'PUT' }); if (check(id)) throw new Error('changed'); } catch { setBad(true); } };\n return <section>{bad && <p role="alert">Something went wrong</p>}<button onClick={run}>Keep mine</button></section>; }\nexport function Page() { const [open, setOpen] = useState(false); return <main><button onClick={() => setOpen(true)}>Open</button>{open && <Row id="1" />}${extra}</main>; }`;
+  app({ 'src/check.ts': 'export const check = (x) => localStorage.getItem(x) === null;', 'src/Page.tsx': text() }); assert.deepEqual(scan().findings.filter((f) => /connection|request/.test(f.says) && f.kind === 'quiet').map((f) => f.says), []);
+});
+
+test('a press whose good run ends in the same catch is a doubt', ({ app, scan }) => {
+  app(`import { useState } from 'react';\nexport function Row() { const [bad, setBad] = useState(false); return <>{bad && <p>Could not do it</p>}<button onClick={async () => { setBad(false); try { await fetch('/api/row', { method: 'PUT' }); throw new Error('later'); } catch { setBad(true); } }}>Keep mine</button></>; }`);
+  assert.deepEqual(scan().findings.filter((f) => f.kind === 'quiet'), []);
+});
+
+test('a picture made smaller on the device asks no server', ({ app, scan }) => {
+  app("import shrink from 'browser-image-compression';\nexport const Photo = ({ onPick }) => <input type=\"file\" onChange={async (e) => { try { const f = await shrink(e.target.files[0], {}); onPick(await shrink.getDataUrlFromFile(f)); } catch (x) { console.error(x); } }} />;\nexport const Go = () => <button onClick={async () => { try { await fetch('/api/go', { method: 'POST' }); } catch { alert('No'); } }}>Go</button>;", { react: '19', 'browser-image-compression': '2' });
+  const s = scan(); assert.equal(s.read.asks, 1); assert.deepEqual(s.findings.filter((f) => !/Go/.test(f.says)), []);
+});
+
+test('the page of findings says where it is written, and the feature stands before the shared button', ({ app, run, put }) => {
+  put('src/ui/Button.tsx', 'export const Button = ({ onClick, children }) => <button onClick={async () => { await onClick(); }}>{children}</button>;');
+  app({ 'src/Cup.tsx': "import { Button } from './ui/Button';\nexport const Cup = () => <Button onClick={() => fetch('/api/cup', { method: 'DELETE' })}>Delete cup</Button>;" });
+  const said = run('--html', 'out.html'); assert.match(said.stderr, /The page is in out\.html/); assert.equal(run().stderr, '');
+  const used = said.stdout.indexOf('Used at'); if (used > 0) assert.ok(used < said.stdout.indexOf('src/', said.stdout.indexOf('\n', used)));
 });
 
 test('a service client called where no screen leads is counted, and named as not followed', ({ app, scan }) => {
