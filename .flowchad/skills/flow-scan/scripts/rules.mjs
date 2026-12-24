@@ -123,7 +123,7 @@ export class Scan {
     const roots = (this.all = this.roots());
     this.components = roots.length;
     const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = r.drawn = null; }; // a drawn screen is large: kept until its buttons are pressed only while there is room (counted in steps), and drawn again otherwise
-    let room = 1_500_000; const lay = (r) => { if (r.steps > room) return drop(r); room -= r.steps; r.errors = r.drawn = null; };
+    let room = 500_000; const lay = (r) => { if (r.steps > room) return drop(r); room -= r.steps; r.errors = r.drawn = null; };
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
     m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); if (!r.effect) this.stands(r.handlers || []); this.queriesOf(r); this.idles(r); if (r.idle) drop(r); else lay(r); this.went.looked++; }
     this.settleQueries();
@@ -472,12 +472,12 @@ export class Scan {
   press(h, r) {
     this.seen.handlers++; this.now = h.node;
     const id = r && !r.effect ? handOf(h) : null; const on = id && this.due.get(id); const due = on ? Math.max(0, --on.n) : 0;
-    const mine = { h, runs: new Map(), apart: due ? on.apart : null, asked: new Set(), wondered: new Set(), told: 0, leaned: false, size: 0, sure: '' };
+    const mine = { h: { fn: h.fn, assume: h.assume }, runs: new Map(), apart: due ? on.apart : null, asked: new Set(), wondered: new Set(), told: 0, leaned: false, size: 0, sure: '' };
     const run = (mode, more, listen) => { const got = this.tap(h, mode, more, mine, listen); mine.leaned ||= this.m.leaned; mine.size += got.log.length; return got; };
     let good = run(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads }); const { handlers } = good; mine.sure = this.learnt(); mine.told = this.m.telling.size;
-    const was = id && this.runs.get(id)?.find((k) => this.again(k, h, good)); if (was) good = { ...was.good, handlers }; else mine.good = good;
+    const was = id && this.runs.get(id)?.find((k) => this.again(k, h, good)); if (was) good = { ...was.good, handlers }; else mine.good = { ...good, handlers: null, effects: null, touched: null, reads: null };
     // One request that ends one way is run once: a press asks for the good end twice, and other screens ask for all of it.
-    const call = (mode, more) => { const key = `${mode.how} ${mode.key}`; let k = was?.runs.get(key) || mine.runs.get(key); if (!k) { const got = run(mode, more); got.handlers = got.effects = got.touched = null; k = { got, during: mode.during }; mine.runs.set(key, k); } mode.during = k.during; return k.got; };
+    const call = (mode, more) => { const key = `${mode.how} ${mode.key}`; let k = was?.runs.get(key) || mine.runs.get(key); if (!k) { const got = run(mode, more); got.handlers = got.effects = got.touched = got.reads = null; for (const e of got.log) if (e.given) e.given = e.frames = null; k = { got, during: mode.during }; mine.runs.set(key, k); } mode.during = k.during; return k.got; };
     try { return this.follow(h, r, good, call, was); } finally { this.keep(id, due, was ? null : mine); }
   }
   // What is remembered beside a function and may change what a later run finds.
@@ -515,11 +515,11 @@ export class Scan {
       for (const k of apartIn(was.first, h.assume)) was.apart.add(k); if (!done.has(id)) was.n++; done.add(id);
     }
   }
-  // Kept until the last screen it stands on, and no more than some hundred thousand steps in all.
+  // Kept until the last screen it stands on, and no more than two hundred thousand steps in all.
   keep(id, due, mine) {
     if (!id) return; if (!due) { for (const k of this.runs.get(id) || []) this.weight -= k.size; this.runs.delete(id); return; }
-    if (!mine || mine.leaned || mine.size > 300_000 || mine.sure !== this.learnt()) return; if (!this.runs.has(id)) this.runs.set(id, []); this.runs.get(id).push(mine); this.weight += mine.size;
-    for (const [other, list] of this.runs) { if (this.weight < 400_000) break; if (other === id) continue; for (const k of list) this.weight -= k.size; this.runs.delete(other); }
+    if (!mine || mine.leaned || mine.size > 200_000 || mine.sure !== this.learnt()) return; if (!this.runs.has(id)) this.runs.set(id, []); this.runs.get(id).push(mine); this.weight += mine.size;
+    for (const [other, list] of this.runs) { if (this.weight < 200_000) break; if (other === id) continue; for (const k of list) this.weight -= k.size; this.runs.delete(other); }
   }
   follow(h, r, good, call, was) {
     if (good.tooMuch) { this.doubt('a handler too large to work through', h.node); return good.handlers; }
