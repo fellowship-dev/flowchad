@@ -1,12 +1,13 @@
 // scan_test.mjs — flow-scan/scripts/scan.mjs: each rule has a case that must
 // fire and a near miss that must not.
-// Node built-ins only: node tests/scan_test.mjs
+// Node built-ins only: node tests/scan_test.mjs [--only <regex>]
+// It splits itself over the cores, since each test starts scans of its own: `--part 2/4` runs one share.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { worse } from '../.flowchad/skills/flow-scan/scripts/scan.mjs';
 import { looseJson } from '../.flowchad/skills/flow-scan/scripts/source.mjs';
@@ -14,8 +15,20 @@ import { Machine, lit } from '../.flowchad/skills/flow-scan/scripts/machine.mjs'
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.flowchad/skills/flow-scan');
 const SCRIPT = path.join(SKILL, 'scripts/scan.mjs');
-let failures = 0;
+const asked = (name) => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1]; };
+const ONLY = new RegExp(asked('--only') || ''); const [PART, PARTS] = (asked('--part') || '').split('/').map(Number);
+if (!PARTS) {
+  const n = Math.max(1, Math.min(8, os.availableParallelism())); const ends = await Promise.all(Array.from({ length: n }, (_, i) => new Promise((done) => {
+    const p = spawn('node', [fileURLToPath(import.meta.url), '--part', `${i + 1}/${n}`, '--only', ONLY.source], { stdio: ['ignore', 'pipe', 'inherit'] }); let out = '';
+    p.stdout.on('data', (d) => { out += d; }); p.on('close', (code) => { process.stdout.write(out); done({ code, ran: (out.match(/^(?:ok  |FAIL) /gm) || []).length, failed: (out.match(/^FAIL /gm) || []).length, of: Number(out.match(/^share done, of (\d+)$/m)?.[1] ?? NaN) }); });
+  })));
+  const sum = (k) => ends.reduce((t, e) => t + e[k], 0); const bad = ends.some((e) => e.code !== 0 || e.of !== sum('ran')) || !sum('ran'); // each share says how many there are in all, so one that ended early shows
+  console.log(`\n${sum('ran')} tests${bad ? `, ${sum('failed') || 'one share'} failed` : ', all passed'}`); process.exit(bad ? 1 : 0);
+}
+if (!(PART >= 1 && PART <= PARTS)) { console.log('--part takes 1/4 to 4/4'); process.exit(2); }
+let failures = 0; let nth = 0;
 const test = (name, fn) => {
+  if (!ONLY.test(name) || nth++ % PARTS !== PART - 1) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   const put = (file, text) => { const f = path.join(dir, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof text === 'string' ? text : JSON.stringify(text)); };
   const run = (...args) => spawnSync('node', [SCRIPT, '.', ...args], { cwd: dir, encoding: 'utf8' });
@@ -184,6 +197,67 @@ const NET = "let response; try { response = await fetch('/api' + url, options); 
 const REMOVE = "import { api } from './lib/api-client';\nexport const Remove = ({ id }) => <button onClick={() => { api.delete(`/x/${id}`); }}>Remove</button>;";
 const ZUSTAND = { react: '19', zustand: '4' };
 
+test('a button left busy by a lost connection alone says so, and one left busy by any failure names the request', ({ app }) => {
+  const page = (body) => `import { useState } from 'react'; import { toast } from 'sonner'; export function Cup() { const [busy, setBusy] = useState(false); return <button disabled={busy} onClick={async () => { setBusy(true); ${body} }}>{busy ? 'Saving…' : 'Save cup'}</button>; }`;
+  const send = "const r = await fetch('/api/cup', { method: 'POST' });"; const deps = { react: '19', sonner: '2' };
+  assert.match(only(app(page(`${send} setBusy(false); if (!r.ok) toast.error('Could not save it.');`), deps), 'stuck').says, /: if the connection fails, the button stays switched off.* until the page is reloaded, and nothing says why; the server's own errors are shown\.$/);
+  assert.match(only(app(page(`${send} setBusy(false);`), deps), 'stuck').says, /: if the connection fails, .* and nothing says why\.$/);
+  assert.match(only(app(page(`${send} if (r.ok) setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and nothing says why\.$/);
+  assert.match(only(app(page(`${send} if (!r.ok) { toast.error('Could not save it.'); return; } setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and over a lost connection nothing says why\.$/);
+});
+test('a press that sends several requests: the report names the one that fails without a word', ({ app }) => {
+  const page = (after) => `import { toast } from 'sonner'; const api = { removeCup: async () => { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); }, restock: async () => { const r = await fetch('/api/stock', { method: 'POST' }); if (!r.ok) throw new Error('no'); } };\nexport const Cup = () => <button onClick={async () => { ${after} }}>Delete cup</button>;`; const deps = { react: '19', sonner: '2' };
+  assert.match(only(app(page("try { await api.removeCup(); } catch { toast.error('Could not delete it.'); return; } await api.restock();"), deps), 'quiet').says, /restock/);
+  const two = `import { removeCup, restock } from './api'; import { toast } from 'sonner';\nexport const Cup = () => <button onClick={async () => { try { await removeCup('/api/cup'); } catch { toast.error('Could not delete it.'); return; } await restock('/api/stock'); }}>Delete cup</button>;`;
+  const api = "const send = async (url, method) => { const r = await fetch(url, { method }); if (!r.ok) throw new Error('no'); };\nexport const removeCup = (url) => send(url, 'DELETE');\nexport const restock = (url) => send(url, 'POST');";
+  const f = only(app({ 'src/api.ts': api, 'src/App.tsx': two }, deps), 'quiet'); assert.equal(f.says, 'Pressing “Delete cup”: if “restock” fails, nothing on the screen says so.');
+  assert.equal(only(app({ 'src/api.ts': api, 'src/App.tsx': two.replace("await restock('/api/stock');", '').replace(" } catch { toast.error('Could not delete it.'); return; }", ' } catch {}') }, deps), 'quiet').says, 'Pressing “Delete cup”: if the request fails, nothing on the screen says so.');
+});
+test('a server\'s error kept where the answer goes is a fault; one kept as an error and shown is told', ({ app }) => {
+  const page = (first, bad, good, shows) => `import { useState } from 'react'; export function Cup() { const [state, setState] = useState(${first}); const [error, setError] = useState(null); return <><button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'POST' }); ${bad} ${good} } catch { alert('No connection.'); } }}>Pour</button>{error && <p>{error}</p>}${shows}</>; }`; const deps = { react: '19' };
+  const text = "const body = await r.text();";
+  assert.deepEqual(app(page("{ kind: 'idle' }", `if (!r.ok) { ${text} setState({ kind: 'error', message: \`\${r.status}: \${body}\` }); return; }`, "setState({ kind: 'done' });", "{state.kind === 'error' && <p>{state.message}</p>}{state.kind === 'done' && <p>Enjoy.</p>}"), deps).map((f) => f.says), []);
+  assert.deepEqual(app(page('null', `if (!r.ok) { ${text} setError(body); return; }`, 'setState(await r.json());', '{state && <p>{state.name}</p>}'), deps).map((f) => f.says), []);
+  only(app(page('null', '', 'setState(await r.json());', '{state && <p>{state.name}</p>}'), deps), 'body');
+  only(app(page('{}', '', 'const cup = await r.json(); setState({ cup });', '{state.cup && <p>{state.cup.name}</p>}'), deps), 'body');
+});
+test('a server\'s error in an object unlike an answer is a fault when the screen draws it as one, or not at all', ({ app }) => {
+  const page = (set, shows, caught = "alert('No connection.');") => `import { useState } from 'react'; export function Cup() { const [st, setSt] = useState({ kind: 'idle' }); return <><button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'POST' }); const data = await r.json(); ${set} } catch { ${caught} } }}>Pour</button>${shows}</>; }`;
+  only(app(page('setSt({ ok: r.ok, data });', '{st.data && <p>{st.data.name}</p>}'), { react: '19' }), 'body');
+  assert.doesNotMatch(app(page('setSt({ ok: r.ok, data });', '{st.data && <p>{st.data.name}</p>}', ''), { react: '19' }).map((f) => f.says).join(), /server's own errors are shown/);
+  const kind = "setSt(r.ok ? { kind: 'done' } : { kind: 'broken', data });"; assert.equal(app(page(kind, "{st.kind === 'taken' && <p>That cup is taken.</p>}{st.kind === 'done' && <p>Enjoy.</p>}"), { react: '19' }).length, 1);
+  none(app(page(kind, "{st.kind === 'broken' && <p>Could not pour it: {st.data.why}</p>}{st.kind === 'done' && <p>Enjoy.</p>}"), { react: '19' }));
+});
+test('a button is named by what it says before the press', ({ app }) => {
+  assert.match(only(app("import { useState } from 'react'; export function Copy({ text }) { const [copied, setCopied] = useState(false); return <button onClick={() => { navigator.clipboard.writeText(text); setCopied(true); }}><span>{copied ? 'Copied' : 'Copy'}</span></button>; }", { react: '19' }), 'done').says, /^Pressing “Copy”: if the browser refuses, the screen still says it worked: “Copied”\.$/);
+});
+test('a translated text is read from the app\'s own file of texts', ({ app, scan }) => {
+  const deps = { react: '19', 'react-i18next': '15', sonner: '2' }; const cup = (use, key, more = '') => `import { useTranslation } from 'react-i18next'; import { toast } from 'sonner'; export function Cup({ name }) { ${use} return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${more} } }}>{t(${key})}</button>; }`;
+  const texts = { 'src/locales/en/cups.json': '{ "delete": { "one": "Delete cup" }, "delete.all": "Delete all", "named": "Delete {{name}}" }', 'src/locales/en/common.json': '{ "delete": { "one": "Remove" }, "count_other": "Delete them" }', 'src/locales/es/cups.json': '{ "delete": { "one": "Borrar" } }' };
+  for (const [use, key, label] of [["const { t } = useTranslation('cups');", "'delete.one'", 'Delete cup'], ["const { t } = useTranslation(['common', 'cups']);", "'cups:delete.one'", 'Delete cup'], ["const { t } = useTranslation(['common', 'cups']);", "'delete.one'", 'Remove'], ["const [t] = useTranslation('cups');", "'delete.all'", 'Delete all'], ["const { t } = useTranslation('cups', { keyPrefix: 'delete' });", "'one'", 'Delete cup'],
+    ["const { t } = useTranslation('common');", "'count', { count: 2 }", 'Delete them'], ["const { t } = useTranslation();", "'nowhere', 'Delete it'", 'Delete it'], ["const { t } = useTranslation('cups');", "'named', { name: 'Ada' }", 'Delete Ada']]) assert.match(only(app({ ...texts, 'src/App.tsx': cup(use, key) }, deps), 'quiet').says, new RegExp(`^Pressing “${label}”`), key);
+  assert.match(only(app({ ...texts, 'src/App.tsx': cup("const { t } = useTranslation('cups');", "'nowhere'") }, deps), 'quiet').says, /^Pressing a button in Cup/); // a name no file holds is no text
+  assert.deepEqual(app({ ...texts, 'src/App.tsx': cup("const { t } = useTranslation('cups');", "'delete.one'", "toast.error(t('failed'));") }, deps).map((f) => f.says), []);
+  assert.deepEqual(app({ ...texts, 'src/App.tsx': "import { useTranslations } from 'next-intl'; export function Cup() { const t = useTranslations('delete'); return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { alert(t('one')); } }}>{t('one')}</button>; }" }, { react: '19', 'next-intl': '4' }).map((f) => f.says), []);
+});
+test('a press that opens the file chooser sends nothing itself, and a listener taken off is not called', ({ app }) => {
+  const pick = (body) => `export function Upload() { return <div onClick={() => { const input = document.getElementById('cups'); if (input) { const change = async () => { const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) alert('Could not upload them.'); }; ${body} } }}>Upload cups</div>; }`;
+  assert.deepEqual(app(pick("input.removeEventListener('change', change); input.addEventListener('change', change); input.click();"), { react: '19' }).filter((f) => f.kind === 'twice').map((f) => f.says), []);
+  assert.equal(app(pick('change();'), { react: '19' }).filter((f) => f.kind === 'twice').length, 1);
+});
+test('a translated text that could be another, or is none, is not guessed', ({ app }) => {
+  const deps = { react: '19', 'react-i18next': '15' }; const cup = (use, label, inside = '') => `import { useState } from 'react'; import { useTranslation } from 'react-i18next'; export function Cup() { ${use} const [bad, setBad] = useState(''); return <>{bad && <p>{bad}</p>}<button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { ${inside} } }}>{t('${label}')}</button></>; }`;
+  const says = (files, use, label) => only(app({ ...files, 'src/App.tsx': cup(use, label) }, deps), 'quiet').says; const two = { 'src/locales/en/common.json': '{ "drop": "Drop the cup" }', 'src/locales/en/admin.json': '{ "drop": "Drop the user", "ban": "Ban the user" }' };
+  assert.match(says(two, 'const { t } = useTranslation();', 'drop'), /^Pressing a button in Cup/); assert.match(says(two, "const { t } = useTranslation('common');", 'ban'), /^Pressing a button in Cup/); assert.match(says(two, "const { t } = useTranslation('admin');", 'drop'), /“Drop the user”/);
+  assert.match(says({ ...two, 'src/locales/en/translation.json': '{ "drop": "Drop it" }' }, 'const { t } = useTranslation();', 'drop'), /“Drop it”/); assert.match(says({ 'src/locales/en/ui.json': '{ "ban": "Ban them" }' }, "const { t } = useTranslation('ui');", 'ban'), /“Ban them”/);
+  assert.match(says({ 'src/locales/en/translation.json': '{ "drop": "Drop {n, plural, one {# cup} other {# cups}}" }' }, 'const { t } = useTranslation();', 'drop'), /^Pressing a button in Cup/);
+});
+test('an empty text falls back to its name, so a failure told by it is told', ({ app }) => {
+  none(app({ 'src/locales/en/translation.json': '{ "Could not delete the cup": "" }', 'src/App.tsx': "import { useState } from 'react'; import { useTranslation } from 'react-i18next'; export function Cup() { const { t } = useTranslation(); const [bad, setBad] = useState(''); return <>{bad && <p>{bad}</p>}<button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { setBad(t('Could not delete the cup')); } }}>Delete</button></>; }" }, { react: '19', 'react-i18next': '15' }));
+});
+test('an empty state in a translated text is an empty state', ({ app }) => {
+  assert.match(only(app({ 'src/messages/en.json': '{ "cups": { "none": "No cups yet" } }', 'src/App.tsx': "import { useQuery } from '@tanstack/react-query'; import { useTranslation } from 'react-i18next'; export function Cups() { const { t } = useTranslation(); const { data, isLoading } = useQuery({ queryKey: ['cups'], queryFn: async () => { const r = await fetch('/api/cups'); if (!r.ok) throw new Error('no'); return r.json(); } }); if (isLoading) return <p>Loading…</p>; const cups = data ?? []; return cups.length ? <ul>{cups.map((c) => <li key={c.id}>{c.name}</li>)}</ul> : <p>{t('cups.none')}</p>; }" }, { react: '19', '@tanstack/react-query': '5', 'react-i18next': '15' }), 'none').says, /the screen says “No cups yet”/);
+});
 test('1: the !ok path tells and throws, the rejected fetch reaches no catch: the fault names the lost connection and not the server', ({ app }) => {
   const f = only(app({ 'src/notifications.ts': STORE, 'src/lib/api-client.ts': WRAP(BARE), 'src/App.tsx': REMOVE }, ZUSTAND), 'quiet');
   assert.equal(f.rule, 1); assert.equal(f.harm, 4);
@@ -1478,6 +1552,34 @@ export default function Cup() { const [error, setError] = useState(null); const 
   put('src/Cup.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /Save cup/.test(f.says)), JSON.stringify(r.unsure));
 });
 
+test('“Saved” is true when the write went well and only the reading after it did not', ({ app }) => {
+  const page = (first) => `import { toast } from 'sonner';
+export const Cup = () => <button onClick={async () => { ${first} await fetch('/api/cups').catch(() => {}); toast.success('Saved the cup'); }}>Save cup</button>;`; const deps = { react: '19', sonner: '2' };
+  const save = "try { const r = await fetch('/api/cup', { method: 'PUT' }); if (!r.ok) throw new Error('no'); } catch { toast.error('Could not save the cup.'); return; }";
+  assert.deepEqual(app(page(save), deps).filter((f) => f.kind === 'done').map((f) => f.says), []);
+  assert.equal(app(page(''), deps).filter((f) => f.kind === 'done').length, 1);
+});
+test('a dialog of SweetAlert, and an action that shows a message, tell the person', ({ app, scan }) => {
+  const page = (head, caught) => `${head}
+export function Cup() { const dispatch = useDispatch(); return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${caught} } }}>Delete cup</button>; }`; const deps = { react: '19', 'react-redux': '9', '@reduxjs/toolkit': '2', sweetalert2: '11' };
+  const swal = "import { useDispatch } from 'react-redux'; import Swal from 'sweetalert2'; const Ask = Swal.mixin({ customClass: { popup: 'cup' } });"; const redux = "import { useDispatch } from 'react-redux'; import { createAction } from '@reduxjs/toolkit'; const say = createAction('@message/create'); const note = createAction('cups/failed');";
+  for (const [head, caught] of [[swal, "Swal.fire({ title: 'Error', text: 'Could not delete the cup.' });"], [swal, "Ask.fire({ title: 'Error', text: 'Could not delete the cup.' });"], [redux, "dispatch(say({ level: 'error', message: 'Could not delete the cup.' }));"], [redux, "dispatch({ type: 'ADD_NOTIFICATION', payload: 'Could not delete the cup.' });"]]) {
+    app(page(head, caught), deps); assert.deepEqual(made(scan()), { asks: 1, followed: 1, faults: [], unsure: [] }, caught);
+  }
+  app(page(redux, 'dispatch(note(e));'), deps); assert.equal(scan().unsure.length, 1); // what the store makes of any other action is not followed
+  only(app(page(swal, 'console.error(e);'), deps), 'quiet');
+});
+test('a client that was handed to the component, waited for in a try: told is told, silent is a doubt since whoever made it may tell, and what is of this page asks nobody', ({ put, run, scan }) => {
+  put('package.json', { dependencies: { react: '19', sonner: '2' } });
+  const page = (call, caught, given = '{ client, form, onSave, save }') => `import { toast } from 'sonner'; import { useCallback } from 'react'; import { useClient } from 'some-search-kit';
+export function Tasks(${given}) { const cancel = useCallback(async (id) => { try { ${call}; toast.success('Cancelled'); } catch (e) { ${caught} } }, []); return <button onClick={() => cancel(1)}>Cancel task</button>; }`;
+  put('src/Tasks.tsx', page('await client.cancelTasks({ ids: [id] })', "toast.error('Could not cancel.')")); let r = scan(); assert.deepEqual([r.findings.length, r.read.asks, r.read.followed], [0, 1, 1], JSON.stringify(r));
+  put('src/Tasks.tsx', page('await client.cancelTasks({ ids: [id] })', 'console.warn(e)')); r = scan(); assert.deepEqual([r.findings.length, r.read.asks, r.unsure.length], [0, 1, 1], JSON.stringify(r));
+  put('src/Tasks.tsx', page('await kit.searchApi.update({ id })', 'console.warn(e)', '{ kit }')); r = scan(); assert.deepEqual([r.findings.length, r.unsure.length], [0, 1]);
+  put('src/Tasks.tsx', page('await client.cancelQueries()', 'console.warn(e)')); assert.equal(JSON.parse(run('--json').stdout).read.asks, 0);
+  for (const [call, given] of [['await form.submit()'], ['await onSave(id)'], ['await save(id)'], ['await props.save(id)', 'props'], ['await form.fields.update(id)'], ['await chat.sendMessage(id)', '{ chat }']]) { put('src/Tasks.tsx', page(call, 'console.warn(e)', given)); assert.deepEqual(JSON.parse(run('--json').stdout).findings.map((f) => f.says), [], call); }
+});
+
 test('what a screen loads once somebody is signed in is followed, though the store starts with nobody', ({ put, scan }) => {
   put('package.json', { dependencies: { react: '19', zustand: '5' } });
   put('src/auth.ts', "import { create } from 'zustand'; export const useAuth = create((set) => ({ status: 'loading', user: null, signIn: (user) => set({ status: 'in', user }) }));");
@@ -1489,6 +1591,37 @@ export default function Orders() { const signedIn = useAuth((s) => s.status === 
   return signedIn && busy ? <p>Loading</p> : error ? <p>Could not load your orders. Try again.</p> : list.length === 0 ? <p>No orders yet</p> : <ul>{list.map((o) => <li key={o.id}>{o.name}</li>)}</ul>; }`;
   put('src/Orders.tsx', page('setError(true);')); let r = scan(); assert.deepEqual(r.findings.map((f) => f.says), []); assert.equal(r.read.followed, 1);
   put('src/Orders.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /No orders yet/.test(f.says)), JSON.stringify(r.unsure));
+});
+
+test('one fault in many places is told once, with the place of each; what cannot be undone stands on its own', ({ dir, put, run, scan }) => {
+  put('package.json', { dependencies: { react: '19' } }); put('src/api.ts', "export const send = async (path) => { const r = await fetch(path, { method: 'POST' }); if (!r.ok) throw new Error('no'); };");
+  const button = (name) => `import { send } from './api';\nexport const ${name} = () =>\n  <button onClick={async () => { try { await send('/api/${name}'); } catch {} }}>${name}</button>;`;
+  const names = ['Archive', 'Copy', 'Follow', 'Invite', 'Move', 'Pin', 'Rename', 'Share', 'Star', 'Watch', 'Delete']; for (const n of names) put(`src/${n}.tsx`, button(n));
+  const r = scan(); const quiet = r.findings.filter((f) => f.kind === 'quiet' || f.kind === 'blank'); assert.equal(quiet.length, names.length); assert.ok(quiet.every((f) => /^src\/[A-Z]\w+\.tsx:3$/.test(f.usedAt)), JSON.stringify(r.findings.map((f) => [f.kind, f.says, f.usedAt])));
+  const text = run().stdout; assert.match(text, /^1\. Pressing “Delete”/m); assert.match(text, /^2\. Pressing “\w+”[\s\S]*The same in 9 more places:\n( {5}“\w+”: src\/\w+\.tsx:3\n){8} {5}and 1 more: use --json or --html\./m);
+  run('--html', path.join(dir, 'out.html')); const html = fs.readFileSync(path.join(dir, 'out.html'), 'utf8'); for (const n of names) assert.match(html, new RegExp(`src/${n}\\.tsx:3`)); assert.match(html, /The same in 9 more places/);
+});
+
+test('what a shared button hides is named by the code that uses it; two things that cannot be undone are two', ({ put, run, scan }) => {
+  put('package.json', { dependencies: { react: '19' } }); put('src/ui/button.tsx', 'export const Button = (props) =>\n  <button {...props} />;');
+  for (const n of ['Alpha', 'Beta']) put(`src/${n}.tsx`, `import { Button } from './ui/button';\nexport const ${n} = () => {\n  const go = async () => {\n    try {\n      const r = await fetch('/api/${n}', { method: 'POST' }); if (!r.ok) throw new Error('no'); } catch { alert('no'); } };\n  return <Button onClick={go}>Create ${n}</Button>; };`);
+  const twice = scan().findings.filter((f) => f.kind === 'twice'); assert.deepEqual(twice.map((f) => f.usedAt).sort(), ['src/Alpha.tsx:5', 'src/Beta.tsx:5']); assert.match(run().stdout, /Used at src\/(?:Alpha|Beta)\.tsx:5/);
+  put('src/useGamma.ts', "export const useGamma = () => ({ run: async () => {\n  try { const r = await fetch('/api/gamma', { method: 'PUT' }); if (!r.ok) throw new Error('no'); }\n  catch {} } });"); put('src/Gamma.tsx', "import { Button } from './ui/button'; import { useGamma } from './useGamma'; export const Gamma = () => { const { run } = useGamma(); return <Button onClick={run}>Rename gamma</Button>; };");
+  const gamma = scan().findings.find((f) => /Rename gamma/.test(f.says)); assert.match(gamma.file, /useGamma/); assert.equal(gamma.usedAt, 'src/Gamma.tsx:1');
+  put('src/ui/confirm.tsx', 'export const Confirm = ({ onConfirm, children }) => <button onClick={() => { onConfirm(); }}>{children}</button>;\nexport const Ask = (props) => { const { onYes } = props; return <Confirm onConfirm={() => onYes()}>{props.children}</Confirm>; };');
+  for (const [n, tag, on] of [['Delta', 'Confirm', 'onConfirm'], ['Zeta', 'Ask', 'onYes']]) { put(`src/use${n}.ts`, `export const use${n} = () => ({ run: async () => {\n  try { const r = await fetch('/api/${n}', { method: 'PUT' }); if (!r.ok) throw new Error('no'); }\n  catch {} } });`); put(`src/${n}.tsx`, `import { ${tag} } from './ui/confirm'; import { use${n} } from './use${n}';\nexport const ${n} = () => { const { run } = use${n}();\n  return <${tag} ${on}={run}>Rename ${n}</${tag}>; };`); }
+  const wrapped = scan().findings; for (const n of ['Delta', 'Zeta']) assert.equal(wrapped.find((f) => f.says.includes(`Rename ${n}`))?.usedAt, `src/${n}.tsx:3`, JSON.stringify(wrapped.map((f) => [f.says, f.file, f.usedAt])));
+  for (const n of ['Account', 'Order']) put(`src/Delete${n}.tsx`, `export const Delete${n} = () => <button onClick={async () => { try { await fetch('/api/${n}', { method: 'DELETE' }); } catch {} }}>Delete ${n}</button>;`);
+  const text = run().stdout; for (const n of ['Account', 'Order']) assert.match(text, new RegExp(`^\\d+\\. Pressing “Delete ${n}”`, 'm'));
+});
+test('a fault behind the buttons of a shared kit names the code that uses them, and a file with the older decorators is read', ({ put, scan }) => {
+  put('package.json', { dependencies: { react: '19' } }); put('src/api.ts', "export const drop = async (id) => { const r = await fetch(`/api/cups/${id}`, { method: 'DELETE' }); if (!r.ok) throw new Error('no'); };");
+  put('src/ui/button.tsx', 'export const Button = ({ onPress, children }) => <button onClick={() => onPress()}>{children}</button>;');
+  put('src/Cup.tsx', "import { drop } from './api'; import { Button } from './ui/button';\nexport const Cup = () =>\n  <Button onPress={async () => {\n    try { await drop(1); } catch {} }}>Delete cup</Button>;");
+  put('api/cups.controller.ts', "@Controller('cups') export class Cups { constructor(@Inject(Db) private db: Db) {} @Get() list(@Query() q: string) { return this.db.all(q); } }");
+  const r = scan(); assert.deepEqual(r.read.unread, []); const f = r.findings.find((x) => /Delete cup/.test(x.says)); assert.equal(f.usedAt, 'src/Cup.tsx:4', JSON.stringify(r.findings)); assert.match(f.by, /^src\/ui\/button\.tsx/);
+  put('src/list.ts', "export const cups = () => fetch('/api/cups').then((r) => r.json());"); put('src/Shelf.tsx', "import { useEffect, useState } from 'react'; import { cups } from './list';\nexport const Shelf = () => { const [all, setAll] = useState(null);\n  useEffect(() => { cups().then(setAll).catch(() => {}); }, []);\n  return all ? <ul>{all.map((c) => <li key={c.id}>{c.name}</li>)}</ul> : <p>Loading cups</p>; };");
+  const g = scan().findings.find((x) => /Loading cups/.test(x.says)); assert.match(g.usedAt, /^src\/Shelf\.tsx:/, JSON.stringify(g));
 });
 
 test('an app it does not understand is said to be so, and the exit is not zero', ({ dir, put, run }) => {
@@ -1831,5 +1964,4 @@ test('the parser is the file its note says it is', () => {
   assert.match(fs.readFileSync(path.join(dir, 'babel-parser.LICENSE'), 'utf8'), /MIT|Permission is hereby granted/);
 });
 
-console.log(failures ? `\n${failures} failed` : '\nall passed');
-process.exitCode = failures ? 1 : 0;
+console.log(`share done, of ${nth}`); process.exitCode = failures ? 1 : 0;
