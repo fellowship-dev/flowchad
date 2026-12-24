@@ -80,7 +80,8 @@ function looked(a, b) {
 
 export class Scan {
   // It stops at `end`. Half of the time is for what screens show, the rest for what happens when a person acts.
-  constructor(repo, { start = Date.now(), end = Infinity } = {}) {
+  constructor(repo, { start = Date.now(), end = Infinity, say = () => {} } = {}) {
+    this.say = say; // how far it is, for a person who waits
     this.end = end; this.half = start + (end - start) / 2; this.went = { looked: 0, pressed: 0, over: false, cut: new Set() };
     this.tried = new Set(); // every place whose request was made to fail, or is named as a doubt
     this.into = new Map(); // calls into a generated client that a request went through, by place
@@ -117,9 +118,9 @@ export class Scan {
     this.components = roots.length;
     const drop = (r) => { r.tree = r.handlers = r.effects = r.touched = r.errors = null; }; // a drawn screen is large: one at a time
     const far = new Map(roots.map((r) => [r, this.reach.screens(r.node).length])); roots.sort((a, b) => far.get(b) - far.get(a)); // the most used first, in case time runs out
-    m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.look(r); this.queriesOf(r); drop(r); this.went.looked++; }
+    m.until = this.half; for (const r of roots) { if (this.late(this.half)) break; this.say(`Drawing screens: ${this.went.looked} of ${roots.length} components`); this.look(r); this.queriesOf(r); drop(r); this.went.looked++; }
     this.settleQueries();
-    m.until = this.end; for (const r of roots) { if (this.late()) break; this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
+    m.until = this.end; for (const r of roots) { if (this.late()) break; this.say(`Pressing buttons: ${this.went.pressed} of ${roots.length} components`); this.look(r); this.loadsOf(r); this.handlersOf(r); drop(r); this.went.pressed++; }
     this.loose(); this.afterwards();
     this.links(); this.deadStates(); this.oneCause(); this.sites();
     for (const f of this.findings.values()) f.says = (typeof f.says === 'function' ? f.says(f) : f.says).replaceAll(GAP, '…');
