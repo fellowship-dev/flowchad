@@ -147,6 +147,19 @@ test('7: “Copied” drawn without waiting for the copy fires; a copy that only
   none(app(page('navigator.clipboard.writeText(text).then(() => setDone(true));'))); assert.equal(scan().aside.length, 1);
 });
 
+test('7: a copy given a promise fails when the promise does, so what waits for it is told', ({ app }) => {
+  const page = (body, send = "fetch('/api/text').then((r) => { if (!r.ok) throw new Error('no'); return r.text(); })") => `import { toast } from 'sonner';\nexport const Copy = () => <button onClick={async () => { const text = ${send}; ${body} }}>Copy</button>;`;
+  const item = "new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t])) })"; const told = (write) => `try { ${write}; toast.success('Copied'); } catch { toast.error('Could not copy'); }`;
+  none(app(page(told(`await navigator.clipboard.write([${item}])`))));
+  none(app(page(told(`const item = ${item}; const all = [item]; await navigator.clipboard.write(all)`))));
+  none(app(page(told("await navigator.clipboard.write([new window.ClipboardItem({ 'text/html': new Blob(['a']), 'text/plain': text })])"))));
+  none(app(page(`navigator.clipboard.write([${item}]).then(() => toast.success('Copied'), () => toast.error('Could not copy'));`)));
+  // Not waited for, a failure caught on the way, and an error answer nobody looks at are still said to have worked.
+  assert.match(only(app(page(`navigator.clipboard.write([${item}]).catch(() => {}); toast.success('Copied');`)), 'done').says, /Copied/);
+  assert.match(only(app(page(told("await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.catch(() => '') })])"))), 'done').says, /Copied/);
+  assert.match(only(app(page(told(`await navigator.clipboard.write([${item}])`), "fetch('/api/text').then((r) => r.text())")), 'done').says, /the server answers with an error/);
+});
+
 test('7: “saved” said before a second, smaller request fails was about the first', ({ app }) => {
   const page = (between) => `import { toast } from 'sonner';\nexport const Save = () => <button onClick={async () => { const r = await fetch('/api/me', { method: 'PUT' }).catch(() => null); if (!r || !r.ok) return toast.error('Not saved'); ${between} }}>Save</button>;`;
   none(app(page("toast.success('Saved'); try { const p = await fetch('/probe'); if (!p.ok) throw new Error('x'); } catch { toast.warning('No access to the store'); }")));
