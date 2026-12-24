@@ -530,26 +530,32 @@ export class Scan {
     return { shown, frees: !this.stays(mode.during, bad, fine, r, h, q, true) };
   }
   // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
-  // changes the answer, and drawing is the dear part, so each screen is asked once. Its effects are run too: one may say it
-  // in a toast, or set a state that the screen draws. One that hands it on to code that
-  // is not here, or sets a state whose use is not seen at once, is a doubt (null).
+  // changes the answer, and drawing is the dear part, so each screen is asked once. The effects that the failure starts (what
+  // they wait for is another value then) are run too: one may say it in a toast, or set a state that the screen draws. One
+  // that hands it on to code that is not here, or sets a state whose use is not seen at once, is a doubt (null).
   drawsError(r, slot) {
-    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); const keep = (x) => { r.errors.set(slot, x); return x; };
-    const run = (m) => {
-      const tree = r.draw(m); const from = m.log.length;
-      for (const e of m.effects.slice()) { const was = m.assume; m.assume = new Map(e.assume); try { m.callValue(e.fn, [], e.node, null); } catch (x) { if (!(x instanceof Thrown || x instanceof Paused)) throw x; } m.assume = was; }
-      const log = m.log.slice(from); return { tree: log.some((e) => e.type === 'state') ? r.draw(m) : tree, log };
-    };
-    if (r.asked && !r.tooMuch && !r.asked.has(slot)) { // not while it is drawn: perhaps in an effect
-      if (!r.late) { this.m.asked = r.late = new Set(); const g = this.ask(run, { fuel: FUEL * 2 }); this.m.asked = null; r.late.big = g.tooMuch; }
-      if (!r.late.has(slot)) return keep(r.late.big ? null : 'none');
+    r.errors ||= new Map(); if (r.errors.has(slot)) return r.errors.get(slot); const keep = (x) => { r.errors.set(slot, x); return x; }; const { m } = this;
+    if (r.asked && !r.tooMuch && !r.asked.has(slot)) { // not while it is drawn: perhaps by an effect that waits for the whole mutation, or for nothing
+      if (!r.late) { m.asked = r.late = new Set(); for (const e of r.effects || []) if (e.deps) m.ser(e.deps); else r.late.all = true; m.asked = null; }
+      if (!r.late.all && !r.late.has(slot)) return keep('none');
     }
-    const show = (v) => { const was = slot.v; slot.v = v; const g = this.ask(run, { fuel: FUEL * 2 }); slot.v = was; if (g.tooMuch || !g.value) return null; const { tree, log } = g.value;
-      return { tree, said: log.filter((e) => /^(?:tell|go|dom)$/.test(e.type)).map((e) => ({ when: e.when, text: `${e.type} ${e.key ?? e.node?.start} ${(e.args || [e.val]).map((a) => (a ? this.m.ser(a) : '')).join()}` })), on: log.filter((e) => /^(?:unknown|cache|state)$/.test(e.type)).map((e) => `${e.type} ${e.node ? spot(e.node) : ''} ${e.slot?.key ?? ''} ${e.val ? this.m.ser(e.val) : ''}`) }; };
-    const [x, y] = [show('error'), show('unseen')]; if (!x || !y) return keep(null);
-    const drawn = looked(x, y); return keep(drawn === 'none' && x.on.some((e) => !y.on.includes(e)) ? null : drawn);
+    const id = (e) => `${spot(e.node)} ${m.ser(e.deps)}`;
+    const show = (v, places) => {
+      const was = slot.v; slot.v = v;
+      const g = this.ask(() => {
+        const tree = r.draw(m); if (!places) return { tree, waits: m.effects.map((e) => [spot(e.node), e.deps && id(e)]) };
+        const from = m.log.length;
+        for (const e of m.effects.filter((x) => places.has(spot(x.node)))) { const had = m.assume; m.assume = new Map(e.assume); try { m.callValue(e.fn, [], e.node, null); } catch (x) { if (!(x instanceof Thrown || x instanceof Paused)) throw x; } m.assume = had; }
+        const log = m.log.slice(from); const all = (test, say) => log.filter((e) => test.test(e.type)).map(say); const vals = (e) => (e.args || [e.val]).map((a) => (a ? m.ser(a) : '')).join();
+        return { tree: log.some((e) => e.type === 'state') ? r.draw(m) : tree, said: all(/^(?:tell|go|dom)$/, (e) => ({ when: e.when, text: `${e.type} ${e.key ?? e.node?.start} ${vals(e)}` })), on: all(/^(?:unknown|cache|state)$/, (e) => `${e.type} ${e.node ? spot(e.node) : ''} ${e.slot?.key ?? ''} ${vals(e)}`) };
+      }); slot.v = was; return g.tooMuch ? null : g.value || { tree: [], waits: [] };
+    };
+    let [x, y] = [show('error'), show('unseen')]; if (!x || !y) return keep(null);
+    const drawn = looked(x, y); if (drawn === 'all') return keep(drawn);
+    const before = new Set(y.waits.map(([, w]) => w)); const places = new Set(x.waits.filter(([, w]) => !w || !before.has(w)).map(([at]) => at)); if (!places.size) return keep(drawn);
+    [x, y] = [show('error', places), show('unseen', places)]; if (!x || !y) return keep(null);
+    const said = looked(x, y); return keep(said === 'none' && x.on.some((e) => !y.on.includes(e)) ? null : said);
   }
-
   // A call of a client that gives its error back, and then another one that is sent only because the first failed: a note of
   // the error, something put back, or the same tried another way. No name tells which. So both fail: whoever looks at the
   // second answer tells the person then. Where the second answer is kept, it is another way to the first, and stays a doubt; a list read again is no way to save.

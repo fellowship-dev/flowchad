@@ -199,7 +199,7 @@ function router(m) {
 
 // ---------- React, Preact and signals ----------
 
-const effect = (m) => (a, node) => { if (isFn(a[0])) m.effects.push({ fn: a[0], node, frames: m.frames.slice(), contexts: m.contexts.slice(), assume: new Map(m.assume) }); return UNDEF; };
+const effect = (m) => (a, node) => { if (isFn(a[0])) m.effects.push({ fn: a[0], node, deps: a[1], frames: m.frames.slice(), contexts: m.contexts.slice(), assume: new Map(m.assume) }); return UNDEF; };
 function setter(m, slot) { return slot.setter ||= native(`set ${slot.name || 'state'}`, ([v = UNDEF], node) => { m.setState(slot, isFn(v) ? m.callValue(v, [m.readState(slot)], node, null) : v, node); return UNDEF; }); }
 function lazy(m, load) {
   const at = load?.node; let got = null;

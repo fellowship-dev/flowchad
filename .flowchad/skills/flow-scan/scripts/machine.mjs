@@ -1076,7 +1076,7 @@ export class Machine {
         if (st?.k === 'obj') for (const [n, s] of st.props) state.props.set(n, this.stateSlot(`${spot(f.node)}.${n}`, n, s.v));
         self.props.set('state', { v: state });
         self.props.set('setState', { v: native('setState', ([x], at) => { const v2 = x?.k === 'fn' ? this.callValue(x, [state, props], at, null) : x; if (v2?.k === 'obj') for (const [n, s] of v2.props) { if (!state.props.has(n)) state.props.set(n, this.stateSlot(`${spot(f.node)}.${n}`, n, UNDEF)); this.setState(state.props.get(n), this.readSlot(s), at); } return UNDEF; }) });
-        const mount = self.props.get('componentDidMount')?.v; if (mount?.k === 'fn') this.effects.push({ fn: mount, node: mount.node, frames: this.frames.slice(), contexts: this.contexts.slice(), assume: new Map(this.assume) });
+        const mount = self.props.get('componentDidMount')?.v; if (mount?.k === 'fn') this.effects.push({ fn: mount, node: mount.node, deps: arr([]), frames: this.frames.slice(), contexts: this.contexts.slice(), assume: new Map(this.assume) });
         const render = self.props.get('render')?.v; v = render ? this.callFn({ ...render, by: frame }, [], node, self) : UNDEF;
       } else v = this.callFn({ ...f, name: '', by: frame }, [props, UNDEF], node, null);
       return this.draw(v.k === 'promise' ? v.v : v);
