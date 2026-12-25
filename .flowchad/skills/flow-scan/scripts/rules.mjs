@@ -26,6 +26,7 @@ const GRANTED = 'an answer the screen takes for granted, so something has to loa
 const HINGES = 'a failure the screen tells of only on a condition, and the scan could not work out when that holds';
 const HANDED = 'a failure passed on to code that is not in this repository, or that the scan could not find; the person may be told there';
 const STORED = 'a failure kept in the store for screens to read; the scan does not follow the store to what they draw';
+const SENT = 'a link to a page the app does not have, which its settings may send on to another; the scan could not work out whether they do';
 const LOST = 'a request the scan met once and could not reach again to make it fail';
 const UNTOLD = 'a failed write this app shows nowhere: either it tells of none, or it does so in one place the scan did not find';
 const CENTRAL = "the app's own query client was not found, and it may report every failure";
@@ -407,8 +408,8 @@ export class Scan {
       stuck: [4, `If ${what} cannot be loaded, the screen keeps ${v.says ? `saying ${q(v.says)}` : 'showing that it is loading'}${again ? ' while it keeps asking' : turn ? '' : ', for good'}. Nothing says it failed.`, 1],
       none: [4, `If ${what} cannot be loaded, the screen says ${q(v.says)}, as if that were the truth.`, 2],
       other: [3, `If ${what} cannot be loaded, the screen shows ${q(v.says)} as if it were the answer.`, 2],
-      gone: [3, `If ${what} cannot be loaded, ${v.lost ? q(v.lost) : 'the list'} is simply not on the screen, the same as when there is nothing in it.`, 1],
-      blank: [1, `If ${what} cannot be loaded, ${v.lost ? `the part with ${q(v.lost)} is` : 'a part of the page is'} missing and nothing says why.`, 1],
+      gone: [3, `If ${what} cannot be loaded, ${v.lost && v.kept ? `${q(v.lost)} is shown without its value, the list is not on the screen, and nothing says why` : `${v.lost ? q(v.lost) : 'the list'} is simply not on the screen, the same as when there is nothing in it`}.`, 1],
+      blank: [1, `If ${what} cannot be loaded, ${v.lost && v.kept ? `${q(v.lost)} is shown without its value` : `${v.lost ? `the part with ${q(v.lost)}` : 'a part of the page'} is missing`} and nothing says why.`, 1],
       flash: [1, `While ${what} is still loading, the screen already says ${q(v.says)}.`, 2],
     })[v.kind];
     const says = (f) => S(list(f.things, 'or'), f.things.length > 1 ? { ...v, lost: undefined } : v)[1] + (v.early ? ' It also says so while it is still loading.' : '') + still;
@@ -507,7 +508,7 @@ export class Scan {
     const call = (mode, more, listen) => this.ask((m) => { if (listen) m.reads = new Set(); let out; try { out = m.callValue(h.fn, [event], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; out = { threw: e, paused: e instanceof Paused }; } return { out, more: more?.(m) }; }, { mode, assume: h.assume, contexts: h.contexts });
     const good = call(null, null, true); if (!r || r.effect) this.hands.push({ h, reads: good.reads });
     if (good.tooMuch) { this.doubt('a handler too large to work through', h.node); return good.handlers; }
-    const asked = unique(good.log.filter((x) => x.type === 'request')); for (const e of good.log) if (e.type === 'mutate') this.mark(null, e.slot.node);
+    const asked = unique(good.log.filter((x) => x.type === 'request')); const names = named(asked, h); for (const e of good.log) if (e.type === 'mutate') this.mark(null, e.slot.node);
     for (const [i, q] of asked.entries()) {
       if (i > 13 && !q.write && this.tried.has(spot(where(q)))) continue; // a long chain of reads that other presses share: each is tried once at least
       if (this.late()) break; this.seen.requests.add(spot(where(q))); this.mark(q);
@@ -525,7 +526,7 @@ export class Scan {
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
         if (heard.told) { noticed = heard.says; this.seen.told++; if (q.write) this.seen.toldWrites++; if (!stuck) continue; }
         if (heard.part || (heard.unsure && !stuck)) { this.unsureOf(heard.part ? HINGES : heard.alike ? ALIKE : heard.stored ? STORED : HANDED, q); continue; }
-        this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, several: asked.length > 1, ...(how === 'fail' && q.http && this.served(call, h, r, q, fine)) });
+        this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, several: asked.length > 1, own: names.get(q), ...(how === 'fail' && q.http && this.served(call, h, r, q, fine)) });
         break;
       }
       if (r && q.theirs !== true && q.what !== 'chat' && q === asked.find((x) => x.write)) this.twice(h, r, q);
@@ -781,16 +782,16 @@ export class Scan {
   addPress(h, r, q, how, bad, fine, stuck, heard) {
     const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const what = press(h, heard.several ? null : q);
     const net = heard.shown; const also = net === true ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
-    const own = heard.several && split(q.of || called(here).split('.').pop()).toLowerCase(); const which = own && !PLAIN.test(own) ? `“${own}”` : ''; // which of the requests the press sends
-    const server = how === 'http' ? `the server answers ${which ? `${which} ` : ''}with an error` : /clipboard/.test(q.what) ? 'the browser refuses' : `${which || 'the request'} fails`; const cut = `the connection fails${which ? ` during ${which}` : ''}`; const quiet = net ? cut : server; // where a server's error is told, or does no harm, only the connection is named
+    const own = heard.own ?? nameOf(q, here); const request = own.length > 2 && !what.toLowerCase().includes(`“${own}”`) ? `“${own}”` : ''; const which = heard.several ? request : ''; // which of the requests the press sends
+    const fails = (x) => (how === 'http' ? `the server answers ${x ? `${x} ` : ''}with an error` : /clipboard/.test(q.what) ? 'the browser refuses' : `${x || 'the request'} fails`); const server = fails(which); const cut = `the connection fails${which ? ` during ${which}` : ''}`; const quiet = net ? cut : server; // where a server's error is told, or does no harm, only the connection is named
     const label = labelOf(h, q); const final = q.write && !/clipboard/.test(q.what) && (FINAL.test(split(label)) || FINAL.test(split(labelOf(h))) || FINAL_CALL.test(split(inner || h.fn.name || '')));
     const base = { node: lost && q.what !== 'mutation' ? lost : here, component: inner ? owner(at0) : owner(h.fn.node?.mod ? h.fn.node : h.node) || r?.name || frameOf(h), screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), asks: here, by: at(h.node), usedAt: feature(q, h), main: q.key === r0(bad.log)?.key, final, act: final ? label || inner : null, library: q.what === 'mutation', ...(heard.kept ? { note: `the failure is kept in “${heard.kept}”, and nothing shows that` } : {}) };
     const reads = !q.write; const clip = /clipboard/.test(q.what); const home = homeOf(base.node) || (h.fn.node?.mod ? h.fn.node : base.node);
     if (heard.bad) { this.add({ ...base, rule: 1, kind: 'body', harm: 3, says: `${what}: when ${server}, the error is kept as if it were the answer.`, node: here, sure: 'medium', key: `body ${spot(here)}` }); return; }
-    if (stuck) { this.add({ ...base, rule: 3, kind: 'stuck', harm: 5, says: `${what}: if ${heard.frees ? cut : server}, the ${stuck.how === 'dead' ? 'button stays switched off' : 'screen stays busy'}${stuck.says ? ` at “${stuck.says}”` : ''} until the page is reloaded${heard.told ? '' : net === true && !heard.frees ? ', and over a lost connection nothing says why' : ', and nothing says why'}${heard.frees ? also : ''}.`, node: here, sure: heard.unsure ? 'medium' : 'high', key: `stuck ${stuck.slot.key}`, note: `${stuck.slot.name || stuck.slot.key} is set before the request and not put back when it fails` }); return; }
-    if (heard.done) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked${quoted(heard.done, this.m)}.`, node: [...heard.done.stack, heard.done.node].find((n) => n.mod === here.mod && n !== h.node) || heard.done.node, sure: 'high', key: `done ${at(here)}` }); return; }
+    if (stuck) { this.add({ ...base, rule: 3, kind: 'stuck', harm: 5, says: `${what}: if ${heard.frees ? cut : server}, the ${stuck.how === 'dead' ? 'button stays switched off' : 'screen stays busy'}${stuck.says ? ` at “${stuck.says}”` : ''} until ${stuck.slot.node && !stuck.slot.shared ? 'the part of the screen that keeps it so is closed or ' : ''}the page is reloaded${heard.told ? '' : net === true && !heard.frees ? ', and over a lost connection nothing says why' : ', and nothing says why'}${heard.frees ? also : ''}.`, node: here, sure: heard.unsure ? 'medium' : 'high', key: `stuck ${stuck.slot.key}`, note: `${stuck.slot.name || stuck.slot.key} is set before the request and not put back when it fails` }); return; }
+    if (heard.done) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${fails(request)}, the screen still says it worked${quoted(heard.done, this.m)}.`, node: [...heard.done.stack, heard.done.node].find((n) => n.mod === here.mod && n !== h.node) || heard.done.node, sure: 'high', key: `done ${at(here)}` }); return; }
     const claim = q.write && this.claims(clip ? bad.log : bad.log.slice(bad.log.findIndex((e) => e.type === 'request' && e.key === q.key)), r); // “Copied!” drawn without waiting for the answer
-    if (claim) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${server}, the screen still says it worked: “${claim}”.`, node: here, sure: 'high', key: `done ${at(here)}` }); return; }
+    if (claim) { this.add({ ...base, rule: 7, kind: 'done', harm: clip ? 3 : 5, says: `${what}: if ${fails(request)}, the screen still says it worked: “${claim}”.`, node: here, sure: 'high', key: `done ${at(here)}` }); return; }
     if (clip) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${what}: if the browser refuses to copy, nothing on the screen says so.`, sure: 'high', key: `copy ${at(here)}` }); return; }
     if (lost && explained(lost)) { this.add({ ...base, rule: 7, kind: 'blank', harm: 1, says: `${inner ? `If “${inner}” fails` : `${what}: if ${server}`}, nothing on the screen says so, and the code says that is meant.`, sure: 'high', key: `meant ${at(lost)}` }); return; }
     const noun = inner && reads && inner.match(/^(?:re)?(?:load|fetch|get|read|refresh)\s+(.+)$/)?.[1]; const only = heard.noticed ? ' Only a lost connection is noticed.' : '';
@@ -833,7 +834,7 @@ export class Scan {
   links() {
     const late = () => this.late(this.end, 'where its links go'); this.linked = 0; if (late()) return;
     const d = deadLinks(this.repo, this.found, late); this.linked = d.checked;
-    for (const l of d.out) this.add({ rule: 6, kind: 'link', harm: 4, says: `This link goes to ${l.path}, and the app has no such page.`, node: l.node, component: null, screens: this.reach.screens(l.node), sure: 'high', key: `link ${spot(l.node)}` });
+    for (const l of d.out) if (l.perhaps) this.doubt(SENT, l.node); else this.add({ rule: 6, kind: 'link', harm: 4, says: `This link goes to ${l.path}, and the app has no such page.`, node: l.node, component: null, screens: this.reach.screens(l.node), sure: 'high', key: `link ${spot(l.node)}` });
   }
   deadStates() {
     for (const mod of this.repo.modules.values()) visit(mod.ast.program, (n, up) => {
@@ -856,8 +857,48 @@ export class Scan {
       if (values.size === 1 && values.has('false') && x.type === 'Identifier' && x.name === v && x !== n.id.elements[0] && ((up.type === 'LogicalExpression' && up.left === x && up.operator === '&&') || ((up.type === 'ConditionalExpression' || up.type === 'IfStatement') && up.test === x))) tests.push([up, true]);
       return true;
     });
-    const t = tests[0]; if (!t) return;
+    if (!tests.length) return; const t = tests.find(([x, is]) => this.awaited(body, is === true ? (x.left ?? x.test) : x, !/^!/.test(x.operator || ''))); if (!t) return;
     this.add({ rule: 5, kind: 'never', harm: 2, says: `A part of this screen can never appear: it waits for “${v}” to be ${t[1] === true ? 'on' : `“${t[1]}”`}, and nothing sets it.`, node: t[0], component: null, screens: this.reach.screens(n), sure: 'high', key: `never ${spot(t[0])}`, uses });
+  }
+
+  // Is there something drawn that waits for this test to hold (`yes`), or to fail?
+  awaited(body, x, yes, seen = new Set()) {
+    const up = new Map(); visit(body, (n, by) => { up.set(n, by); return true; }); const inside = (n, re) => { let hit = false; visit(n, (y) => { if (re.test(y.type)) hit = true; return !hit; }); return hit; };
+    const blank = (n) => !n || n.type === 'NullLiteral' || n.type === 'BooleanLiteral' || n.name === 'undefined' || n.value === ''; const uses = (name) => [...up.keys()].filter((n) => n.type === 'Identifier' && n.name === name && up.get(n)?.id !== n && !(up.get(n)?.key === n && !up.get(n).shorthand) && !(up.get(n)?.property === n && !up.get(n).computed));
+    // Is this value written on the screen, here or under the name it is kept by?
+    const shown = (n, met = new Set()) => { for (let c = n, p = up.get(c); p; c = p, p = up.get(c)) { if (/^JSX(?:Element|Fragment)$/.test(p.type)) return true; if (p.type === 'VariableDeclarator' && p.init === c && p.id.name) { if (met.has(p)) return false; met.add(p); return uses(p.id.name).some((u) => shown(u, met)); } if (p.type === 'JSXAttribute') return /^(?:title|label|text|message|placeholder|description|heading|caption|tooltip|content)$/i.test(p.name.name);
+      if (p.type === 'AssignmentExpression' && p.right === c && p.left.type === 'Identifier') { if (met.has(p)) return false; met.add(p); return uses(p.left.name).some((u) => shown(u, met)); }
+      if (p.type === 'ReturnStatement' || (p.type === 'ArrowFunctionExpression' && p.body === c)) {
+        let f = p; while (f && !/Function/.test(f.type)) f = up.get(f); if (!f || met.has(f)) return false; met.add(f); const by = up.get(f);
+        if (!by) return inside(body, /^JSX(?:Element|Fragment)$/) && !/^use[A-Z]/.test(f.id?.name || '');
+        if (by.type === 'CallExpression') return /^(?:use)?Memo$/i.test(by.callee.name ?? by.callee.property?.name ?? '') && shown(by, met);
+        const name = f.type === 'FunctionDeclaration' ? f.id?.name : by.type === 'VariableDeclarator' ? by.id.name : null; return !!name && uses(name).some((u) => up.get(u)?.type === 'CallExpression' && up.get(u).callee === u && shown(up.get(u), met));
+      }
+      if (!(/^(?:Logical|TS\w+|Parenthesized)Expression$|^TemplateLiteral$|^ArrayExpression$|^JSXExpressionContainer$/.test(p.type) || (p.type === 'BinaryExpression' && p.operator === '+') || (p.type === 'ConditionalExpression' && p.test !== c))) return false; } return false; };
+    const draws = (n, whole) => !blank(n) && (inside(n, /^JSX(?:Element|Fragment)$/) || shown(whole));
+    const gives = (n) => { let hit = false; visit(n, (y) => { if (/Function/.test(y.type)) return false; if ((y.type === 'ReturnStatement' && y.argument && draws(y.argument, y.argument)) || (y.type === 'AssignmentExpression' && draws(y.right, y.right))) hit = true; return !hit; }); return hit; };
+    const ends = (n) => { const last = n?.type === 'BlockStatement' ? n.body.at(-1) : n; return /^(?:Return|Throw)Statement$/.test(last?.type || ''); };
+    for (let c = x, p = up.get(c); p; c = p, p = up.get(c)) {
+      if (/^(?:TS\w+|Parenthesized)Expression$|^JSXExpressionContainer$/.test(p.type)) continue;
+      if (p.type === 'UnaryExpression' && p.operator === '!') { yes = !yes; continue; }
+      if (p.type === 'LogicalExpression') { if (p.operator !== (yes ? '&&' : '||')) return false; if (p.left === c && draws(p.right, p)) return true; continue; }
+      if (p.type === 'ConditionalExpression') return p.test === c && draws(yes ? p.consequent : p.alternate, p);
+      if (p.type === 'IfStatement') { if (p.test !== c) return false; if (yes) return gives(p.consequent); if (p.alternate) return gives(p.alternate); const list = up.get(p)?.body; return ends(p.consequent) && Array.isArray(list) && list.slice(list.indexOf(p) + 1).some(gives); }
+      if (p.type === 'SwitchStatement') { const i = p.cases.indexOf(c); return i >= 0 && !(i && !p.cases[i - 1].consequent.length) && c.consequent.some(gives); }
+      if (p.type === 'VariableDeclarator') { if (p.init !== c || !p.id.name || seen.has(p)) return false; seen.add(p); return uses(p.id.name).some((u) => this.awaited(body, u, yes, seen)); }
+      if (p.type === 'JSXAttribute') return this.handed(up.get(p), p.name.name, yes, seen);
+      return false;
+    }
+    return false;
+  }
+  // The same, for a test handed to a part: what that part draws by it, or a dialog that is open by it.
+  handed(tag, name, yes, seen) {
+    if (yes ? /^(?:is|default)?(?:open|opened|show|shown|visible|when)$/i.test(name) : name === 'hidden') return true;
+    if (tag.name.type !== 'JSXIdentifier' || !/^[A-Z]/.test(tag.name.name)) return false;
+    const [key, id] = (this.reach.refs(tag.name, tag.mod)[0] || '').split(/#(?=[^#]*$)/); const mod = this.repo.modules.get(key); if (!mod) return false; let f = null;
+    for (const s of mod.ast.program.body) { const d = s.declaration || s; if ((d.id && d.id.name === id) || (id === '*default*' && s.type === 'ExportDefaultDeclaration')) f = d; else for (const v of d.declarations || []) if (v.id.name === id) f = v.init; }
+    const own = /Function/.test(f?.type || '') && f.params[0]?.type === 'ObjectPattern' && f.params[0].properties.find((p) => p.key?.name === name)?.value; const local = own && (own.left || own); if (!local?.name || seen.has(local)) return false; seen.add(local);
+    let hit = false; visit(f.body, (n, by) => { if (!hit && n.type === 'Identifier' && n.name === local.name && !(by?.property === n && !by.computed) && !(by?.key === n && !by.shorthand)) hit = this.awaited(f, n, yes, seen); return !hit; }); return hit;
   }
 
   add(f) {
@@ -887,6 +928,7 @@ function asking(n) {
 // How an address begins, as far as it is written out; null when this is no text at all.
 const opening = (n) => (n?.type === 'StringLiteral' ? (/[/:]/.test(n.value) ? n.value : null) : n?.type === 'TemplateLiteral' ? (n.quasis.some((q) => /\//.test(q.value.raw)) ? n.quasis[0].value.raw : null) : n?.type === 'BinaryExpression' && n.operator === '+' ? opening(n.left) : null);
 
+const letters = (s) => s.replace(/[^\p{L}]+/gu, ' ').trim();
 // What the failed state looks like next to the others.
 function judge(s, key) {
   const { error: E, pending: P, none: Z, full: F } = s;
@@ -907,14 +949,17 @@ function judge(s, key) {
   if (none) return { kind: 'none', says: none.s, early: early(none), sure: true };
   const other = claim.find((w) => !has(f, w) && /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s));
   if (other) return { kind: 'other', says: other.s, early: early(other) };
-  const lost = f.find((w) => !has(e, w) && w.s.length > 3 && !EMPTY.test(w.s) && !SORRY.test(w.s));
+  const alike = (all, w) => all.filter((x) => letters(x.s) === letters(w.s)).length; // a line that keeps its fixed words lost only its value
+  const stays = (w) => w.s.includes(GAP) && !!letters(w.s) && alike(e.filter((x) => !x.may || w.may), w) >= alike(f, w);
+  const less = f.filter((w) => !has(e, w) && w.s.length > 3 && !EMPTY.test(w.s) && !SORRY.test(w.s)); const [lost] = less;
   const gone = treeText(E.tree).length < treeText(F.tree).length;
   if (!gone) return { kind: 'same' };
   const rows = (x) => nodes(x.tree, (n) => n.kids.some((k) => k.t === 'more') && treeText(n.kids).includes(`one of answer of ${key}`)).length;
   const head = f.length && nodes(F.tree, (n) => n.host && /^(?:h[1-6]|legend|caption)$/.test(n.name)).map((n) => words(n.kids)[0]).find((w) => w && !has(e, w) && !/⋯/.test(w.s));
   const start = lost && lost.s.split(GAP)[0].trim(); // the words before the first thing nobody can know
-  if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), sure: E.text === P.text };
-  return { kind: 'blank', lost: lost?.s, sure: E.text === Z.text };
+  if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), kept: !head && !!lost && stays(lost), sure: E.text === P.text };
+  const part = less.find((w) => !stays(w)); // what does go is named first
+  return { kind: 'blank', lost: (part || lost)?.s, kept: !part, sure: E.text === Z.text };
 }
 const PRESSED = /^on(?!Error|Load)\w*(?:click|press|submit|select|change|input|toggle|action|key|pointer(?:down|up)|mouse(?:down|up)|touch)/i; // what a person does to a control
 const EMPTY = /\b(?:no|none|nothing|not|never|empty|yet|0|zero|nobody|ningún|sin|aún)\b|n.t\b|\b(?:add|create|connect|start)\b.*\b(?:your|first)\b/i;
@@ -955,7 +1000,23 @@ function same(read, q) {
 }
 // The named function, smaller than a component, that a piece of code belongs to.
 function homeOf(node) { let best = null; visit(node.mod.ast.program, (n, up) => { if (n.start > node.start || n.end < node.end) return n === node.mod.ast.program; const own = /Function|ClassMethod|ObjectMethod/.test(n.type) ? n.id?.name || n.key?.name || (up?.type === 'VariableDeclarator' ? up.id.name : up?.type === 'ObjectProperty' || up?.type === 'ClassProperty' ? up.key.name : null) : null; if (own && !/^[A-Z]|^use[A-Z]/.test(own)) best = n; return true; }); return best; }
-const PLAIN = /^(?:|fetch|get|post|put|patch|delete|head|request|send|call|query|execute|run|submit|axios|then|mutate(?: async)?|trigger|unwrap|json|dispatch|fetcher|action|api|client|fn|callback|handler|write text|api fetch)$/; // names that say nothing about what is asked
+const PLAIN = /^(?:|fetch|get|post|put|patch|delete|head|request|send|call|query|execute|run|submit|axios|then|mutate(?: async)?|trigger|unwrap|json|dispatch|fetcher|action|api|client|fn|callback|handler|write text|(?:api|do) fetch)$/; // names that say nothing about what is asked
+const THROUGH = /^(?:use .*|catch|finally|promise|all|all settled|map|flat map|for each|reduce|start transition|set timeout)$/; // what a call goes through on its way
+const nameOf = (q, n) => { const s = split(q.of || called(n).split('.').pop()).toLowerCase(); return PLAIN.test(s) || THROUGH.test(s) ? '' : s; };
+// What each request of one press goes by. Where others run through its place too, that is what holds them all: then it is
+// the first call where one parts from the others, or else its address; and no name where neither tells them apart.
+function named(asked, h) {
+  const way = new Map(asked.map((q) => [q, [...q.stack, q.node].filter((n) => n.mod && !n.mod.made)])); const out = new Map();
+  const groups = new Map(); for (const q of asked) { const n = where(q, h); if (!groups.has(n)) groups.set(n, []); groups.get(n).push(q); }
+  const parts = (a, b) => { const i = a.findIndex((n, k) => n !== b[k]); return i < 0 ? a.length : i; };
+  for (const [place, mine] of groups) {
+    const all = [...mine, ...asked.filter((q) => !mine.includes(q) && way.get(q).includes(place))]; if (all.length < 2) { out.set(all[0], nameOf(all[0], place)); continue; }
+    const own = all.map((q) => way.get(q).slice(Math.max(...all.map((x) => (x === q ? 0 : parts(way.get(q), way.get(x)))))).map((n) => nameOf(q, n)).find((s) => s.length > 2) || '');
+    const to = all.map((q) => split(last(q.path) || '').toLowerCase()); const alone = (list, i) => list.filter((s) => s === list[i]).length === 1;
+    mine.forEach((q, i) => out.set(q, own[i] && alone(own, i) ? own[i] : alone(to, i) ? to[i] : ''));
+  }
+  return out;
+}
 const split = (s) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_/.-]/g, ' ');
 const r0 = (log) => log.find((e) => e.type === 'request' && e.write);
 const unique = (list) => [...new Map(list.map((x) => [x.key, x])).values()];
@@ -1035,7 +1096,7 @@ function polls(o, m) { return o?.k === 'obj' && ['refetchInterval', 'refreshInte
 function thing(t, m) {
   const o = t.options; const key = o?.k === 'obj' ? o.props.get('queryKey')?.v : null;
   const name = key?.k === 'arr' ? key.items.find((x) => x.k === 'lit' && typeof x.v === 'string')?.v : null;
-  const hook = [...(t.stack || [])].reverse().map((n) => called(n)).find((n) => /^use[A-Z]/.test(n) && !/^use(?:Infinite)?Query$|^useSWR$/.test(n)); void m;
+  const hook = [...(t.stack || [])].reverse().map((n) => called(n)).find((n) => /^use[A-Z]/.test(n) && !/^use(?:Infinite)?Query$|^useSWR$|^use(?:SWR|API|Api|Fetch)(?:Infinite|Immutable)$/.test(n)); void m;
   const s = hook ? hook.replace(/^use/, '').replace(/Query$/, '') : name || (t.url && t.url.replace(/^.*?\/api\//, '').replace(/[?].*$/, '')) || (t.what && !/^(?:fetch|mutation)$/.test(t.what) ? t.what : '') || (called(t.node) && !/^use|fetch/.test(called(t.node)) ? called(t.node) : '');
   if (/\.use(?:Suspense|Infinite)?Quer(?:y|ies)$/.test(s)) return `“${split(s.split('.').at(-2).replace(/^(?:get|list|fetch|find)(?=[A-Z])/, '')).toLowerCase()}”`; // trpc.cup.getAll.useQuery
   return s ? `“${split(s.replace(/:/g, ' ')).replace(/\s+/g, ' ').trim().toLowerCase().replace(/^.*\bservice (?:get|list) (?=\w)/, '')}”` : 'this data';

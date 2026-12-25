@@ -1,6 +1,6 @@
 // page.mjs — the scan as one page: nothing loaded from elsewhere, and every
 // word that came from the repository written as text.
-import { alike, doubtLines, place, readLines, short, usedAt } from './scan.mjs';
+import { alike, apartLine, doubtLines, FEW, place, readLines, short, usedAt } from './scan.mjs';
 import { plain } from './source.mjs';
 
 export const esc = (s) => plain(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -36,7 +36,7 @@ ${f.screens.length ? `<p class="soft">Screens: ${f.screens.slice(0, 12).map(esc)
 export function page(r, doubts) {
   const n = r.findings.length;
   const faults = r.trouble ? `<p class="trouble">${esc(r.headline.text)}</p>` : `<h2>${esc(r.headline.text)}</h2>${n ? `<ol>${alike(r.findings).map(fault).join('\n')}</ol>` : ''}`;
-  const aside = !r.trouble && r.aside.length ? `<h2>Apart</h2><details><summary>${r.aside.length} ${r.aside.length === 1 ? 'part' : 'parts'} of a screen quietly missing when a request fails</summary><p class="soft">Often meant: a banner or a hint that is better left out. Worth one look.</p><ul>${r.aside.map((f) => `<li class="row">${esc(f.says)}<p class="where">${esc(f.file)}:${f.line}</p></li>`).join('')}</ul></details>` : '';
+  const aside = !r.trouble && r.aside.length ? `<h2>Apart</h2><details${r.aside.length > FEW ? '' : ' open'}><summary>${apartLine(r)}</summary><p class="soft">Worth one look.</p><ul>${r.aside.map((f) => `<li class="row">${esc(f.says)}<p class="where">${esc(f.file)}:${f.line}</p></li>`).join('')}</ul></details>` : '';
   const [told, ...places] = doubtLines(r, doubts);
   const unsure = told ? `<h2>Could not tell</h2><p class="soft">${esc(told)}</p><ul>${places.map((l) => `<li class="row">${esc(l)}</li>`).join('')}</ul>` : '';
   return `<!doctype html>
