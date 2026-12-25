@@ -2057,6 +2057,7 @@ const NEVER = /cannot be loaded, the screen shows “Never synced” as if it we
 test('words that stand where a value of the answer would are ranked, beside a plain button', ({ app }) => {
   assert.match(only(app(SYNCED(PLAIN_BUTTON)), 'other').says, NEVER);
   none(app(SYNCED(PLAIN_BUTTON, "return d ? 'Pause' : 'Not now';"))); // two names of one button: no value would stand there
+  for (const w of ['PNG up to 5 MB', 'Not loaded yet', 'Try it free']) none(app(SYNCED(PLAIN_BUTTON, `if (!d) return '${w}'; return \`since \${d}\`;`))); // a hint, an honest word, an offer: none says what the answer is
 });
 
 test('words that stand where a value of the answer would are ranked, beside a button of Base UI', ({ app }) => {

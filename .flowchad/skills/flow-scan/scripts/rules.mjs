@@ -9,6 +9,7 @@ import { Reach, deadLinks, findRoutes } from './routes.mjs';
 const FUEL = 400_000;
 const SORRY = /couldn.?t|could not|can.?not|can.?t|cannot|unable|fail|error|wrong|try again|retry|problem|unavailable|not available|went down|offline|trouble|unexpected|oops|sorry|not found|does not exist|doesn.?t exist|no longer|unreachable|did not|didn.?t|no se pudo|fehler|erreur|reload/i;
 const BUSY_NAME = /skeleton|spinner|loader|loading|progress|shimmer|placeholder|pending/i;
+const NOTHING = /^(?:0|none|no|never|not(?! (?:loaded|fetched|known)))\b|\bnever$/i; // says there is none; a hint (“PNG up to 5 MB”), an offer or “Not loaded yet” does not
 const BUSY_WORD = /^(?:loading|checking|looking|fetching|one moment|please wait|working|preparing|saving|starting|searching)\b|…$|\.\.\.$/i;
 const DONE = /\b(?:saved|copied|sent|done|success\w*|added|removed|updated|created|deleted|invited|subscribed|published|thank)/i;
 const MAKES = /\b(?:create|add|new|invite|send|pay|buy|order|checkout|post|upload|import|generate|duplicate|clone|subscribe|book|purchase|start|run|launch|request|issue|submit|publish)/i;
@@ -959,7 +960,7 @@ function judge(s, key) {
   const start = lost && lost.s.split(GAP)[0].trim(); // the words before the first thing nobody can know
   if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), kept: !head && !!lost && stays(lost), sure: E.text === P.text };
   // The loaded screen may say these words too, but by the answer: in their place it says a value otherwise.
-  const instead = facts.find((w) => anyNode(F.tree, (n) => n.t === 'if' && n.c.key.includes(`answer of ${key}`) && [[n.a, n.b], [n.b, n.a]].some(([a, b]) => has(words(a), w) && words(b).some((x) => x.s.includes(GAP)))));
+  const instead = facts.find((w) => NOTHING.test(w.s) && anyNode(F.tree, (n) => n.t === 'if' && n.c.key.includes(`answer of ${key}`) && [[n.a, n.b], [n.b, n.a]].some(([a, b]) => has(words(a), w) && words(b).some((x) => x.s.includes(GAP)))));
   if (instead) return { kind: 'other', says: instead.s, early: early(instead) };
   const part = less.find((w) => !stays(w)); // what does go is named first
   return { kind: 'blank', lost: (part || lost)?.s, kept: !part, sure: E.text === Z.text };
