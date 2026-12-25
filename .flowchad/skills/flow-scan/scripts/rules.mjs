@@ -947,7 +947,7 @@ function judge(s, key) {
   const claim = only.filter((w) => !BUSY_WORD.test(w.s) && !w.s.endsWith('?') && /[a-z]{3}/i.test(w.s)); // words, not a symbol
   const none = claim.find((w) => has(z.filter((x) => !x.may), w) && EMPTY.test(w.s)) || null;
   if (none) return { kind: 'none', says: none.s, early: early(none), sure: true };
-  const other = claim.find((w) => !has(f, w) && /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s));
+  const facts = claim.filter((w) => /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s)); const other = facts.find((w) => !has(f, w));
   if (other) return { kind: 'other', says: other.s, early: early(other) };
   const alike = (all, w) => all.filter((x) => letters(x.s) === letters(w.s)).length; // a line that keeps its fixed words lost only its value
   const stays = (w) => w.s.includes(GAP) && !!letters(w.s) && alike(e.filter((x) => !x.may || w.may), w) >= alike(f, w);
@@ -958,6 +958,9 @@ function judge(s, key) {
   const head = f.length && nodes(F.tree, (n) => n.host && /^(?:h[1-6]|legend|caption)$/.test(n.name)).map((n) => words(n.kids)[0]).find((w) => w && !has(e, w) && !/⋯/.test(w.s));
   const start = lost && lost.s.split(GAP)[0].trim(); // the words before the first thing nobody can know
   if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), kept: !head && !!lost && stays(lost), sure: E.text === P.text };
+  // The loaded screen may say these words too, but by the answer: in their place it says a value otherwise.
+  const instead = facts.find((w) => anyNode(F.tree, (n) => n.t === 'if' && n.c.key.includes(`answer of ${key}`) && [[n.a, n.b], [n.b, n.a]].some(([a, b]) => has(words(a), w) && words(b).some((x) => x.s.includes(GAP)))));
+  if (instead) return { kind: 'other', says: instead.s, early: early(instead) };
   const part = less.find((w) => !stays(w)); // what does go is named first
   return { kind: 'blank', lost: (part || lost)?.s, kept: !part, sure: E.text === Z.text };
 }
