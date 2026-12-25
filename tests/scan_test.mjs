@@ -2044,6 +2044,62 @@ test('a mutation handed down through a context with one provider is judged where
   none(page({ own: " }); useEffect(() => { if (save.isError) toast.error('Could not save it.'); }, [save.isError]); void ({" }).filter((x) => x.kind !== 'never')); // said by an effect beside it
   none(page({ more: '\nexport const Other = ({ children }) => <CupProvider value={{}}>{children}</CupProvider>;' })); // which of the two is around it, nobody knows
 });
+// After a failure the screen surely says “Never synced”; with the answer it says that or how long ago, in the same place.
+const SYNCED = (button, ago = "if (!d) return 'Never synced'; return `${Math.floor((Date.now() - new Date(d).getTime()) / 60000)}m ago`;") => ({ 'src/button.tsx': button, 'src/Page.tsx': `import { useQuery } from '@tanstack/react-query';\nimport { Button } from './button';\nconst ago = (d) => { ${ago} };
+export default function Page() {
+  const { data: status } = useQuery({ queryKey: ['s'], queryFn: async () => { const r = await fetch('/api/sync-status'); if (!r.ok) throw new Error('no'); return r.json(); } });
+  const running = status?.status === 'running';
+  return <div><Button onClick={() => console.log('x')} disabled={running}>{running ? 'Syncing...' : 'Refresh'}</Button><span>{ago(status?.completed_at)}</span></div>;
+}` });
+const PLAIN_BUTTON = "export function Button(props) { return <button type='button' {...props} />; }";
+const NEVER = /cannot be loaded, the screen shows “Never synced” as if it were the answer/;
+
+test('words that stand where a value of the answer would are ranked, beside a plain button', ({ app }) => {
+  assert.match(only(app(SYNCED(PLAIN_BUTTON)), 'other').says, NEVER);
+  none(app(SYNCED(PLAIN_BUTTON, "return d ? 'Pause' : 'Not now';"))); // two names of one button: no value would stand there
+  for (const w of ['PNG up to 5 MB', 'Not loaded yet', 'Try it free']) none(app(SYNCED(PLAIN_BUTTON, `if (!d) return '${w}'; return \`since \${d}\`;`))); // a hint, an honest word, an offer: none says what the answer is
+});
+
+test('words that stand where a value of the answer would are ranked, beside a button of Base UI', ({ app }) => {
+  assert.match(only(app(SYNCED("import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';\nexport function Button({ render, ...props }) { return useRender({ render, defaultTagName: 'button', props: mergeProps({ type: 'button' }, props) }); }")), 'other').says, NEVER);
+});
+
+test('a button drawn by the useRender of Base UI is pressed like any other', ({ app }) => {
+  const page = (use, { own = 'props', o = '', says = 'console.error(e)', more = '' } = {}) => app({ 'src/button.tsx': `import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';\nexport function Button({ render, loading = false, disabled, children, ...props }) { return useRender({ render, defaultTagName: 'button', ${o} props: ${own.replace('props', "{ 'data-slot': 'button', disabled: disabled || loading, children: loading ? <><span>{children}</span><i /></> : children, ...props }")} }); }`,
+    'src/Page.tsx': `import { useState } from 'react'; import { toast } from 'sonner'; import { Button } from './button';\n${TELLS}\nexport default function Page({ on }) { const [busy, setBusy] = useState(false); ${more}\nconst drop = async () => { setBusy(true); try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${says}; } finally { setBusy(false); } };\nreturn <div>${use}</div>; }` }, { react: '19', '@base-ui/react': '1', sonner: '2' });
+  const plain = '<Button loading={busy} onClick={drop}>Drop the cup</Button>';
+  assert.match(only(page(plain), 'quiet').says, /Pressing “Drop the cup”/); none(page(plain, { says: "toast.error('Could not drop it.')" }));
+  // Put together with `mergeProps`: both handlers run, whichever of them asks, and one that is not given takes nothing away.
+  only(page(plain, { own: "mergeProps({ className: 'b' }, props)" }), 'quiet'); only(page(plain, { own: 'mergeProps({ onClick: () => console.log(1) }, props)' }), 'quiet'); only(page(plain, { own: 'mergeProps(props, { onClick: () => console.log(1) })' }), 'quiet');
+  only(page(plain, { own: 'mergeProps(props, { onClick: undefined })' }), 'quiet');
+  // Drawn as another tag, as one or the other, or by a function: that is pressed. The tag's own words and handler count.
+  only(page('<Button render={<a href="#top" />} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet'); only(page('<Button render={<a onClick={drop} />} disabled={busy}>Drop the cup</Button>'), 'quiet'); only(page('<Button render={on ? <a href="#top" /> : undefined} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet');
+  only(page('<Button render={(p) => <b {...p} />} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet');
+  assert.match(only(page('<Button render={<a>Let it go</a>} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet').says, /Pressing “Let it go”/);
+  // Two buttons of the same kind are two handlers.
+  assert.equal(page(`${plain}<Button disabled={busy} onClick={async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the plate</Button>`, { own: 'mergeProps({ onClick: () => console.log(1) }, props)' }).length, 2);
+  assert.equal(page(`${plain}<Button disabled={busy} onClick={async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the plate</Button>`, { own: 'mergeProps(props, { onClick: () => console.log(1) })' }).length, 2);
+  // The handler given last runs first, and may keep the other from running.
+  none(page('<Button onClick={drop} loading={busy}>Drop the cup</Button>', { own: 'mergeProps(props, { onClick: (e) => { e.preventBaseUIHandler(); } })' }));
+  // Its button does not send the form it is in, unless it says so.
+  assert.match(only(page("<form onSubmit={(e) => { e.preventDefault(); drop(); }}><button type=\"submit\">Save the cup</button><Button onClick={() => setBusy(false)}>Cancel</Button></form>"), 'quiet').says, /Save the cup/);
+  none(page(plain, { o: 'enabled: false,' })); // not drawn
+});
+test('two buttons whose handlers are merged in one file are two handlers', ({ app }) => {
+  // Where the button, the merging and the page are all in one file.
+  const send = (what) => `<Button onClick={async () => { try { await fetch('/api/${what}', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the ${what}</Button>`;
+  assert.equal(app(`import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';
+function Button(props) { return useRender({ defaultTagName: 'button', props: mergeProps(props, { onClick: () => console.log(1) }) }); }
+export default function Page() { return <div>${send('cup')}${send('plate')}</div>; }`, { react: '19', '@base-ui/react': '1' }).filter((f) => f.kind === 'quiet').length, 2);
+});
+test('merged handlers with no place of their own in the source are told apart by what they are', ({ app }) => {
+  const page = (cup, plate) => app(`import { useMutation } from '@tanstack/react-query'; import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';
+function Button(props) { return useRender({ defaultTagName: 'button', props: mergeProps({ onClick: () => console.log(1) }, props) }); }
+export default function Page({ on }) { const cup = useMutation({ mutationFn: async () => { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } });
+const dropPlate = async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }; const dropBowl = async () => { try { await fetch('/api/bowl', { method: 'DELETE' }); } catch (e) { console.error(e); } };
+return <div><Button onClick={${cup}}>Drop the cup</Button><Button onClick={${plate}}>Drop the plate</Button></div>; }`, { react: '19', '@base-ui/react': '1', '@tanstack/react-query': '5' }).filter((f) => f.kind === 'quiet').length;
+  assert.equal(page('cup.mutate', 'dropPlate.bind(null, 1)'), 2); assert.equal(page('on ? dropBowl : undefined', 'on ? dropPlate : undefined'), 2);
+});
 test('a chat of the AI SDK that fails says so where the screen draws its error, or in onError; else nobody is told', ({ app, scan }) => {
   const page = (take, view = '', o = '', id = '') => `import { useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { toast } from 'sonner';\n${TELLS}
 export function Talk({ id }) { const [text, setText] = useState(''); const { messages, sendMessage, ${take} } = useChat({ ${o} });

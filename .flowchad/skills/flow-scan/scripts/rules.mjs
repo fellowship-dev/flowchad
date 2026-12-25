@@ -9,6 +9,7 @@ import { Reach, deadLinks, findRoutes } from './routes.mjs';
 const FUEL = 400_000;
 const SORRY = /couldn.?t|could not|can.?not|can.?t|cannot|unable|fail|error|wrong|try again|retry|problem|unavailable|not available|went down|offline|trouble|unexpected|oops|sorry|not found|does not exist|doesn.?t exist|no longer|unreachable|did not|didn.?t|no se pudo|fehler|erreur|reload/i;
 const BUSY_NAME = /skeleton|spinner|loader|loading|progress|shimmer|placeholder|pending/i;
+const NOTHING = /^(?:0|none|no|never|not(?! (?:loaded|fetched|known)))\b|\bnever$/i; // says there is none; a hint (“PNG up to 5 MB”), an offer or “Not loaded yet” does not
 const BUSY_WORD = /^(?:loading|checking|looking|fetching|one moment|please wait|working|preparing|saving|starting|searching)\b|…$|\.\.\.$/i;
 const DONE = /\b(?:saved|copied|sent|done|success\w*|added|removed|updated|created|deleted|invited|subscribed|published|thank)/i;
 const MAKES = /\b(?:create|add|new|invite|send|pay|buy|order|checkout|post|upload|import|generate|duplicate|clone|subscribe|book|purchase|start|run|launch|request|issue|submit|publish)/i;
@@ -492,7 +493,7 @@ export class Scan {
   handlersOf(r) {
     const done = new Set(); const todo = [...r.handlers || []].sort((a, b) => first(a) - first(b)).map((h) => [h, r, 0]);
     while (todo.length) {
-      const [h, on, deep] = todo.shift(); const id = `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) : h.fn.name}`; if (done.has(id)) continue; done.add(id);
+      const [h, on, deep] = todo.shift(); const id = `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) + (h.fn.with || '') : h.fn.name}`; if (done.has(id)) continue; done.add(id);
       const more = this.press(h, on) || []; if (deep > 1 || !more.length) continue;
       // The press opened something with buttons of its own: a dialog the app draws there and then, or one of a library.
       const open = { ...on, effect: true, draw: (m) => { const under = on.draw(m); m.drawn = []; const a = m.assume; m.assume = new Map(h.assume); try { m.callValue(h.fn, [sym('event', { t: true })], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; } m.assume = a; return [...under, ...m.drawn]; } };
@@ -503,7 +504,7 @@ export class Scan {
   loose() {
     const done = new Set(); const todo = this.byHand.map((h) => [h, 0]);
     while (todo.length && !this.late()) {
-      const [h, deep] = todo.shift(); const id = h.fn.node ? spot(h.fn.node) : spot(h.node); if (done.has(id)) continue; done.add(id);
+      const [h, deep] = todo.shift(); const id = h.fn.node ? spot(h.fn.node) + (h.fn.with || '') : spot(h.node); if (done.has(id)) continue; done.add(id);
       const more = this.press(h, null) || []; if (deep < 4) for (const x of more) if (!x.el?.t) todo.push([x, deep + 1]);
     }
   }
@@ -796,7 +797,7 @@ export class Scan {
     if (got.value === 'unseen') { this.doubt("a form or button that may stop a second press itself: one from a package, or one that says it is busy", h.node); return; }
     if (got.value === 'condition') { this.doubt("a second send a Redux thunk's condition may stop; the scan takes only one that reads the loading state for a guard", h.node); return; }
     if (got.value !== 'again') return;
-    this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h, q)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) : spot(h.node)}`, asks: where(q), usedAt: feature(q, h) });
+    this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h, q)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) + (h.fn.with || '') : spot(h.node)}`, asks: where(q), usedAt: feature(q, h) });
   }
 
   addPress(h, r, q, how, bad, fine, stuck, heard) {
@@ -824,7 +825,7 @@ export class Scan {
       if (saved && !inner) return `${what} can go well while loading ${it || which || 'what it shows'} fails${net ? ' over a lost connection' : ''}: the page keeps what it had and nothing says so${also}.${only}`;
       return inner ? `If ${it || `“${inner}”`} cannot be loaded${net ? ' over a lost connection' : ''}, the page keeps what it had, or stays empty, and nothing says so${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
     };
-    const key = `quiet ${spot(home)}`; const seg = last(q.path);
+    const key = `quiet ${spot(home)}${home === h.fn.node ? h.fn.with || '' : ''}`; const seg = last(q.path);
     this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: reads ? 2 : 4, things: seg ? [`“${seg}”`] : [], what: noun ? `“${noun}”` : seg && `“${seg}”`, says, after: inner && h.attr !== 'effect' && `${what[0].toLowerCase()}${what.slice(1)}`, sure: r ? 'high' : 'medium', key });
     if (!reads) return;
     const f = this.findings.get(key); const mine = `answer@${spot(q.node)}*`;
@@ -967,7 +968,7 @@ function judge(s, key) {
   const claim = only.filter((w) => !BUSY_WORD.test(w.s) && !w.s.endsWith('?') && /[a-z]{3}/i.test(w.s)); // words, not a symbol
   const none = claim.find((w) => has(z.filter((x) => !x.may), w) && EMPTY.test(w.s)) || null;
   if (none) return { kind: 'none', says: none.s, early: early(none), sure: true };
-  const other = claim.find((w) => !has(f, w) && /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s));
+  const facts = claim.filter((w) => /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s)); const other = facts.find((w) => !has(f, w));
   if (other) return { kind: 'other', says: other.s, early: early(other) };
   const alike = (all, w) => all.filter((x) => letters(x.s) === letters(w.s)).length; // a line that keeps its fixed words lost only its value
   const stays = (w) => w.s.includes(GAP) && !!letters(w.s) && alike(e.filter((x) => !x.may || w.may), w) >= alike(f, w);
@@ -978,6 +979,9 @@ function judge(s, key) {
   const head = f.length && nodes(F.tree, (n) => n.host && /^(?:h[1-6]|legend|caption)$/.test(n.name)).map((n) => words(n.kids)[0]).find((w) => w && !has(e, w) && !/⋯/.test(w.s));
   const start = lost && lost.s.split(GAP)[0].trim(); // the words before the first thing nobody can know
   if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), kept: !head && !!lost && stays(lost), sure: E.text === P.text };
+  // The loaded screen may say these words too, but by the answer: in their place it says a value otherwise.
+  const instead = facts.find((w) => NOTHING.test(w.s) && anyNode(F.tree, (n) => n.t === 'if' && n.c.key.includes(`answer of ${key}`) && [[n.a, n.b], [n.b, n.a]].some(([a, b]) => has(words(a), w) && words(b).some((x) => x.s.includes(GAP)))));
+  if (instead) return { kind: 'other', says: instead.s, early: early(instead) };
   const part = less.find((w) => !stays(w)); // what does go is named first
   return { kind: 'blank', lost: (part || lost)?.s, kept: !part, sure: E.text === Z.text };
 }
