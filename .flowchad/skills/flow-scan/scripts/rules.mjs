@@ -2,7 +2,7 @@
 // fault. One request at a time is left unanswered, refused or answered with
 // nothing; the rest of the app is taken to work.
 import { CLIENT, at, spot, visit } from './source.mjs';
-import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, lit, obj, sym, treeText } from './machine.mjs';
+import { ERROR, FALSE, HINGE, Machine, Paused, REFUSED, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, lit, obj, sym, treeText } from './machine.mjs';
 import { REMOTE } from './library.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
@@ -63,6 +63,11 @@ const bones = (tree) => tree.map((n) => (n.t === 'text' ? JSON.stringify(n.s) : 
 // What a value is made like, whatever it holds: an error's text put where the answer goes looks the same, and
 // `{ kind: 'error', message }` beside `{ kind: 'done' }` does not.
 const shape = (m, v) => (v.k === 'obj' ? [...v.props].map(([n, x]) => { const y = m.readSlot(x); return `${n}${y?.k === 'lit' ? `=${JSON.stringify(y.v)}` : ''}`; }).sort().join() : v.parts ? 'text' : 'value');
+// A value that came with a refusal and says nothing of it.
+const mute = (v) => v.k === 'sym' && !v.parts && REFUSED.test(v.id) && !HINGE.test(v.id);
+// The words and elements that are surely on a screen, or with `all` those that may be; and is the error itself on it?
+const marks = (tree, all = false) => tree.flatMap((n) => (n.t === 'text' ? (/\p{L}/u.test(n.s) ? [n.s.trim()] : []) : n.t === 'el' ? [`<${n.name}>`, ...marks(n.kids, all)] : n.t === 'if' && all ? [...marks(n.a, all), ...marks(n.b, all)] : []));
+const tellsError = (n) => (n.t === 'val' && (n.err || HINGE.test(n.id))) || (n.t === 'el' && [...(n.props?.values() ?? [])].some((v) => v?.k === 'sym' && (v.err || HINGE.test(v.id))));
 // The same, each with the conditions on the failure that lead to it.
 const ways = (v, when = []) => { if (v.k !== 'cond') return [[v, when]]; const on = (side) => (HINGE.test(v.c.key) ? [...when, [v.c.key, side !== !!v.c.neg]] : when); return [...ways(v.a, on(true)), ...ways(v.b, on(false))]; };
 
@@ -547,7 +552,7 @@ export class Scan {
     const mode = { key: q.key, how: 'http', seen: (m) => { mode.during = now(m); } };
     const bad = call(mode, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
     if (bad.tooMuch || !bad.hit) return {};
-    const heard = this.heard(bad, fine, r, h, q); const shown = heard.part || heard.unsure ? 'perhaps' : heard.told; // whether they are is not known: then nothing is claimed of them
+    const heard = this.heard(bad, fine, r, h, q, q.refusal); const shown = heard.part || heard.unsure ? 'perhaps' : heard.told; // whether they are is not known: then nothing is claimed of them
     return { shown, frees: !this.stays(mode.during, bad, fine, r, h, q, true) };
   }
   // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
@@ -596,7 +601,8 @@ export class Scan {
   }
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
-  heard(bad, good, r, h = null, q = null) {
+  // `proven`: only what surely says something of the error counts, for a refusal that comes as a value beside others.
+  heard(bad, good, r, h = null, q = null, proven = false) {
     const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map(); const always = new Map(); // by slot: every value a run that worked can leave there, and those it leaves whichever way it goes
     const id = (e) => `${e.type} ${e.node ? spot(e.node) : ''}`;
     for (const e of good.log) { if (e.may) sometimes.add(id(e)); else ok.add(id(e)); if (e.slot && e.val) { if (!states.has(e.slot)) { states.set(e.slot, new Map()); always.set(e.slot, new Set()); } const all = leaves(e.val); for (const v of all) if (!e.may || v.k === 'lit') states.get(e.slot).set(m.ser(v), v); if (!e.may && all.length === 1) always.get(e.slot).add(m.ser(all[0])); } if (e.type === 'dom' && !e.may) ok.add(`${e.key} ${m.ser(e.val)}`); }
@@ -608,14 +614,14 @@ export class Scan {
       if (q && e.type === 'request' && e.key === q.key) asked = true; // what was said before it was about something else
       if (asked && !(wrote && !q.write) && e.type === 'tell' && ok.has(id(e))) { const s = [e.name, ...(e.args || []).map((a) => m.ser(a, 1))].join(' '); if (DONE.test(s) && !/\.error|fail/i.test(e.name)) out.done = e; }
       if (e.type === 'state' && !e.failed) before.set(e.slot, e.val);
-      if (!e.failed) continue; const n = tells.length;
+      if (!e.failed || (proven && e.unproven)) continue; const n = tells.length;
       switch (e.type) {
-        case 'tell': case 'go': if (fresh(e)) tells.push(e.when); break;
+        case 'tell': case 'go': if (fresh(e) && !(proven && e.type === 'tell' && !/\.error|fail/i.test(e.name) && e.args?.length && e.args.every(mute))) tells.push(e.when); break;
         case 'boundary': tells.push(e.when); break;
         case 'state': {
           if (this.unread(e.slot)) { out.kept = e.slot.name; break; }
           const other = states.get(e.slot) || new Map(); const sure = always.get(e.slot); const init = m.ser(e.slot.init ?? UNDEF); const was = h?.assume?.get(`=${e.slot.key}`);
-          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s) && other.size) { const kept = [...other.values()].some((x) => shape(m, x) === shape(m, v)) ? 'answer' : this.kept(e.slot, v, [...other.values()], r, h); if (kept === 'answer') out.bad = true; if (kept === 'unsure') alike = true; if (kept !== 'own') continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
+          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s) && other.size) { const kept = [...other.values()].some((x) => shape(m, x) === shape(m, v)) ? 'answer' : this.kept(e.slot, v, [...other.values()], r, h); if (kept === 'answer') out.bad = true; if (kept === 'unsure') alike = true; if (kept !== 'own') continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } if (proven && !this.speaks(e.slot, v, [...other.values()], r, h)) continue; tells.push(when); }
           break;
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
@@ -637,7 +643,7 @@ export class Scan {
       if (all.includes(null)) unsure = true;
       else if (all.some((x) => x.bad.length)) {
         for (const e of all.flatMap((x) => x.bad)) if (e.type === 'state' && !e.may && !e.when.length) bad.writes.set(e.slot, e.val); // it may free what the press left busy
-        return this.heard({ ...bad, log: [...bad.log, ...all.flatMap((x) => x.bad)] }, { ...good, log: [...good.log, ...all.flatMap((x) => x.good)] }, r, h, q);
+        return this.heard({ ...bad, log: [...bad.log, ...all.flatMap((x) => x.bad)] }, { ...good, log: [...good.log, ...all.flatMap((x) => x.good)] }, r, h, q, proven);
       }
     }
     for (const s of slots) if (r && !r.effect) {
@@ -670,11 +676,21 @@ export class Scan {
     return sorry && !done ? 'sorry' : done && !sorry ? null : 'unsure';
   }
 
+  // Does the screen say something of the refusal once this is in the state? A word of the client's own, the error itself or
+  // a list of errors does. Anything else that came with the refusal (its id, the cup as it was, the whole answer) is drawn: it does when
+  // the error is on the screen then, or words that no answer that went well puts there.
+  speaks(slot, v, answers, r, h) {
+    const itself = (x) => (x.k === 'lit' ? typeof x.v === 'string' || x.v === true : x.k === 'arr' ? x.items.length > 0 && x.items.every(itself) : x.k === 'sym' && !mute(x));
+    if (itself(v)) return true; if (!r || r.effect || !slot.state) return false;
+    const was = h?.assume?.get(`=${slot.key}`); const mine = this.with(slot, v, r); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...answers].map((x) => this.with(slot, x, r));
+    return !!mine?.read && others.every(Boolean) && (mine.error || mine.marks.some((x) => !others.some((o) => o.maybe.includes(x))));
+  }
+
   // The screen with this in that state: its text, its words, and its bones. Drawing is the dear part, and one screen is
   // asked about the same few values by each of its buttons, so it is drawn once for each. Null when it is too large.
   with(slot, x, r) {
     r.drawn ||= new Map(); const id = `${slot.key}\n${this.m.ser(x)}`; if (r.drawn.has(id)) return r.drawn.get(id);
-    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
+    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree), marks: marks(tree), maybe: marks(tree, true), error: sure(tree, tellsError) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
   }
 
   // An error's text kept in something made unlike an answer: does the screen show it as what it is? 'own' when it draws

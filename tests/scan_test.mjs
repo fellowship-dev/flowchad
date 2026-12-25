@@ -2298,6 +2298,57 @@ test('a server action with two errors: shown for one of them is not shown', ({ a
   assert.match(only(run(two, "const r = await dropCup(1); if (!r.success) toast.error('No');"), 'quiet').says, /server's own errors are shown/);
 });
 
+// Where the code does not show that a person sees the server's error, the finding says what it says of any request. Each case that says
+// otherwise is named, so one run gives the whole list.
+const HANDED_BACK = 'const r = await db.cupDrop(id); if (!r.ok) return r; return r;';
+const strongIn = (run, cases) => assert.deepEqual(cases.map(([name, body, page, more]) => [name, run(body, page, more).map((f) => f.says)]).filter(([, says]) => says.length !== 1 || !/: if the request fails, nothing on the screen says so\.$/.test(says[0])), []);
+test('a server action that throws on a refusal, whatever its test looks like: no word of errors that are shown', ({ app, scan }) => {
+  const run = handsOn(app, scan); const lead = 'const r = await db.cupDrop(id);';
+  strongIn(run, ['if (!r || !r.ok) throw new Error("no"); return r;', 'if (r.ok === false) throw new Error("no"); return r;', 'if (r.ok !== true) throw new Error("no"); return r;', 'if (r.ok && r.data) return r; throw new Error("no");', 'if (!r.ok && r.status !== 404) throw new Error("no"); return r;', 'if (!r.ok) { if (r.status >= 500) throw new Error("no"); return r; } return r;', 'if (r.status === 404) return r; else if (!r.ok) throw new Error("no"); return r;', 'if (!r.ok) { fail(r); } return r; function fail(x) { throw new Error(x.message); }', 'if (!r.ok) { if (r.status >= 500) throw new Error("no"); return { ok: false }; } return { ok: true };'].map((rest) => [rest, `${lead} ${rest}`, SHOWS]));
+});
+test('a refusal that stands in the declared type and is never returned: no word of errors that are shown', ({ app, scan }) => {
+  const run = handsOn(app, scan); const kept = RESULT['src/cups.ts'];
+  const calls = (does) => { RESULT['src/cups.ts'] = `import type { Result } from './result'; import { ok, err } from './result';\nexport const cups = { async mark(id: string): Promise<Result<string>> { ${does} } };`; return 'const r = await cups.mark(id); return r;'; };
+  const wrong = []; try {
+    for (const does of ["const r = await fetch('https://x.io/c/' + id, { method: 'POST' }); if (!r.ok) throw new Error('no'); return ok(await r.json());", "await fetch('https://x.io/c/' + id, { method: 'POST' }); return ok('x');", "if (!id) return err([]); const r = await fetch('https://x.io/c/' + id, { method: 'POST' }); if (!r.ok) throw new Error('no'); return ok(await r.json());"]) if (!/: if the request fails, nothing on the screen says so\.$/.test(only(run(calls(does), SHOWS), 'quiet').says)) wrong.push(does);
+    assert.deepEqual(wrong, []);
+    const says = only(run(calls("const r = await fetch('https://x.io/c/' + id, { method: 'POST' }); if (!r.ok) return err([]); return ok(await r.json());"), SHOWS), 'quiet').says; assert.match(says, /server's own errors are shown/); // returned
+  } finally { RESULT['src/cups.ts'] = kept; }
+});
+test('an error shown for some answers only: no word of errors that are shown', ({ app, scan }) => {
+  const run = handsOn(app, scan);
+  strongIn(run, ["if (r.status === 404) { toast.error('No'); return; } toast.success('Gone');", "if (r.code === 'GONE') { toast.error('No'); return; } toast.success('Gone');", "if (r.status === 404) setSt('No');"].map((shows) => [shows, HANDED_BACK, `const r = await dropCup(1); ${shows}`, '{st && <p>{st}</p>}']));
+  strongIn(run, [['a refusal written out, with the status it came with', 'const r = await db.cupDrop(id); if (!r.ok) return { success: false, error: "no", status: r.status }; return { success: true };', "const r = await dropCup(1); if (r.status === 404) { toast.error('No'); return; } toast.success('Gone');"]]);
+  // Pressed in a window that the page draws closed: the list of errors is kept there, and the window shows it.
+  const inWindow = `'use client'; import { useState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\nconst Window = () => { const [bad, setBad] = useState([]); return <div><button onClick={async () => { const r = await dropCup(1); if (!r.ok) { setBad(r.errors.map(({ code }) => code)); return; } toast.success('Gone'); }}>Delete cup</button>{bad.map((x) => <p key={x}>{x}</p>)}</div>; };\nexport function Page() { const [open, setOpen] = useState(false); return <main><button onClick={() => setOpen(true)}>Open</button>{open && <Window />}</main>; }`;
+  app({ 'src/act.ts': `'use server';\nimport { db } from './db';\nexport async function dropCup(id) { ${HANDED_BACK} }`, 'src/Cup.tsx': inWindow }, { next: '15', react: '19', sonner: '1' }); assert.match(only(scan().findings, 'quiet').says, /server's own errors are shown/);
+  // A condition on anything else, on the way to the request, takes nothing away: the error of every answer is shown.
+  assert.match(only(run(HANDED_BACK, "const x = window.name; if (x) { if (x.length > 3) { return; } throw new Error('odd'); } const r = await dropCup(1); if (!r.ok) { setSt(r.errors.map(({ code }) => code)); return; } toast.success('Gone');", '{st && st.map((x) => <p key={x}>{x}</p>)}'), 'quiet').says, /server's own errors are shown/);
+});
+test('a field drawn from the answer that says nothing of the error: no word of errors that are shown', ({ app, scan }) => {
+  const run = handsOn(app, scan); const both = (field) => `try { const c = await db.cupDrop(id); return { success: true, ${field[0]} }; } catch (e) { return { success: false, error: "no", ${field[1]} }; }`;
+  const whole = 'const r = await dropCup(1); setSt(r);'; const field = (f) => `const r = await dropCup(1); setSt(r.${f});`;
+  strongIn(run, [
+    ['a name, of a result handed on', HANDED_BACK, field('name'), '{st && <p>{st}</p>}'],
+    ['the result kept, its id drawn', HANDED_BACK, whole, '{st && <p>{st.id}</p>}'],
+    ['the result kept, only success drawn', HANDED_BACK, whole, '{st?.ok && <p>Gone</p>}'],
+    ['the cup as it was', both(['cup: c', 'cup: was']), field('cup'), '{st && <p>{st.name}</p>}'],
+    ['its name', both(['cup: c', 'cup: was']), field('cup.name'), '{st && <p>{st}</p>}'],
+    ['the list as it was', both(['cups: c', 'cups: was']), field('cups'), '{st && st.map((x) => <p key={x}>{x}</p>)}'],
+    ['a count, the result kept', both(['count: c', 'count: was']), whole, '{st && <p>{st.count}</p>}'],
+    ['the id asked for', both(['id', 'id']), field('id'), '{st && <p>Cup {st}</p>}'],
+    ['the id asked for, in a toast of its own', both(['id', 'id']), 'const r = await dropCup(1); toast(r.id);', ''],
+  ]);
+  // What the refusal says in its own words, whatever the field is called, is the error.
+  const net = /: if the connection fails, nothing on the screen says so; the server's own errors are shown\.$/; const shown = (body, page, more = '') => assert.match(only(run(body, page, more), 'quiet').says, net, `${body} ${page}`);
+  shown(both(['data: "Gone"', 'data: "Could not delete it"']), field('data'), '{st && <p>{st}</p>}');
+  shown(both(['data: c.name', 'data: e.message']), field('data'), '{st && <p>{st}</p>}');
+  shown(both(['cup: c', 'cup: was']), field('error'), '{st && <p>{st}</p>}');
+  shown(both(['cup: c', 'cup: was']), whole, '{st && !st.success && <p>That did not work.</p>}');
+  shown(both(['cup: c', 'cup: was']), whole, '{st?.error && <p>{st.error}</p>}');
+  shown(HANDED_BACK, "const r = await dropCup(1); setSt(r.ok ? 'Gone' : 'Failed');", '{st && <p>{st}</p>}');
+});
+
 test('words: a query that asks again, a load after a save, a list by its choices', ({ app, scan }) => {
   const q = (more) => { app(`import { useQuery } from '@tanstack/react-query';\nexport function Cups() { const { data } = useQuery({ queryKey: ['cups'], queryFn: async () => { const r = await fetch('/api/cups'); if (!r.ok) throw new Error('no'); return r.json(); }${more} }); if (!data) return <p>Loading…</p>; return <p>{data.name}</p>; }`, { react: '19', '@tanstack/react-query': '5' }); return only(scan().findings, 'stuck').says; };
   assert.match(q(''), /for good/); assert.match(q(', refetchInterval: false'), /for good/); assert.match(q(', refetchInterval: 5000'), /while it keeps asking\. Nothing says it failed/); assert.doesNotMatch(q(', refetchInterval: (x) => (x ? false : 900)'), /for good/);
