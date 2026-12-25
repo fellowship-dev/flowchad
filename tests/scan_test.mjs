@@ -1880,6 +1880,19 @@ test('an async helper that may reject, run in the `catch` before the message, do
 export const Cup = ({ draft }) => <button onClick={async () => { try { const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) throw new Error('refused'); toast.success('Saved the cup'); } catch (e) { await tidy(draft); ${then} } }}>Save cup</button>;`;
   none(app({ 'src/Cup.tsx': page("toast.error('That did not work');") }, AXIOS)); only(app({ 'src/Cup.tsx': page('') }, AXIOS), 'quiet');
 });
+const MAY_REJECT = {
+  'on a condition in its `.then`': "const lock = () => Promise.resolve(localStorage.getItem('draft')); const tidy = (id) => lock().then((k) => { if (k !== id) return Promise.reject(new Error('no draft')); return k; });",
+  'on a condition in the `.then` of an async one': "const lock = async () => localStorage.getItem('draft'); async function tidy(id) { return lock().then((k) => (k === id ? k : Promise.reject(new Error('no draft')))); }",
+  'on a condition, given the failure': "async function tidy(id, e) { if (!id) return Promise.reject(e); console.error(e); }",
+};
+for (const [how, helper] of Object.entries(MAY_REJECT)) test(`a helper that may reject ${how}, run in the \`catch\` before the message, does not hide the message`, ({ app }) => {
+  const page = (then) => `import { toast } from 'sonner'; ${helper}
+export const Cup = ({ draft }) => <button onClick={async () => { try { const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) throw new Error('refused'); toast.success('Saved the cup'); } catch (e) { await tidy(draft, e); ${then} } }}>Save cup</button>;`;
+  none(app({ 'src/Cup.tsx': page("toast.error('That did not work');") }, AXIOS)); only(app({ 'src/Cup.tsx': page('') }, AXIOS), 'quiet');
+});
+test('an axios interceptor that runs such a helper and then tells: nothing to say', ({ app }) => {
+  none(app(THROUGH("async (error) => { await tidy(); toast.error('That did not work'); return Promise.reject(error); }", '', "const lock = async () => localStorage.getItem('draft'); const tidy = () => lock().then((k) => (k ? k : Promise.reject(new Error('no draft'))));\n"), AXIOS));
+});
 test('an answer an axios interceptor refuses in one case is a good one in a run where all is well', ({ app }) => {
   const files = THROUGH('(error) => Promise.reject(error)', "toast.error('That did not work');"); files['src/api.ts'] = files['src/api.ts'].replace('(r) => r,', "(r) => { if (r.data.code !== 0) return Promise.reject(new Error(r.data.message)); return r.data; },");
   none(app(files, AXIOS));

@@ -881,8 +881,8 @@ export class Machine {
       if (!n.async) return run();
       let p;
       try {
-        // Run where something has failed before, and not given that failure, it may well go right: what it might refuse is not taken for a throw.
-        const v = run(); p = was && v.k !== 'promise' && !args.some((a) => this.ser(a).includes(ERROR.id)) ? ok(v) : this.promised(v); p = { ...p, f: p.f || (this.failed.v && !was) };
+        // Run where something has failed before, it may well go right: what it might refuse is not taken for a throw, but where an interceptor is given that failure.
+        const v = run(); p = was && v.k !== 'promise' && !(this.answering() && args.some((a) => this.ser(a).includes(ERROR.id))) ? ok(v) : this.promised(v); p = { ...p, f: p.f || (this.failed.v && !was) };
       } catch (e) {
         if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), f: this.failed.v || e.value.id === ERROR.id, crash: e.crash, at: e.at }; else throw e;
       }
@@ -947,7 +947,10 @@ export class Machine {
   later(failed, run) { // what a .then or .catch is given, at its own time
     const was = this.failed.v; this.write(this.failed, failed || was);
     let p;
-    try { p = this.promised(run()); p = { ...p, f: p.f || failed }; } catch (e) { if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), crash: e.crash }; else throw e; }
+    try {
+      // As in `callFn`: run where something has failed before, and giving back nothing of that failure, it may well go right.
+      const v = run(); p = was && !failed && v.k !== 'promise' && !this.ser(v).includes(ERROR.id) ? ok(v) : this.promised(v); p = { ...p, f: p.f || failed };
+    } catch (e) { if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), crash: e.crash }; else throw e; }
     this.write(this.failed, was);
     return p;
   }
