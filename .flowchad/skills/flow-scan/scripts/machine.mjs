@@ -140,6 +140,7 @@ export class Machine {
     this.clients = []; this.telling = new Set(); /* what a package made with a function that may show a failure */ this.tellers = new Map(); /* function -> may it */ this.touched = null; this.frames = []; this.maker = null; /* the frame of the component whose code is running: what it makes is its own, whoever calls or draws it */
     this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
+    this.ended = new Set(); // functions the failure put an end to: they threw it, or gave back a promise it rejects
     this.dropped = []; // statements of a file given up as too large, and where a conditional that held code was
     this.top = null; // the statement of a file being read, while it is
     this.bulk = 0; // the size of the conditionals met under a short name, since either() last asked
@@ -878,7 +879,7 @@ export class Machine {
       return !c ? UNDEF : c.t === 'maybe' ? this.either(c.c, c.v, UNDEF) : c.v ?? UNDEF;
     };
     try {
-      if (!n.async) return run();
+      if (!n.async) { const v = run(); if (v.k === 'promise' && v.f && v.s === 'fail') this.ended.add(n); return v; }
       let p;
       try {
         // Run where something has failed before, it may well go right: what it might refuse is not taken for a throw, but where an interceptor is given that failure.
@@ -886,9 +887,9 @@ export class Machine {
       } catch (e) {
         if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), f: this.failed.v || e.value.id === ERROR.id, crash: e.crash, at: e.at }; else throw e;
       }
-      this.write(this.failed, was);
+      this.write(this.failed, was); if (p.f && p.s === 'fail') this.ended.add(n);
       return p;
-    } finally { this.active.set(n, busy); this.stack.pop(); this.depth--; this.maker = maker; }
+    } catch (e) { if (e instanceof Thrown && this.failed.v) this.ended.add(n); throw e; } finally { this.active.set(n, busy); this.stack.pop(); this.depth--; this.maker = maker; }
   }
   flat(p) { while (p.k === 'promise' && p.v.k === 'promise') p = { ...p.v, f: p.f || p.v.f }; return p; }
   // What a function gives back, as one promise. Where a side of a condition gives a rejected one, it is as if it had thrown (see `choose`).

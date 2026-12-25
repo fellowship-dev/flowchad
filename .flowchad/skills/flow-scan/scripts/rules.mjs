@@ -169,13 +169,13 @@ export class Scan {
 
   ask(fn, { mode = null, initial = false, assume = new Map(), contexts = [], fuel = FUEL } = {}) {
     const m = this.m; const r = { log: [], writes: new Map() };
-    Object.assign(m, { maker: null, mode, initial, fuel, fresh: null, seeds: [], spy: null, reads: null, assume: new Map(assume), log: [], stack: [], frames: [], contexts: contexts.slice(), depth: 0, active: new Map(), handlers: [], effects: [], touched: [], drawn: [], journals: [], naming: undefined });
+    Object.assign(m, { maker: null, mode, initial, fuel, fresh: null, seeds: [], spy: null, reads: null, assume: new Map(assume), log: [], stack: [], frames: [], contexts: contexts.slice(), depth: 0, active: new Map(), handlers: [], effects: [], touched: [], drawn: [], journals: [], naming: undefined, ended: new Set() });
     m.failed.v = false; m.hit.v = false; m.open();
     try { r.value = fn(m); } catch (e) {
       if (e instanceof Thrown) r.thrown = e; else if (e instanceof Paused) r.paused = true; else if (e instanceof TooMuch || e instanceof RangeError) r.tooMuch = true; else { r.tooMuch = true; this.doubt(`the scan itself failed there (${String(e.message).slice(0, 80)})`, this.now); } // one odd file must not end the scan
     }
     while (m.journals.length > 1) m.journals.pop();
-    r.log = m.log; r.handlers = m.handlers; r.effects = m.effects; r.touched = m.touched; r.reads = m.reads || new Set(); r.hit = m.hit.v; r.failed = m.failed.v;
+    r.log = m.log; r.handlers = m.handlers; r.effects = m.effects; r.touched = m.touched; r.reads = m.reads || new Set(); r.hit = m.hit.v; r.failed = m.failed.v; r.ended = m.ended;
     if (m.journals.length) r.writes = m.close();
     return r;
   }
@@ -526,7 +526,7 @@ export class Scan {
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
         if (heard.told) { noticed = heard.says; this.seen.told++; if (q.write) this.seen.toldWrites++; if (!stuck) continue; }
         if (heard.part || (heard.unsure && !stuck)) { this.unsureOf(heard.part ? HINGES : heard.alike ? ALIKE : heard.stored ? STORED : HANDED, q); continue; }
-        this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, several: asked.length > 1, own: names.get(q), ...(how === 'fail' && q.http && this.served(call, h, r, q, fine)) });
+        this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, waiting: this.waiting(mode.during, bad, fine, h), several: asked.length > 1, own: names.get(q), ...(how === 'fail' && q.http && this.served(call, h, r, q, fine)) });
         break;
       }
       if (r && q.theirs !== true && q.what !== 'chat' && q === asked.find((x) => x.write)) this.twice(h, r, q);
@@ -738,6 +738,16 @@ export class Scan {
     }
     return null;
   }
+  // Is a state still what the press made it for the wait, though a run that worked changes it again? Whether that keeps
+  // the screen busy or not (`stays`), the page is then not as it was before the press.
+  waiting(during, bad, good, h) {
+    const ser = (slot, v) => this.m.ser(this.held(slot, v, h));
+    return [...during || []].some(([slot, raw]) => {
+      if (!slot.state || !bad.writes.get(slot) || !good.writes.get(slot) || this.unread(slot)) return false;
+      const was = h.assume?.get(`=${slot.key}`); const v = ser(slot, raw);
+      return v !== this.m.ser(was !== undefined ? lit(was) : slot.init ?? UNDEF) && ser(slot, bad.writes.get(slot)) === v && ser(slot, good.writes.get(slot)) !== v;
+    });
+  }
   // `setBusy(!busy)`: what a state's own negation comes to, worked out from what the state held at the press.
   // Unless the handler was found under a condition on it, that is the value it starts with.
   held(slot, v, h) {
@@ -780,7 +790,7 @@ export class Scan {
   }
 
   addPress(h, r, q, how, bad, fine, stuck, heard) {
-    const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const what = press(h, heard.several ? null : q);
+    const caught = bad.log.filter((e) => e.type === 'catch' && e.node.mod && !passes(e.node)); const lost = (caught.find((e) => !e.may) || caught[0])?.node; const here = where(q, h); const at0 = lost || here; const far = h.fn.node && !(at0.mod === h.fn.node.mod && at0.start >= h.fn.node.start && at0.end <= h.fn.node.end) && nearest(at0); const inner = far && !/^(?:handle|on) /.test(far) ? far : null; const ended = !!inner && bad.ended.has(nearestFn(at0).node); const what = press(h, heard.several ? null : q);
     const net = heard.shown; const also = net === true ? "; the server's own errors are shown" : ''; const lose = net ? ' when the connection fails' : '';
     const own = heard.own ?? nameOf(q, here); const request = own.length > 2 && !what.toLowerCase().includes(`“${own}”`) ? `“${own}”` : ''; const which = heard.several ? request : ''; // which of the requests the press sends
     const fails = (x) => (how === 'http' ? `the server answers ${x ? `${x} ` : ''}with an error` : /clipboard/.test(q.what) ? 'the browser refuses' : `${x || 'the request'} fails`); const server = fails(which); const cut = `the connection fails${which ? ` during ${which}` : ''}`; const quiet = net ? cut : server; // where a server's error is told, or does no harm, only the connection is named
@@ -800,12 +810,12 @@ export class Scan {
       const it = f.things.length > 1 ? list(f.things, 'or') : noun ? `“${noun}”` : f.things[0];
       if (f.lie) return `If ${it || 'this'} cannot be loaded, the page says “${f.lie}”, as if that were the truth.`;
       if (!reads) return inner ? `“${inner}” can fail without a word${lose}: the person goes on as if it had worked${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
-      if (inner && !noun && f.things.length) return `“${inner}” goes on without ${list(f.things, 'and')} when ${f.things.length > 1 ? 'they' : 'it'} cannot be loaded${net ? ' over a lost connection' : ''}, and nothing says that anything is missing${also}.${only}`;
-      if (saved && !inner) return `${what} can go well while loading ${it || which || 'what it shows'} fails${net ? ' over a lost connection' : ''}: the page keeps what it had and nothing says so${also}.${only}`;
-      return inner ? `If ${it || `“${inner}”`} cannot be loaded${net ? ' over a lost connection' : ''}, the page keeps what it had, or stays empty, and nothing says so${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
+      if (inner && !noun && f.things.length && !f.ended) return `“${inner}” goes on without ${list(f.things, 'and')} when ${f.things.length > 1 ? 'they' : 'it'} cannot be loaded${net ? ' over a lost connection' : ''}, and nothing says that anything is missing${also}.${only}`;
+      if (saved && !inner) return `${what} can go well while loading ${it || which || 'what it shows'} fails${net ? ' over a lost connection' : ''}${f.waiting ? ', and nothing on the screen says so' : ': the page keeps what it had and nothing says so'}${also}.${only}`;
+      return inner ? `If ${it || `“${inner}”`} cannot be loaded${net ? ' over a lost connection' : ''}, ${f.waiting ? 'nothing on the screen says so' : 'the page keeps what it had, or stays empty, and nothing says so'}${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
     };
     const key = `quiet ${spot(home)}`; const seg = last(q.path);
-    this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: reads ? 2 : 4, things: seg ? [`“${seg}”`] : [], what: noun ? `“${noun}”` : seg && `“${seg}”`, says, after: inner && h.attr !== 'effect' && `${what[0].toLowerCase()}${what.slice(1)}`, sure: r ? 'high' : 'medium', key });
+    this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: reads ? 2 : 4, things: seg ? [`“${seg}”`] : [], what: noun ? `“${noun}”` : seg && `“${seg}”`, says, ended, waiting: heard.waiting, after: inner && h.attr !== 'effect' && `${what[0].toLowerCase()}${what.slice(1)}`, sure: r ? 'high' : 'medium', key });
     if (!reads) return;
     const f = this.findings.get(key); const mine = `answer@${spot(q.node)}*`;
     const slots = [...fine.writes].filter(([s, v]) => v && typeof v === 'object' && (s.state || s.top || /\.value$/.test(s.key || '')) && ids(v).some((x) => x.includes(mine))).map(([slot, good]) => ({ slot, good, bad: bad.writes.get(slot) ?? slot.init ?? UNDEF })).filter((s) => typeof s.bad === 'object' && bare(s.bad));
@@ -906,7 +916,7 @@ export class Scan {
     const line = f.node.loc.start.line; const mod = f.node.mod;
     const g = { things: [], ...f, file: mod.file, line, lines: excerpt(mod, f.node), at: new Set([line]) };
     if (!was) { this.findings.set(f.key, { ...g, acts: new Set([f.by]), mains: new Set(f.main ? [f.by] : []) }); return; }
-    was.acts.add(f.by); if (f.main) was.mains.add(f.by); was.screens = [...new Set([...was.screens, ...f.screens])]; was.final ||= f.final; was.act ||= f.act;
+    was.acts.add(f.by); if (f.main) was.mains.add(f.by); was.screens = [...new Set([...was.screens, ...f.screens])]; was.final ||= f.final; was.ended ||= f.ended; was.waiting ||= f.waiting; /* one sentence for all of them, so it claims what holds for each */ was.act ||= f.act;
     if (mod.file === was.file) was.at.add(line);
     if (f.harm > was.harm) Object.assign(was, { harm: f.harm, says: f.says, kind: f.kind, rule: f.rule, things: g.things, node: f.node, line, file: g.file, lines: g.lines, asks: f.asks, what: f.what, usedAt: f.usedAt });
     else if (f.harm === was.harm) was.things = [...new Set([...was.things, ...g.things])];
@@ -1062,7 +1072,8 @@ function owner(node) {
   return name;
 }
 // The nearest named function, when it is not the handler itself.
-function nearest(s) { let name = null; if (!s.mod) return null; visit(s.mod.ast.program, (n, up) => { if (n.start > s.start || n.end < s.end) return n === s.mod.ast.program; const own = /Function|ClassMethod|ObjectMethod/.test(n.type) ? n.id?.name || n.key?.name || (up?.type === 'VariableDeclarator' ? up.id.name : up?.type === 'ObjectProperty' || up?.type === 'ClassProperty' ? up.key.name : null) : null; if (own) name = own; return true; }); return name && !/^use[A-Z]|^[A-Z]|^(?:mutationFn|queryFn)$/.test(name) ? split(name).toLowerCase() : null; }
+function nearestFn(s) { let name = null; let node = null; if (!s.mod) return { name, node }; visit(s.mod.ast.program, (n, up) => { if (n.start > s.start || n.end < s.end) return n === s.mod.ast.program; const own = /Function|ClassMethod|ObjectMethod/.test(n.type) ? n.id?.name || n.key?.name || (up?.type === 'VariableDeclarator' ? up.id.name : up?.type === 'ObjectProperty' || up?.type === 'ClassProperty' ? up.key.name : null) : null; if (own) { name = own; node = n; } return true; }); return { name, node }; }
+function nearest(s) { const { name } = nearestFn(s); return name && !/^use[A-Z]|^[A-Z]|^(?:mutationFn|queryFn)$/.test(name) ? split(name).toLowerCase() : null; }
 const frameOf = (h) => h.frames?.[h.frames.length - 1]?.f.name || null;
 const quoted = (e, m) => { const a = (e.args || []).map((x) => (x.k === 'lit' ? x : x.k === 'obj' ? x.props.get('title')?.v : null)).find((x) => x?.k === 'lit' && typeof x.v === 'string' && !/^(?:success|error|info|warning|default)$/.test(x.v)); void m; return a ? `: “${a.v}”` : ''; };
 // The feature's own code: the component's code nearest to the request, or else the place that hands the pressed button

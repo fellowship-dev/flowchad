@@ -1898,6 +1898,28 @@ test('an answer an axios interceptor refuses in one case is a good one in a run 
   none(app(files, AXIOS));
 });
 
+// A press that reads through a function of api.ts which hands the failure on. `press` is what its handler does; the page shows how long each took.
+const TIMED = (press, api = "export const songsPer = () => api.get('/songs_per'); export const getBestSongs = () => api.get('/top/songs');") => ({
+  'src/api.ts': `import axios from 'axios'; export const api = axios.create({});\napi.interceptors.response.use((r) => r, (error) => { if (error.response?.status === 401) window.location.pathname = '/login'; return Promise.reject(error); });\n${api}\n`,
+  'src/Bench.tsx': `${HOOKS}import { songsPer, getBestSongs } from './api';\nexport function Bench() { const [took, setTook] = useState({}); const [rows, setRows] = useState([]); const [tab, setTab] = useState('all'); return <div>${press}<b>{tab}</b><p>{took.one === -1 ? <i>Loading...</i> : took.one ? took.one + ' ms' : null}</p><ul>{rows.map((r) => <li key={r.id}>{r.name}</li>)}</ul></div>; }` });
+const RUN = (body, name = 'Run') => `<button onClick={async () => { ${body} }}>${name}</button>`; const WAIT = 'setTook((was) => ({ ...was, one: -1 }));'; const TOOK = 'setTook((was) => ({ ...was, one: 12 }));';
+const KEEPS = (what, after = 'It runs after pressing “Run”.') => `If “${what}” cannot be loaded, the page keeps what it had, or stays empty, and nothing says so. ${after}`; const SILENT = (what, after = 'It runs after pressing “Run”.') => `If “${what}” cannot be loaded, nothing on the screen says so. ${after}`;
+test('a read that fails and is caught by nobody: what the press set for the wait stays, so the page is not said to keep what it had, nor the function to go on', ({ app }) => {
+  for (const [ask, what] of [['songsPer', 'songs_per'], ['getBestSongs', 'best songs']]) assert.equal(only(app(TIMED(RUN(`${WAIT} const { data } = await ${ask}(); setRows(data); ${TOOK}`)), AXIOS), 'quiet-read').says, SILENT(what));
+});
+test('the same read with nothing set for the wait, or with it put back: the page keeps what it had', ({ app }) => {
+  for (const body of ['const { data } = await ASK(); setRows(data);', `${WAIT} try { const { data } = await ASK(); setRows(data); } finally { setTook({}); }`, "setTab('songs'); const { data } = await ASK(); setRows(data);"])
+    for (const [ask, what] of [['songsPer', 'songs_per'], ['getBestSongs', 'best songs']]) assert.equal(only(app(TIMED(RUN(body.replace('ASK', ask))), AXIOS), 'quiet-read').says, KEEPS(what), body);
+});
+test('a function that catches the failure of a read itself goes on without it, and the sentence says so', ({ app }) => {
+  const api = "export const getBestSongs = () => null; export const songsPer = async () => { let r = { data: [] }; try { r = await api.get('/songs_per'); } catch {} return r; };";
+  assert.equal(only(app(TIMED(RUN('const { data } = await songsPer(); setRows(data);'), api), AXIOS), 'quiet-read').says, '“songs per” goes on without “songs_per” when it cannot be loaded, and nothing says that anything is missing. It runs after pressing “Run”.');
+});
+test('one read behind two presses, one of which leaves the page waiting: the sentence holds for both', ({ app }) => {
+  const two = [RUN('const { data } = await getBestSongs(); setRows(data);'), RUN(`${WAIT} const { data } = await getBestSongs(); setRows(data); ${TOOK}`, 'Time it')];
+  for (const press of [two, two.toReversed()]) assert.match(only(app(TIMED(press.join('\n')), AXIOS), 'quiet-read').says, /^If “best songs” cannot be loaded, nothing on the screen says so\. It runs after 2 different actions/);
+});
+
 test('“Saved” is true when the write went well and only the reading after it did not', ({ app }) => {
   const page = (first) => `import { toast } from 'sonner';
 export const Cup = () => <button onClick={async () => { ${first} await fetch('/api/cups').catch(() => {}); toast.success('Saved the cup'); }}>Save cup</button>;`; const deps = { react: '19', sonner: '2' };
