@@ -8,7 +8,7 @@ export const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
 const cut = (s) => brief(s, 160);
 
 // Said to nobody on the screen.
-const QUIET = /^(?:console|Sentry|posthog|analytics|logger|log|Math|JSON|performance|crypto|localStorage|sessionStorage|Intl|Reflect|Symbol|process|indexedDB|caches)\b/;
+export const QUIET = /^(?:console|Sentry|posthog|analytics|logger|log|Math|JSON|performance|crypto|localStorage|sessionStorage|Intl|Reflect|Symbol|process|indexedDB|caches)\b/;
 const QUIET_CALL = /^(?:capture\w*|log\w*|track\w*|report(?:Error|Exception|Event|WebVitals)?|record\w*|warn|debug|info|trace|identify|preventDefault|stopPropagation|stopImmediatePropagation|abort|focus|blur|select|setSelectionRange|scroll\w*|invalidate\w*|refetch\w*|refresh\w*|prefetch\w*|cancelQueries|removeQueries|resetQueries|cancel|clear(?:Timeout|Interval|Errors|Cache)|cancelAnimationFrame|add|delete|set|has|get|clear|subscribe|unsubscribe|on|off|emit|send(?:Beacon|Event)|removeEventListener|observe|unobserve|disconnect|revokeObjectURL|createObjectURL|getItem|setItem|removeItem|now|toISOString|getTime|format\w*|parse\w*|stringify|is[A-Z]\w*|has[A-Z]\w*|to[A-Z]\w*|get[A-Z]\w*|from\w*|cn|clsx|cx|cva|t|z|assign|freeze|keys|values|entries|matches|contains|closest|test|exec|match|replaceAll|append|noop|flush\w*|memoize|random\w*|uuid\w*|nanoid|decode\w*|encode\w*|btoa|atob|Number|String|Boolean|BigInt|Symbol|parseInt|parseFloat|isNaN|next|return|register\w*|start|stop|vibrate|requestSubmit|play|pause|getContext|setPointerCapture|releasePointerCapture|digest|sign|verify|safeParse|pick|omit|uniq\w*|groupBy|sortBy|debounce|throttle|sleep|delay|wait)$/;
 const HANDS_ON = /^(?:emit|add|set|next|append|send\w*|register\w*|start|return)$/; // quiet, unless it is the failure that is handed on
 const TELLS = /toast|snack|notif|\balert$|^message$|banner|announce|showError|setError$|setFormError|addError|error$|^fail$|handleError|onError$/i;
@@ -560,8 +560,8 @@ const client = (kind, path, made = false) => ({ k: 'client', kind, path, t: true
 // interceptor, a middleware, an `onError`)? It is not run, so what fails there is a doubt. Its calls say so by their names,
 // or those of the app's own functions it calls do. One that adds a header, or writes to the console, is not one.
 const SHOWN = /[tT]oast|[sS]nack|[nN]otif|[aA]lert|[bB]anner|(?:^|\.)(?:message|show|show[A-Z]\w*|dispatch|emit|fail|setState|(?!(?:is|as|to|get|parse|create|throw|map|wrap|normalize|from|report|log|capture)[A-Z])\w*[eE]rrors?)$|(?:[sS]tore|[sS]tate|[uU]i|UI)\.set$/;
-const LOGS = /(?:^|\.)(?:console|logger|log|Sentry)\./;
-const NAMED = (n) => n.type === 'Identifier' || (n.type === 'MemberExpression' && !n.computed && NAMED(n.object)); // `tell`, `ui.tell`
+export const LOGS = /(?:^|\.)(?:console|logger|log|Sentry)\./;
+export const NAMED = (n) => n.type === 'Identifier' || (n.type === 'MemberExpression' && !n.computed && NAMED(n.object)); // `tell`, `ui.tell`
 function fnTells(m, f, seen = new Set()) {
   const { node } = f; if (!node?.mod || seen.has(node) || seen.size > 40) return false; if (m.tellers.has(node)) return m.tellers.get(node);
   const top = !seen.size; seen.add(node); let yes = false;
@@ -852,6 +852,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
     return sym(`new ${id}@${spot(node)}`, { t: true, args });
   }
   if (!/^use[A-Z]/.test(name)) for (const a of args) offers(m, a, node);
+  if (f.lent) { m.note('unknown', { name: id, args, node }); return out(); } // whatever its name says, who gave it is not followed (lent.mjs)
   if (f.toast || /^(?:sonner|react-hot-toast|react-toastify):/.test(id) || (/(?:toast|snackbar)/i.test(id) && /^(?:add|show|open|create|push|present|error|warning|success|message|toast\w*|enqueue\w*)$/i.test(name))) { m.note('tell', { name: id, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
   if (/Promise\.(?:all|allSettled|race|any)$/.test(id)) return together(m, name, args[0]);
   if (id === 'Promise.resolve') return ok(args[0] ?? UNDEF);

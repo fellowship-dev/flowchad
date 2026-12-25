@@ -7,6 +7,7 @@
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
 import { spot, visit } from './source.mjs';
+import { Lent } from './lent.mjs';
 import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, madeSo, member, settleClient, tableCells } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
@@ -147,6 +148,7 @@ export class Machine {
     this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
     this.provided = false; // every provider has been drawn once, so what they give is settled
+    this.lent = new Lent(this); // what an interceptor calls and other code sets
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
   }
 
@@ -344,8 +346,10 @@ export class Machine {
     if (slot.get) return slot.get();
     if (slot.state) return this.readState(slot);
     if (slot.top) this.reads?.add(slot);
+    if (slot.top && slot.v && this.answering()) return this.lent.value(slot.v, name.split(':').pop(), { slot });
     return slot.v === undefined ? sym(name) : slot.v;
   }
+  answering() { return this.hooking && this.failed.v; } // an interceptor is at work on a failure
   readState(slot) { this.reads?.add(slot); return slot.v !== null ? slot.v : this.starts(slot) ? slot.init : slot.sym ?? (slot.sym = sym(slot.key)); }
   setState(slot, v, node) { this.write(slot, v); this.note('state', { slot, val: v, node }); }
 
@@ -772,11 +776,11 @@ export class Machine {
       case 'cond': { const side = (x) => () => { x = this.settle(x); return nullish(x) ? UNDEF : this.get(x, name, node); }; return this.choose(v.c, side(v.a), side(v.b)); }
       case 'obj': {
         const s = v.props.get(String(name));
-        if (s) { if (s.from) return this.read(s, name); const x = this.readSlot(s); return x === undefined ? UNDEF : x; }
-        return v.open ? this.prop(v.id || 'object', name) : v.cls && member(this, v, name, node) || UNDEF;
+        if (s) { if (s.from) return this.read(s, name); const x = this.readSlot(s) ?? UNDEF; return this.answering() ? this.lent.value(x, String(name), { of: v }) : x; }
+        return v.open ? this.prop(v.id || 'object', name) : v.cls && member(this, v, name, node) || (this.answering() ? this.lent.value(UNDEF, String(name), { of: v }) : UNDEF);
       }
       case 'ns': return this.exported(v.mod, String(name));
-      case 'fn': return v.props?.get(String(name))?.v ?? member(this, v, name, node) ?? UNDEF;
+      case 'fn': { const x = v.props?.get(String(name))?.v ?? member(this, v, name, node) ?? UNDEF; return this.answering() ? this.lent.value(x, String(name), { of: v }) : x; }
       case 'sym': return member(this, v, name, node) ?? this.prop(v.id, name, v);
       default: return member(this, v, name, node) ?? sym(`${this.ser(v)}.${String(name)}`);
     }
@@ -784,7 +788,7 @@ export class Machine {
   prop(id, name, of = {}) { const s = this.heap.get(`${id}.${String(name)}`); if (s) this.reads?.add(s); if (s && s.v !== null) return s.v;
     if (of.whole && of.from && of.from !== 'axios' && !/^(?:message|name|stack|cause)$/.test(String(name))) return MISSING; // a plain error, given nothing more
     if (of.err && /^the error\b/.test(id) && /^(?:status|statusCode|httpStatus)$/.test(String(name))) return BROKEN;
-    return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && (/^(?:message|name|stack)$/.test(String(name)) || (of.from === 'axios' && name === 'config')) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
+    return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && (/^(?:message|name|stack)$/.test(String(name)) || (of.from === 'axios' && name === 'config')) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.lent ? { lent: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
   crash(v, name, node) { throw new Thrown(ERROR, { node, name }); }
 
   assign(target, v, env) {
@@ -876,7 +880,10 @@ export class Machine {
     try {
       if (!n.async) return run();
       let p;
-      try { p = this.promised(run()); p = { ...p, f: p.f || (this.failed.v && !was) }; } catch (e) {
+      try {
+        // Run where something has failed before, and not given that failure, it may well go right: what it might refuse is not taken for a throw.
+        const v = run(); p = was && v.k !== 'promise' && !args.some((a) => this.ser(a).includes(ERROR.id)) ? ok(v) : this.promised(v); p = { ...p, f: p.f || (this.failed.v && !was) };
+      } catch (e) {
         if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), f: this.failed.v || e.value.id === ERROR.id, crash: e.crash, at: e.at }; else throw e;
       }
       this.write(this.failed, was);
