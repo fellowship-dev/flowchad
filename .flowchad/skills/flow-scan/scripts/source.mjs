@@ -105,6 +105,10 @@ const generated = (text, name = '') => (/\.(?:gen|generated)\.[jt]sx?$/.test(nam
 // A generated file that asks a server is an app's client, and is read once something imports it. The rest is types and tables.
 export const CLIENT = /\b(?:fetch|axios\w*|ky|request|\w*[mM]utator)\s*(?:<[^;]{0,200}>)?\(|\buse(?:Query|Mutation)\b|\burl\s*:\s*[`'"]|\.(?:get|post|put|patch|delete)\s*(?:<[^;]{0,200}>)?\(/;
 
+// A page filled in later (`<%= title %>`) is no JavaScript yet. When its script, but for what is filled in, calls and loads nothing, no code of the app is lost with it.
+export const TEMPLATE = 'a page template with a script that is filled in later and calls nothing';
+const template = (code) => code.includes('%>', code.indexOf('<%') + 1 || code.length) && !/[(`]|\bimport\b|\bnew\b/.test(code.split('<%').map((s, n) => (n ? s.slice(s.indexOf('%>') + 2) : s)).join('0'));
+
 function parseCode(text, ext, from = {}, decorators = 'decorators') {
   const ts = /ts/.test(ext);
   const jsx = !/^\.[cm]?ts$/.test(ext);
@@ -189,6 +193,14 @@ export class Repo {
     try { this.add(p, text, parseCode(text, path.extname(p))); } catch (e) { this.unread.push({ file: this.rel(p), why: reason(e) }); }
   }
 
+  // A file of settings, opened for what it says about the app. It is no part of the app: nothing in it is judged.
+  settings(p) {
+    try { if (!p.startsWith(this.root + path.sep) || !fs.lstatSync(p).isFile()) return null; } catch { return null; }
+    const text = this.text(p); if (text === null) return null; const json = p.endsWith('.json');
+    try { this.add(p, text, json ? parseCode(`export default ${text}`, '.js') : parseCode(text, path.extname(p))); } catch { return null; }
+    const mod = this.modules.get(p); this.modules.delete(p); return mod;
+  }
+
   // The scripts written in a page are code too, at the page's own line numbers. Read from front to back once: a
   // script that is never closed runs to the end of the page, as it does in a browser.
   readPage(p) {
@@ -205,7 +217,7 @@ export class Repo {
       for (let i = text.indexOf('\n', counted); i >= 0 && i < at; i = text.indexOf('\n', i + 1)) line++;
       counted = at;
       const key = n++ ? `${p}#${n}` : p;
-      try { this.add(key, text, parseCode(code, '.js', { startLine: line, startIndex: at, startColumn: at - text.lastIndexOf('\n', at - 1) - 1 }), p, lines); } catch (e) { this.unread.push({ file: this.rel(p), why: `a script in it ${reason(e)}` }); }
+      try { this.add(key, text, parseCode(code, '.js', { startLine: line, startIndex: at, startColumn: at - text.lastIndexOf('\n', at - 1) - 1 }), p, lines); } catch (e) { this.unread.push({ file: this.rel(p), why: template(code) ? TEMPLATE : `a script in it ${reason(e)}` }); }
     }
   }
 

@@ -733,6 +733,8 @@ function statics(m, f, n) {
 // The app as people use it: built for them, and their own connection up. A failure told only in development, or only to
 // those who are offline, is not told.
 const LIVE = { 'navigator.onLine': true, 'process.env.NODE_ENV': 'production', 'import.meta.env.DEV': false, 'import.meta.env.PROD': true, 'import.meta.env.MODE': 'production' };
+// What each ClipboardItem of a copy holds. It may be a promise, and the copy fails when that does.
+const copied = (m, v) => { v = v && m.settle(v); return !v ? [] : v.k === 'arr' ? v.items.flatMap((x) => copied(m, x)) : v.k === 'cond' ? [...copied(m, v.a), ...copied(m, v.b)] : v.k === 'sym' && /^new (?:.*\.)?ClipboardItem@/.test(v.id) && v.args[0]?.k === 'obj' ? [...v.args[0].props.values()].map((s) => m.readSlot(s)) : []; };
 function symMember(m, v, n, name, node) {
   if (v.re && n === 'test') return native(n, ([x = UNDEF]) => (x.k === 'lit' && typeof x.v === 'string' ? bool(new RegExp(v.re.pattern, v.re.flags.replace(/[gy]/g, '')).test(x.v)) : sym(`${v.id}.test(${cut(m.ser(x))})`, { bool: true })));
   if (Object.hasOwn(LIVE, `${v.id}.${n}`)) return lit(LIVE[`${v.id}.${n}`]);
@@ -741,7 +743,7 @@ function symMember(m, v, n, name, node) {
   if (v.id === 'document' && n === 'getElementById') return native(n, ([x], at) => sym(`#${x?.k === 'lit' ? x.v : spot(at)}`));
   if (v.id === 'document' && n === 'createElement') return native(n, ([x]) => sym(`<${x?.k === 'lit' ? x.v : '?'}>@${m.stack.slice(-3).map(spot).join('>')}`, { t: true }));
   if (n === 'addEventListener') return native(n, ([type, f], at) => { if (type?.k === 'lit' && LISTEN.test(type.v) && isFn(f)) m.listen({ fn: f, attr: `on${type.v}`, el: v, node: at, host: true }); return UNDEF; });
-  if (v.id === 'navigator.clipboard' && /^write/.test(n)) return native(n, (a, at) => m.request({ node: at, what: 'clipboard', write: true }));
+  if (v.id === 'navigator.clipboard' && /^write/.test(n)) return native(n, (a, at) => { const got = n === 'write' ? together(m, 'all', arr(copied(m, a[0]))) : null; if (got && got.s !== 'ok') return got; const p = m.request({ node: at, what: 'clipboard', write: true }); return got?.f ? { ...p, f: true } : p; });
   if (v.id === 'navigator' && n === 'sendBeacon') return native(n, (a, at) => { m.request({ node: at, what: n, path: pathOf(m, a[0]), write: true, aside: true }); return TRUE; });
   if (v.id === 'navigator.mediaDevices' && n === 'getUserMedia') return native(n, (a, at) => m.request({ node: at, what: 'microphone or camera' }));
   if (v.id === 'Array') { if (n === 'isArray') return native(n, ([x = UNDEF]) => (x.k === 'arr' || x.k === 'empty' ? TRUE : x.k === 'sym' ? sym(`isArray(${x.id})`, { bool: true }) : FALSE)); if (n === 'from') return native(n, ([x = UNDEF, f], at) => { if (isFn(f)) return arr([m.callValue(f, [sym(`one of ${m.ser(x)}`), sym('index')], at, null)], true); return x.k === 'arr' || x.k === 'empty' ? x : sym(`Array.from(${cut(m.ser(x))})`, { t: true }); }); }
@@ -879,6 +881,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (name === 'setQueryData') { m.note('cache', { node }); return out(); }
   // What fails inside a function the parent handed down fails in the parent's hands, and it may well say so.
   if (bad && /^props of /.test(id)) m.later(true, () => { m.note('unknown', { name: id, args, node, handed: true }); return UNDEF; });
+  if (/^props of /.test(id)) m.note('parent', { node }); // what it does with it, nobody here can say
   if (bad) return bad; if (wait) return wait;
   if (NODE.test(id)) return out();
   if (!QUIET_CALL.test(name) || (m.failed.v && HANDS_ON.test(name) && args.some((x) => x.err || /the error/.test(m.ser(x, 2))))) m.note('unknown', { name: id, args, node });

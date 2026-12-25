@@ -70,6 +70,28 @@ test('1: a list that is gone when its request fails fires, and one that says so 
   none(app(LIST(`if (error) return <p>Could not load your orders.</p>; if (!data?.length) return null; ${rows}`)));
 });
 
+test('a line whose fixed words stay is not called missing: only its value is', ({ app, scan }) => {
+  const rows = '{data?.users?.map((u) => <p key={u.id}>{u.name}<button>Migrate</button></p>)}'; const says = (inside, kind) => { const found = app(LIST(inside)); return only(kind === 'blank' ? scan().aside : found, kind).says; };
+  const bare = says(`return <div><h2>Passwordless users: {data?.total}</h2>${rows}</div>;`, 'gone');
+  assert.match(bare, /“Passwordless users: …” is shown without its value, the list is not on the screen, and nothing says why\.$/);
+  assert.match(says('return <div><p>Members so far: {data?.total}</p></div>;', 'blank'), /“Members so far: …” is shown without its value and nothing says why\.$/);
+  assert.match(says('return <div><p>{data?.total} members</p></div>;', 'blank'), /“… members” is shown without its value/); // the fixed words come after it
+  // Drawn only with the data, the heading does go.
+  assert.match(says(`if (!data?.users?.length) return null; return <div><h2>Passwordless users: {data.total}</h2>${rows}</div>;`, 'gone'), /“Passwordless users: …” is simply not on the screen, the same as when/);
+  // Of two lines that begin alike, one goes.
+  assert.match(says('return <div><h2>Total orders: {data?.total}</h2>{data && <p>Total orders: {data.open}</p>}</div>;', 'blank'), /the part with “Total orders: …” is missing/);
+  // The same word elsewhere is another line.
+  assert.match(says('return <div><p>By the way</p>{data && <p>By {data.name}</p>}</div>;', 'blank'), /the part with “By …” is missing/);
+  // Where one line keeps its words and another goes, the one that goes is named.
+  assert.match(says('return <div><p>Members so far: {data?.total}</p>{data && <p>Last invoice {data.when}</p>}</div>;', 'blank'), /the part with “Last invoice …” is missing/);
+});
+
+test('3: a busy flag that a store holds stays on when this part of the screen is closed', ({ app }) => {
+  const page = (held) => `import { useState } from 'react'; import { create } from 'zustand'; const useCup = create((set) => ({ busy: false, setBusy: (busy) => set({ busy }) }));\nexport function Cup() { ${held} return <button disabled={busy} onClick={async () => { setBusy(true); const r = await fetch('/api/cup', { method: 'POST' }); if (r.ok) setBusy(false); }}>Save cup</button>; }`;
+  assert.match(only(app(page('const { busy, setBusy } = useCup();'), { react: '19', zustand: '4' }), 'stuck').says, /switched off until the page is reloaded, and/);
+  assert.match(only(app(page('const [busy, setBusy] = useState(false);'), { react: '19', zustand: '4' }), 'stuck').says, /switched off until the part of the screen that keeps it so is closed or the page is reloaded, and/);
+});
+
 test('2: an empty state shown after a failure fires, and one behind an error check does not', ({ app }) => {
   const body = '{data?.length ? data.map((o) => <p key={o.id}>{o.name}</p>) : <p>No orders yet</p>}';
   const f = only(app(LIST(`return <div>${body}</div>;`)), 'none');
@@ -147,6 +169,19 @@ test('7: “Copied” drawn without waiting for the copy fires; a copy that only
   none(app(page('navigator.clipboard.writeText(text).then(() => setDone(true));'))); assert.equal(scan().aside.length, 1);
 });
 
+test('7: a copy given a promise fails when the promise does, so what waits for it is told', ({ app }) => {
+  const page = (body, send = "fetch('/api/text').then((r) => { if (!r.ok) throw new Error('no'); return r.text(); })") => `import { toast } from 'sonner';\nexport const Copy = () => <button onClick={async () => { const text = ${send}; ${body} }}>Copy</button>;`;
+  const item = "new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t])) })"; const told = (write) => `try { ${write}; toast.success('Copied'); } catch { toast.error('Could not copy'); }`;
+  none(app(page(told(`await navigator.clipboard.write([${item}])`))));
+  none(app(page(told(`const item = ${item}; const all = [item]; await navigator.clipboard.write(all)`))));
+  none(app(page(told("await navigator.clipboard.write([new window.ClipboardItem({ 'text/html': new Blob(['a']), 'text/plain': text })])"))));
+  none(app(page(`navigator.clipboard.write([${item}]).then(() => toast.success('Copied'), () => toast.error('Could not copy'));`)));
+  // Not waited for, a failure caught on the way, and an error answer nobody looks at are still said to have worked.
+  assert.match(only(app(page(`navigator.clipboard.write([${item}]).catch(() => {}); toast.success('Copied');`)), 'done').says, /Copied/);
+  assert.match(only(app(page(told("await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.catch(() => '') })])"))), 'done').says, /Copied/);
+  assert.match(only(app(page(told(`await navigator.clipboard.write([${item}])`), "fetch('/api/text').then((r) => r.text())")), 'done').says, /the server answers with an error/);
+});
+
 test('7: “saved” said before a second, smaller request fails was about the first', ({ app }) => {
   const page = (between) => `import { toast } from 'sonner';\nexport const Save = () => <button onClick={async () => { const r = await fetch('/api/me', { method: 'PUT' }).catch(() => null); if (!r || !r.ok) return toast.error('Not saved'); ${between} }}>Save</button>;`;
   none(app(page("toast.success('Saved'); try { const p = await fetch('/probe'); if (!p.ok) throw new Error('x'); } catch { toast.warning('No access to the store'); }")));
@@ -200,7 +235,7 @@ const ZUSTAND = { react: '19', zustand: '4' };
 test('a button left busy by a lost connection alone says so, and one left busy by any failure names the request', ({ app }) => {
   const page = (body) => `import { useState } from 'react'; import { toast } from 'sonner'; export function Cup() { const [busy, setBusy] = useState(false); return <button disabled={busy} onClick={async () => { setBusy(true); ${body} }}>{busy ? 'Saving…' : 'Save cup'}</button>; }`;
   const send = "const r = await fetch('/api/cup', { method: 'POST' });"; const deps = { react: '19', sonner: '2' };
-  assert.match(only(app(page(`${send} setBusy(false); if (!r.ok) toast.error('Could not save it.');`), deps), 'stuck').says, /: if the connection fails, the button stays switched off.* until the page is reloaded, and nothing says why; the server's own errors are shown\.$/);
+  assert.match(only(app(page(`${send} setBusy(false); if (!r.ok) toast.error('Could not save it.');`), deps), 'stuck').says, /: if the connection fails, the button stays switched off.* until the part of the screen that keeps it so is closed or the page is reloaded, and nothing says why; the server's own errors are shown\.$/);
   assert.match(only(app(page(`${send} setBusy(false);`), deps), 'stuck').says, /: if the connection fails, .* and nothing says why\.$/);
   assert.match(only(app(page(`${send} if (r.ok) setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and nothing says why\.$/);
   assert.match(only(app(page(`${send} if (!r.ok) { toast.error('Could not save it.'); return; } setBusy(false);`), deps), 'stuck').says, /: if the request fails, .* and over a lost connection nothing says why\.$/);
@@ -213,6 +248,40 @@ test('a press that sends several requests: the report names the one that fails w
   const f = only(app({ 'src/api.ts': api, 'src/App.tsx': two }, deps), 'quiet'); assert.equal(f.says, 'Pressing “Delete cup”: if “restock” fails, nothing on the screen says so.');
   assert.equal(only(app({ 'src/api.ts': api, 'src/App.tsx': two.replace("await restock('/api/stock');", '').replace(" } catch { toast.error('Could not delete it.'); return; }", ' } catch {}') }, deps), 'quiet').says, 'Pressing “Delete cup”: if the request fails, nothing on the screen says so.');
 });
+test('several requests below one call are each named by where they part, not by what holds them all', ({ app }) => {
+  const deps = { react: '19', '@tanstack/react-query': '5', sonner: '2' };
+  const api = "const ROOT = process.env.API; const call = async (url, method) => { const r = await fetch(url, { method }); if (!r.ok) throw new Error('no'); };\nexport const dropAccount = () => call(ROOT + '/account', 'DELETE');\nexport const signOut = () => call(ROOT + '/session', 'DELETE');\nexport const send = (url) => call(url, 'POST');";
+  const page = (hook, says = 'Delete account') => app({ 'src/api.ts': api, 'src/hook.ts': `import { useMutation } from '@tanstack/react-query'; import { toast } from 'sonner'; import { dropAccount, signOut, send } from './api';\n${hook}`, 'src/App.tsx': `import { useAccount } from './hook';\nconst Danger = ({ onDrop }) => <button onClick={() => onDrop()}>${says}</button>;\nexport function Account() { const { onDeleteAccount } = useAccount(); return <Danger onDrop={() => onDeleteAccount()} />; }` }, deps);
+  const after = (then) => `export function useAccount() { const drop = useMutation({ mutationFn: () => dropAccount(), onSuccess: () => { ${then} }, onError: () => toast.error('Could not delete it.') }); return { onDeleteAccount: () => drop.mutate() }; }`;
+  const out = only(page(after('signOut().catch(() => undefined);')), 'quiet').says; assert.match(out, /“sign out” fails/); assert.doesNotMatch(out, /on delete account/); // deleting is told
+  // The same where the one that is told has its address written out, and so a place of its own.
+  assert.match(only(page(after('signOut().catch(() => undefined);').replace('dropAccount()', "send('/api/account')")), 'quiet').says, /“sign out” fails/);
+  // Side by side, whichever of the two is silent.
+  const both = (a, b) => `export function useAccount() { return { onDeleteAccount: async () => { ${a} ${b} } }; }`; const tell = (x) => `try { await ${x}; } catch { toast.error('Could not do it.'); }`; const hush = (x) => `await ${x}.catch(() => undefined);`;
+  assert.match(only(page(both(tell('dropAccount()'), hush('signOut()'))), 'quiet').says, /“sign out” fails/);
+  assert.match(only(page(both(hush('dropAccount()'), tell('signOut()'))), 'quiet').says, /“drop account” fails/);
+  // The same call twice: its name tells nothing apart, the address does; where that is not known, no name is given.
+  const twice = (a, b) => `const [one, two] = [${a}, ${b}];\n${both(tell('send(one)'), hush('send(two)'))}`;
+  assert.match(only(page(twice("'/api/cups'", "'/api/lids'")), 'quiet').says, /“lids” fails/);
+  assert.match(only(page(twice("'/api/cups/1'", "'/api/cups/2'")), 'quiet').says, /: if the request fails/);
+  // In a loop, or beside each other in one Promise.all, what goes over them is no name.
+  assert.match(only(page(both(tell('dropAccount()'), "await Promise.all([1, 2].map((id) => signOut(id))).catch(() => undefined);")), 'quiet').says, /“sign out” fails/);
+  // Two letters say nothing.
+  assert.match(only(page(`const e = () => signOut(); const t = () => send('/api/' + Math.random());\n${both(tell('dropAccount()'), hush('t()'))}`), 'quiet').says, /: if the request fails/);
+});
+
+test('“it worked” is false of one request: it goes by the request it is about, once', ({ app }) => {
+  const api = "export const saveSettings = (url) => fetch(url, { method: 'PUT' }).catch(() => null);";
+  const page = (label) => app({ 'src/api.ts': api, 'src/App.tsx': `import { saveSettings } from './api'; import { toast } from 'sonner';\nexport const Bell = () => <button onClick={async () => { await saveSettings('/api/settings'); toast.success('Notifications are on'); }}>${label}</button>;` }, { react: '19', sonner: '2' });
+  assert.equal(only(page('Turn on'), 'done').says, 'Pressing “Turn on”: if “save settings” fails, the screen still says it worked: “Notifications are on”.');
+  assert.equal(only(page('Save settings'), 'done').says, 'Pressing “Save settings”: if the request fails, the screen still says it worked: “Notifications are on”.');
+});
+
+test('a list read page by page with useSWRInfinite does not go by the name of the hook', ({ app }) => {
+  const page = "import useSWRInfinite from 'swr/infinite'; const get = (url) => fetch(url).then((r) => r.json()); const useAPIInfinite = (key, get) => useSWRInfinite(key, get);\nexport function Notes() { const { data } = useAPIInfinite((i) => `/api/notes?page=${i}`, get); return data?.length ? <ul>{data.map((n) => <li key={n.id}>{n.title}</li>)}</ul> : <p>No notes yet</p>; }";
+  assert.doesNotMatch(only(app(page, { react: '19', swr: '2' }), 'none').says, /swr|infinite/i);
+});
+
 test('a server\'s error kept where the answer goes is a fault; one kept as an error and shown is told', ({ app }) => {
   const page = (first, bad, good, shows) => `import { useState } from 'react'; export function Cup() { const [state, setState] = useState(${first}); const [error, setError] = useState(null); return <><button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'POST' }); ${bad} ${good} } catch { alert('No connection.'); } }}>Pour</button>{error && <p>{error}</p>}${shows}</>; }`; const deps = { react: '19' };
   const text = "const body = await r.text();";
@@ -838,6 +907,7 @@ test('3: a busy flag left on when the request throws fires, and one put back in 
 test('3: the same with Preact signals kept in a module', ({ app }) => {
   const page = (body) => `import { signal } from '@preact/signals';\nconst busy = signal(false); const said = signal('');\nasync function enter() { ${body} }\nexport const Door = () => <div><p>{said}</p><button disabled={busy.value} onClick={enter}>Enter</button></div>;\n`;
   const deps = { preact: '10', '@preact/signals': '2' };
+  assert.match(app(page("busy.value = true; const r = await fetch('/api/door', { method: 'POST' }); if (r.ok) busy.value = false;"), deps).find((f) => f.kind === 'stuck').says, /switched off until the page is reloaded, and/); // no part that closes frees it
   only(app(page("busy.value = true; await fetch('/api/enter', { method: 'POST' }); busy.value = false;"), deps), 'stuck');
   none(app(page("busy.value = true; try { const r = await fetch('/api/enter', { method: 'POST' }); if (!r.ok) throw new Error('x'); } catch (e) { said.value = e.message; } busy.value = false;"), deps));
 });
@@ -864,7 +934,7 @@ test('3: a busy flag turned on by setIsLoading(!isLoading) and left on after the
   assert.equal(f.rule, 3); assert.equal(f.harm, 5); assert.match(f.says, /if the request fails, the (?:screen stays busy|button stays switched off).* nothing says why\.$/); // a lost connection: no toast
   assert.ok(!app(BILLING('false', PLAIN)).some((x) => /if the server answers with an error, .*nothing (?:on the screen says so|says why)/.test(x.says))); // the toast is shown there
   const told = only(app(BILLING('false', CAUGHT)), 'stuck'); // the toast is shown, and the button still spins
-  assert.match(told.says, /until the page is reloaded\.$/); assert.doesNotMatch(told.says, /nothing says why/);
+  assert.match(told.says, /until the part of the screen that keeps it so is closed or the page is reloaded\.$/); assert.doesNotMatch(told.says, /nothing says why/);
 });
 
 test('3: the same flag put back before the toast, or a toggle that starts on, is not left busy', ({ app }) => {
@@ -934,6 +1004,28 @@ test('5: a state that is compared and never set fires; set anywhere, or handed o
   assert.equal(app(page('onReady(setStep);') + REQUEST).filter((x) => x.rule === 5).length, 0);
 });
 
+test('5: a part can never appear only where something drawn waits for the value', ({ app }) => {
+  const page = (view, more = '') => app(`${HOOKS}import { Kit } from 'some-kit';
+const Badge = ({ done }) => <p>{done && <b>Saved</b>}</p>; const Tint = ({ done }) => <p className={done ? 'a' : 'b'}>Hi</p>;
+export function Save() {
+  const [status, setStatus] = useState('idle'); ${more}
+  return <div>${view}<button onClick={async () => { try { const r = await fetch('/api/x', { method: 'POST' }); if (!r.ok) throw new Error('no'); setStatus('idle'); } catch { setStatus('error'); } }} disabled={false}>Go</button>{status === 'error' && <p>Could not save it.</p>}</div>;
+}`, { react: '19' }).filter((f) => f.kind === 'never').length;
+  const silent = (view, more) => assert.equal(page(view, more), 0, `${view} ${more}`); const said = (view, more) => assert.equal(page(view, more), 1, `${view} ${more}`);
+  silent('', "useEffect(() => { if (status !== 'loading' && status !== 'success') document.title = status; }, [status]);");
+  silent("{status !== 'success' && <b>Not yet</b>}"); silent("{status === 'success' ? null : <b>Not yet</b>}"); silent("<i className={status === 'success' ? 'green' : 'grey'}>x</i>");
+  silent('<i>x</i>', "const done = status === 'success'; useEffect(() => { if (done) document.title = 'x'; }, [done]);"); silent("<Tint done={status === 'success'} />"); silent("<Kit tone={status === 'success'} />");
+  silent("{(status === 'success' || status === 'error') && <b>Over</b>}"); silent('', "if (status === 'success') return null;");
+  said("{status === 'success' && <b>Saved</b>}"); said("{status !== 'success' ? <i>Not yet</i> : <b>Saved</b>}"); said("{status === 'success' ? 'Saved' : 'Save'}"); said("{!(status !== 'success') && <b>Saved</b>}");
+  said('{done && <b>Saved</b>}', "const done = status === 'success';"); said('{label}', "const label = status === 'success' ? 'Saved' : 'Save';"); said("<Badge done={status === 'success'} />"); said("<Kit open={status === 'success'}>Saved</Kit>");
+  said('', "if (status === 'success') return <b>Saved</b>;"); said('<i>x</i>', "const part = () => { switch (status) { case 'success': return <b>Saved</b>; default: return null; } };");
+  said("{status !== 'success' && <i>Not yet</i>}{status === 'success' && <b>Saved</b>}");
+  // Words the screen shows by another way: filled in later, given by a function, or handed to a component as its text.
+  said('{label}', "let label = 'Save'; if (status === 'success') label = 'Saved!';"); said('{text()}', "const text = () => { switch (status) { case 'success': return 'Saved!'; default: return 'Save'; } };"); said('{text()}', "const text = () => (status === 'success' ? 'Saved!' : 'Save');");
+  said('{label}', "const label = useMemo(() => (status === 'success' ? 'Saved!' : 'Save'), [status]);"); said('', "const thanks = () => <b>Thanks</b>; if (status === 'success') return thanks();");
+  said("{'The cup ' + (status === 'success' ? 'is saved' : 'waits')}"); said("<Say text={status === 'success' ? 'Saved!' : 'Save'} />", "const Say = ({ text }) => <b>{text}</b>;");
+});
+
 // ---------- 6: links ----------
 
 test('6: a link to a page the app does not have fires; a parameter, a file and an outside link do not', ({ app }) => {
@@ -941,6 +1033,56 @@ test('6: a link to a page the app does not have fires; a parameter, a file and a
 const Home = () => <div><Link to="/setings">Settings</Link><Link to={'/orders/' + 4}>Order</Link><Link to="/orders/7?tab=a">Seven</Link><a href="/guide.pdf">Guide</a><a href="https://example.com/x">Out</a><button onClick={() => fetch('/api/x').catch(() => alert('no'))}>x</button></div>;
 export const App = () => <Routes><Route path="/" element={<Home />} /><Route path="/settings" element={<p>Settings</p>} /><Route path="/orders/:id" element={<p>Order</p>} /></Routes>;` }, { react: '19', 'react-router-dom': '7' }).filter((x) => x.rule === 6);
   assert.deepEqual(f.map((x) => x.says), ['This link goes to /setings, and the app has no such page.']);
+});
+
+const SITE = (at, links) => ({ [`${at}package.json`]: JSON.stringify({ dependencies: { react: '19', next: '16' } }), ...Object.fromEntries(['', 'cups/', 'pots/'].map((p) => [`${at}app/${p}page.tsx`, `import { Nav } from '${p ? '../' : './'}nav'; export default function Page() { return <Nav />; }`])),
+  [`${at}app/nav.tsx`]: `import Link from 'next/link'; ${TELLS} export const Nav = () => <><Tells />${links.map((l) => (l.startsWith('<') ? l : `<Link href="${l}">Go</Link>`)).join('')}</>;` });
+const sentOn = ({ dir, put, scan }) => (files, links, at = '') => {
+  fs.rmSync(dir, { recursive: true }); for (const [f, t] of Object.entries({ 'package.json': '{}', ...SITE(at, links), ...files })) put(f, t);
+  const r = scan(); return { dead: r.findings.filter((f) => f.kind === 'link').map((f) => f.says.match(/to (\S+),/)[1]).sort(), perhaps: r.unsure.filter((u) => /settings may send on/.test(u.why)).reduce((n, u) => n + u.count, 0) };
+};
+test('6: a link that the settings of its app send on is not dead, and one beside it still is', (t) => {
+  const go = sentOn(t); const rule = (source, destination = 'https://chat.example/x', more = '') => `{ source: '${source}', destination: '${destination}', permanent: false${more} }`;
+  const config = (rules, more = '') => ({ 'next.config.mjs': `import { wrap } from 'some-kit'; const settings = { ${more} async redirects() { return [${rules}]; } }; export default wrap(settings);` });
+  const is = (got, dead, perhaps = 0) => assert.deepEqual(got, { dead, perhaps });
+  is(go(config(rule('/chat')), ['/chat', '/chatt', '/cups']), ['/chatt']);
+  is(go(config([rule('/a/:id'), rule('/b/:path*'), rule('/c/(\\\\d+)'), rule('/d/:n(\\\\d{1,})/:rest?'), rule('/e{-:tail}?')].join()), ['/a/1', '/a/1/2', '/b', '/b/1/2', '/c/12', '/c/no', '/d/1', '/d/1/x', '/d/x', '/e', '/e-f', '/eg', '/A/1']), ['/a/1/2', '/c/no', '/d/x', '/eg']);
+  is(go(config([rule('/old', '/gone'), rule('/was', '/cups'), rule('/then', '/was'), rule('/v/:id', '/gone/:id')].join()), ['/old', '/was', '/then', '/v/1']), ['/old', '/v/1']); // sent on to a page that is not there either
+  is(go(config([rule('/a', '/cups', ", has: [{ type: 'cookie', key: 'k' }]"), rule('/:path*', 'https://www.example/:path*', ", has: [{ type: 'host', value: 'example' }]")].join()), ['/a', '/b']), ['/b'], 1);
+  is(go(config([rule('/chat'), rule('/raw', 'https://chat.example/x', ', basePath: false')].join(), "basePath: '/shop',"), ['/chat', '/raw', '<a href="/shop/chat">c</a>']), ['/raw']);
+  is(go(config([rule('/chat'), rule('/fr/seul', 'https://chat.example/x', ', locale: false')].join(), "i18n: { locales: ['en', 'fr'], defaultLocale: 'en' },"), ['/chat', '/fr/chat', '/fr/seul', '/en/seul']), ['/en/seul']);
+});
+test('6: settings that send a link to no page, round in a ring or back to itself do not save it', (t) => {
+  const go = sentOn(t); const is = (got, dead, perhaps = 0) => assert.deepEqual(got, { dead, perhaps });
+  const config = (kind, ...rules) => ({ 'next.config.mjs': `export default { async ${kind}() { return ${JSON.stringify(rules.map(([source, destination]) => ({ source, destination, permanent: false })))}; } };` });
+  is(go(config('redirects', ['/old/:path*', '/gone/:path*'], ['/p/:slug', '/:slug'], ['/a', '/b'], ['/b', '/a']), ['/old/a', '/p/cups', '/p/nope', '/a']), ['/a', '/old/a', '/p/nope']);
+  is(go({ ...config('redirects', ['/old/:path*', '/:path*'], ['/jars', '/shop/jars']), 'app/shop/jars/page.tsx': 'export default function Page() { return <b>Jars</b>; }' }, ['/old/jars', '/old/nope']), ['/old/nope']); // two steps, to a longer address
+  is(go(config('rewrites', ['/:path*', '/:path*']), ['/cups', '/nope']), ['/nope']);
+  is(go({ 'vercel.json': '{ "redirects": [{ "source": "/old", "destination": "/gone" }, { "source": "/was", "destination": "/cups" }] }' }, ['/old', '/was']), ['/old']);
+});
+test('6: a router in the browser never asks the server, so its settings save no link', ({ app }) => {
+  const f = app({ 'vercel.json': '{ "redirects": [{ "source": "/chat", "destination": "https://chat.example/x" }, { "source": "/cups/old", "destination": "https://chat.example/x" }] }', 'src/App.tsx': `import { Routes, Route, Link } from 'react-router-dom'; ${TELLS} const Home = () => <p><Tells /><Link to="/chat">Chat</Link><a href="/cups/old">Old</a></p>;
+export const App = () => <Routes><Route path="/" element={<Home />} /><Route path="/cups" element={<Home />} /><Route path="/pots" element={<Home />} /></Routes>;` }, { react: '19', 'react-router-dom': '6' });
+  assert.deepEqual(f.filter((x) => x.kind === 'link').map((x) => x.says), ['This link goes to /chat, and the app has no such page.']);
+});
+test('6: settings kept in a list, in another file, or in vercel.json are read, and what cannot be read is a doubt', (t) => {
+  const go = sentOn(t); const is = (got, dead, perhaps = 0) => assert.deepEqual(got, { dead, perhaps }); const one = "{ source: '/chat', destination: 'https://chat.example/x' }"; const links = ['/chat', '/nope'];
+  const next = (text) => ({ 'next.config.ts': text });
+  is(go(next(`const list = [${one}]; const config: object = { redirects: async () => list }; export default config;`), links), ['/nope']);
+  is(go({ ...next("import { list } from './settings/list'; export default { async rewrites() { return { beforeFiles: [], afterFiles: [...list], fallback: [] }; } };"), 'settings/list.ts': `export const list = [${one}];` }, links), ['/nope']);
+  is(go({ 'next.config.js': "const list = require('./list.json'); module.exports = { redirects() { return list; } };", 'list.json': '[{ "source": "/chat", "destination": "https://chat.example/x" }]' }, links), ['/nope']);
+  is(go(next(`const list = []; list.push(${one}); export default { redirects: async () => list };`), links), ['/nope'], 1);
+  is(go(next("export default { async redirects() { return ['a', 'b'].map((x) => ({ source: `/old/${x}`, destination: '/cups' })); } };"), ['/old/a', '/nope']), ['/nope'], 1); // what the list holds is not worked out
+  is(go(next("import { load } from 'some-kit'; export default { async redirects() { return load(); } };"), links), [], 2);
+  is(go(next("import { load } from 'some-kit'; export default { async rewrites() { return [...(await load())]; } };"), links), [], 2);
+  is(go({ ...next("import { list } from './a'; const all = () => [...all(), ...all(), ...list]; export default { redirects: async () => all() };"), 'a.ts': "import { list } from './b'; export { list };", 'b.ts': "import { list } from './a'; export { list };" }, links), [], 2); // files that name each other in a ring
+  is(go({ 'vercel.json': '{ "redirects": [{ "source": "/chat", "destination": "https://chat.example/x" }], "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }' }, links), ['/nope']);
+});
+test('6: a redirect helps the links of its own app only', (t) => {
+  const go = sentOn(t); const config = "export default { async redirects() { return [{ source: '/chat', destination: 'https://chat.example/x' }]; } };";
+  const two = { ...SITE('apps/b/', ['/chat']), 'apps/a/next.config.mjs': config }; const r = go(two, ['/chat'], 'apps/a/'); assert.deepEqual(r, { dead: ['/chat'], perhaps: 0 });
+  assert.match(t.scan().findings.find((f) => f.kind === 'link').file, /^apps\/b\//);
+  assert.deepEqual(go({ ...two, 'packages/ui/package.json': '{ "name": "ui" }', 'packages/ui/src/foot.tsx': "import Link from 'next/link'; export const Foot = () => <><Link href=\"/chat\">Chat</Link><Link href=\"/nope\">No</Link></>;" }, ['/chat'], 'apps/a/'), { dead: ['/chat', '/nope'], perhaps: 0 });
 });
 
 // ---------- 8: an empty form saved over the real thing ----------
@@ -1397,8 +1539,16 @@ test('of the doubts only the count and the five most worth a look are shown; the
   for (const s of [text, page()]) { assert.match(s, /src\/a\.ts:4/); assert.doesNotMatch(s, /src\/a\.ts:[156]/); } const all = run('--doubts', '--html', 'out.html').stdout; for (const s of [all, page()]) assert.match(s, /to its failure \(6\): src\/a\.ts:2, .*src\/a\.ts:1/);
 });
 
-test('parts of a screen quietly missing are said to be listed apart', ({ app, run }) => {
-  app(LIST('return <div><h1>Shop</h1>{data && <p>You have {data.count} orders</p>}</div>;')); assert.match(run().stdout, /\nApart: 1 part of a screen quietly missing/);
+test('what is listed apart is told one by one when there are few, under words that are true of all of it', ({ app, run, dir }) => {
+  const quiet = (n) => `export const Copy${n} = ({ text }) => <button onClick={() => navigator.clipboard.writeText(text)}>Copy ${n}</button>;`;
+  const files = { 'src/App.tsx': LIST('return <div><h1>Shop</h1>{data && <p>You have {data.count} orders</p>}</div>;'), 'src/Copy1.tsx': quiet(1) };
+  const open = () => { run('--html', 'out.html'); return /<h2>Apart<\/h2><details open>/.test(fs.readFileSync(path.join(dir, 'out.html'), 'utf8')); };
+  app(files); let said = run().stdout; assert.match(said, /\nApart: 2 places where a failure is not told\. Often meant, so not ranked:\n/); assert.doesNotMatch(said, /quietly missing/);
+  const { aside } = JSON.parse(run('--json').stdout); assert.equal(aside.length, 2); for (const f of aside) assert.ok(said.includes(`\n   ${f.usedAt || `${f.file}:${f.line}`}: ${f.says}\n`), said);
+  assert.match(said, /src\/Copy1\.tsx:1: .*if the browser refuses to copy, nothing on the screen says so/); assert.ok(open());
+  for (const n of [2, 3, 4]) files[`src/Copy${n}.tsx`] = quiet(n);
+  app(files); assert.match(run().stdout, /\nApart: 5 places .*:\n   src/); files['src/Copy5.tsx'] = quiet(5);
+  app(files); said = run().stdout; assert.match(said, /\nApart: 6 places where a failure is not told\. Often meant, so not ranked; listed in --json and --html\.\n/); assert.doesNotMatch(said, /refuses to copy/); assert.ok(!open());
 });
 
 test('files that do not parse are named, the first five of them, and more of those than were read is not a scan', ({ put, run }) => {
@@ -1406,6 +1556,13 @@ test('files that do not parse are named, the first five of them, and more of tho
   put('src/a.ts', 'const = 4;'); const one = run(); assert.equal(one.status, 4); assert.match(one.stdout, /Could not read: src\/a\.ts \(does not parse: [^)]+/);
   for (const n of 'bcdefg') put(`src/${n}.ts`, 'const = 4;');
   const r = run(); assert.equal(r.status, 1); assert.match(r.stdout, /src\/e\.ts \(.*; and 2 more\./); assert.doesNotMatch(r.stdout, /src\/f\.ts|None of/); assert.match(r.stdout, /Not scanned\. More files failed to parse than were read/);
+});
+
+test('a page template that calls nothing is named, and the app counts as read; one that calls is a part not read', ({ app, put, run }) => {
+  app(TELLS, { react: '19' }); const page = (code) => put('dev.html', `<html><head><script>${code}</script></head></html>`);
+  page('window.__ACTION__ = <%= htmlWebpackPlugin.options.action %>;'); const one = run(); assert.equal(one.status, 0); assert.doesNotMatch(one.stdout, /Only a part/); assert.match(one.stdout, /Could not read: dev\.html \(a page template/);
+  for (const code of ["const id = <%= id %>; $('#list').load('/orders/' + id + '/remove');", "const id = <%= id %>; new WebSocket('/live');", 'const id = <%= id %>; document.forms[0].submit();', 'const id = <%= id %>; removeOrder(id);', 'const id = <%= id %>; ask`/orders`;', "const id = <%= id %>; fetch('/api/x/' + id, { method: 'DELETE' });", "const id = <%= id %>; const x = new XMLHttpRequest(); x.open('POST', '/a'); x.send();", "const id = <%= id %>; $.ajax('/a');", "import './src/main.js'; const id = <%= id %>;", 'const = 4;', '<%'.repeat(500_000)]) { page(code); const r = run(); assert.equal(r.status, 4, code.slice(0, 80)); assert.match(r.stdout, /Only a part was scanned: 1 file could not be read/); }
+  page(''); put('src/b.ts', 'const a = <%= b %>;'); assert.equal(run().status, 4); // a template of code is code
 });
 
 test('following less than half of the places that ask is said, from eight places on', ({ app, run, put }) => {
@@ -1425,6 +1582,14 @@ test('a component too large to work through is a doubt, not a pass', ({ app, sca
   const deep = Array.from({ length: 24 }, (_, i) => `const F${i} = () => <div>{[1,2,3].map((x) => <F${i + 1} key={x} />)}</div>;`).join('\n');
   none(app(`${HOOKS}${deep}\nconst F24 = () => <p>x</p>;\nexport function Big() { const [rows, setRows] = useState([]); useEffect(() => { fetch('/api/rows').then((r) => r.json()).then(setRows).catch(() => {}); }, []); return <div><F0 />{rows.length ? rows.map((r) => <p key={r}>{r}</p>) : <p>No rows yet</p>}</div>; }`, { react: '19' }).filter((f) => f.rule !== 5));
   assert.ok(scan().unsure.some((u) => /a component too large/.test(u.why) && u.where.includes('src/App.tsx:27')), JSON.stringify(scan().unsure));
+});
+
+test('with no terminal it says on the side that it works: when it starts and every 15 seconds or so', ({ app, dir, run }) => {
+  app(TELLS, { react: '19' }); const quick = run('--json'); assert.match(quick.stderr, /^Reading the source\. [^\n\r\x1b]+\n$/);
+  const clock = 'const was = Date.now; let more = 0; Date.now = () => was() + (more += 4000);'; // each look at the clock is four seconds later
+  const slow = spawnSync('node', ['--import', `data:text/javascript,${encodeURIComponent(clock)}`, SCRIPT, '.', '--json', '--minutes', '100000'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(slow.stdout, quick.stdout); assert.match(slow.stderr, /^Reading the source\. [^\n\r\x1b]+\n(?:(?:Drawing screens|Pressing buttons): \d+ of \d+ components\n)+$/);
+  const lost = spawnSync('node', [SCRIPT, 'nowhere'], { cwd: dir, encoding: 'utf8' }); assert.equal(lost.status, 2); assert.equal(lost.stderr, 'scan: not a folder: nowhere\n');
 });
 
 test('equal scores are told apart by harm, then by how sure, then by file and line', () => {
@@ -2082,7 +2247,7 @@ test('a server action that hands its failure back as a value: what the server re
   // Asked and looked up on the way, then written; two refusals in one return.
   const lead = 'let who; try { who = await requireUser(); } catch (e) { if (e instanceof Odd) return { error: "who" }; throw e; } const cup = await db.cups.findUnique(id); if (!cup) return { error: "none" };';
   assert.match(says(`${lead} ${caught}`, shown), /server's own errors are shown/); assert.doesNotMatch(says(`${lead} await db.drop(id); return { success: true };`, shown), /server's own/);
-  act(`${lead} ${caught}`, "try { await dropCup(1); toast.success('Gone'); } catch { toast.error('No'); }"); assert.match(only(scan().findings, 'done').says, /the server answers with an error, the screen still says it worked/);
+  act(`${lead} ${caught}`, "try { await dropCup(1); toast.success('Gone'); } catch { toast.error('No'); }"); assert.match(only(scan().findings, 'done').says, /the server answers “drop cup” with an error, the screen still says it worked/);
   assert.match(says('const r = await db.drop(id); if (!r.ok) return { success: false, error: r.error.message }; const errors = r.data.errors; if (errors?.length) return errors[0].message ? { success: false, error: errors[0].message } : { success: false, errorKey: "x" }; return { success: true };', shown), /server's own errors are shown/);
   assert.doesNotMatch(says('const { error } = schema.safeParse(id); if (error) return { error: "bad" }; const { error: dbError } = await db.drop(id); return { success: true };', shown), /server's own/); // two errors, and only the form's is asked about
   assert.match(says('const p = schema.safeParse(id); if (!p.success) return { error: p.error.message }; const db2 = await createClient(); const { error } = await db2.from("cups").delete(); if (error) return { error: error.message }; return { success: true };', shown), /server's own errors are shown/);
@@ -2242,7 +2407,7 @@ test('a picture made smaller on the device asks no server', ({ app, scan }) => {
 test('the page of findings says where it is written, and the feature stands before the shared button', ({ app, run, put }) => {
   put('src/ui/Button.tsx', 'export const Button = ({ onClick, children }) => <button onClick={async () => { await onClick(); }}>{children}</button>;');
   app({ 'src/Cup.tsx': "import { Button } from './ui/Button';\nexport const Cup = () => <Button onClick={() => fetch('/api/cup', { method: 'DELETE' })}>Delete cup</Button>;" });
-  const said = run('--html', 'out.html'); assert.match(said.stderr, /The page is in out\.html/); assert.equal(run().stderr, '');
+  const said = run('--html', 'out.html'); assert.match(said.stderr, /The page is in out\.html/); assert.doesNotMatch(run().stderr, /page/);
   const used = said.stdout.indexOf('Used at'); if (used > 0) assert.ok(used < said.stdout.indexOf('src/', said.stdout.indexOf('\n', used)));
 });
 
@@ -2259,6 +2424,29 @@ Menu.Item = ({ id }) => <button onClick={async () => { try { await fetch('/api/x
 export const Page = () => <Menu><Menu.Item id={1} /></Menu>;`, { react: '19' }), 'quiet');
 });
 
+test('a read before the write whose answer nobody looks at is not the fault', ({ app, scan }) => {
+  const send = (after, read = "await fetch('/api/token');") => `import { useState } from 'react'; import { toast } from 'sonner';
+export function Cup() { const [bad, setBad] = useState(''); return <>{bad && <p role="alert">{bad}</p>}<button onClick={async () => { setBad(''); try {
+  ${read} ${after} toast.success('Saved'); } catch (e) { setBad('Could not save'); } }}>Save</button></>; }`;
+  app(send("const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no');"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
+  const write = (a = "'/api/cup'", more = '') => `const r = await fetch(${a}, { method: 'POST'${more} }); if (!r.ok) throw new Error('no');`;
+  for (const used of [write("'/api/cup'", ', body: list.id'), write('`/api/cup/${list.id}`'), write("'/api/cup'", ", headers: { 'X-Token': list.token }"), `localStorage.setItem('list', list.id); ${write()}`, `await navigator.clipboard.writeText(list.id).catch(() => {}); ${write()}`]) {
+    app(send(used, "const list = await (await fetch('/api/token')).json();"), { react: '19', sonner: '1' }); assert.ok(scan().findings.some((f) => f.kind === 'done'), used); // what it says is used
+  }
+  for (const kept of ["window.last = await fetch('/api/token');", "await fetch('/api/token').then((r) => { window.last = r; });", "const t = await fetch('/api/token'); window.keep(t);"]) { app(send(write(), kept), { react: '19', sonner: '1' }); assert.ok(scan().findings.some((f) => f.kind === 'done'), kept); } // or may be
+  app(send(write(), "await fetch('/api/token').then(() => undefined).catch(() => { throw new Error('no'); });"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []);
+  for (const said of ["await fetch('/api/token'); toast.success('Cleared');", "await fetch('/api/token').then(() => { toast.success('Sent'); });", "const ok = await fetch('/api/token').then(() => true).catch(() => false); setBad(ok ? 'Ready' : 'Not ready');"]) { app(send(write(), said), { react: '19', sonner: '1' }); assert.ok(scan().findings.some((f) => f.kind === 'done'), said); } // the screen says that the read went well
+  const by = (after) => send(after).replace('Cup() {', 'Cup({ id, onStatus }) {'); // no write is surely sent, or it is one that is never judged, or the parent may have told
+  for (const after of ["await fetch('/api/track', { method: 'POST' });", "fetch('/api/cup', { method: 'POST', keepalive: true });", `if (id) { ${write()} }`, `if (!id) { toast.success('Done'); return; } ${write()}`, `onStatus('Refreshed'); ${write()}`]) { app(by(after), { react: '19', sonner: '1' }); assert.equal(scan().findings.length, 1, after); }
+  app({ 'src/App.tsx': `import { useState } from 'react'; import { useDispatch, useSelector } from 'react-redux'; import { toast } from 'sonner'; import { setNotice } from './notice';
+export function Cup() { const dispatch = useDispatch(); const text = useSelector((s) => s.notice.text); const [bad, setBad] = useState(''); return <>{text && <p>{text}</p>}{bad && <p role="alert">{bad}</p>}<button onClick={async () => { setBad(''); try {
+  await fetch('/api/token'); dispatch(setNotice('Refreshed')); ${write()} toast.success('Saved'); } catch (e) { setBad('Could not save'); } }}>Save</button></>; }`, 'src/notice.ts': `import { createSlice } from '@reduxjs/toolkit';
+const notice = createSlice({ name: 'notice', initialState: { text: '' }, reducers: { setNotice: (s, a) => { s.text = a.payload; } } }); export const { setNotice } = notice.actions; export default notice.reducer;` }, { react: '19', sonner: '1', 'react-redux': '9', '@reduxjs/toolkit': '2' }); assert.equal(scan().findings.length, 1); // the store may tell
+  for (const [how, call] of [["import { useDispatch } from 'react-redux'; const useSend = useDispatch.withTypes<any>();", "useSend()"], ["import { useNotify } from 'react-admin';", "useNotify()"]]) { app(by(`tell({ text: 'Refreshed' }); ${write()}`).replace("from 'sonner';", `from 'sonner'; ${how}`).replace('return <>', `const tell = ${call}; return <>`), { react: '19', sonner: '1', 'react-redux': '9', 'react-admin': '5' }); assert.equal(scan().findings.length, 1, how); }
+  app(send(`const xsrf = document.cookie.split(';').map((c) => c.trim().split('=')).find((c) => c[0] === 'x')?.slice(1).join('='); ${write("'/api/cup'", ", headers: { 'X-Token': xsrf }")}`), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings, []); // the token is read from its cookie
+  app(send("await fetch('/api/cup', { method: 'POST' });"), { react: '19', sonner: '1' }); assert.deepEqual(scan().findings.map((f) => f.kind), ['done']); // the write itself still counts
+});
+
 test('bad input: no folder, an unknown option', ({ put, run }) => {
   put('a.txt', '');
   for (const args of [['--nope'], ['--html'], ['--html', 'no/such/folder/out.html'], ['--html', '.'], ['--html', 'a.txt/out.html'], ['--html', 'a.txt/sub/out.html'], ['--top', 'x'], ['two']]) assert.equal(run(...args).status, 2, args.join(' '));
@@ -2270,7 +2458,7 @@ test('it runs with nothing but its own folder, on the folder it stands in, and s
   app("export const Cup = () => <button onClick={async () => { await fetch('/api/cup', { method: 'DELETE' }); }}>Delete cup</button>;", { react: '19' });
   const alone = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-alone-')); fs.cpSync(path.dirname(SCRIPT), path.join(alone, 'flow-scan', 'scripts'), { recursive: true });
   const named = run(); const here = spawnSync('node', [path.join(alone, 'flow-scan', 'scripts', 'scan.mjs')], { cwd: dir, encoding: 'utf8' });
-  assert.equal(here.stderr, ''); assert.equal(here.stdout, named.stdout); assert.match(here.stdout, /Delete cup/); fs.rmSync(alone, { recursive: true });
+  assert.match(here.stderr, /^Reading the source\. [^\n]+\n$/); assert.equal(here.stdout, named.stdout); assert.match(here.stdout, /Delete cup/); fs.rmSync(alone, { recursive: true });
 });
 
 test('the page loads nothing, and what came from the repository is text', ({ app, dir, run }) => {
