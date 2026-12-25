@@ -2072,6 +2072,14 @@ test('two buttons whose handlers are merged in one file are two handlers', ({ ap
 function Button(props) { return useRender({ defaultTagName: 'button', props: mergeProps(props, { onClick: () => console.log(1) }) }); }
 export default function Page() { return <div>${send('cup')}${send('plate')}</div>; }`, { react: '19', '@base-ui/react': '1' }).filter((f) => f.kind === 'quiet').length, 2);
 });
+test('merged handlers with no place of their own in the source are told apart by what they are', ({ app }) => {
+  const page = (cup, plate) => app(`import { useMutation } from '@tanstack/react-query'; import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';
+function Button(props) { return useRender({ defaultTagName: 'button', props: mergeProps({ onClick: () => console.log(1) }, props) }); }
+export default function Page({ on }) { const cup = useMutation({ mutationFn: async () => { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } });
+const dropPlate = async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }; const dropBowl = async () => { try { await fetch('/api/bowl', { method: 'DELETE' }); } catch (e) { console.error(e); } };
+return <div><Button onClick={${cup}}>Drop the cup</Button><Button onClick={${plate}}>Drop the plate</Button></div>; }`, { react: '19', '@base-ui/react': '1', '@tanstack/react-query': '5' }).filter((f) => f.kind === 'quiet').length;
+  assert.equal(page('cup.mutate', 'dropPlate.bind(null, 1)'), 2); assert.equal(page('on ? dropBowl : undefined', 'on ? dropPlate : undefined'), 2);
+});
 test('a chat of the AI SDK that fails says so where the screen draws its error, or in onError; else nobody is told', ({ app, scan }) => {
   const page = (take, view = '', o = '', id = '') => `import { useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { toast } from 'sonner';\n${TELLS}
 export function Talk({ id }) { const [text, setText] = useState(''); const { messages, sendMessage, ${take} } = useChat({ ${o} });

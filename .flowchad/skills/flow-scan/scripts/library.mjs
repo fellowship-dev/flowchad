@@ -136,7 +136,7 @@ function merged(m, all, node) {
     if (p.k !== 'lit' && (p.k !== 'obj' || p.open)) Object.assign(out, { open: true, id: p.id || m.ser(p) });
     if (p.k === 'obj') for (const [n, s] of p.props) {
       let v = m.readSlot(s); const was = out.props.get(n)?.v;
-      if (/^on[A-Z]/.test(n) && was && was.k !== 'lit') { const last = v; v = v.k === 'lit' ? was : Object.assign(native(n, (a, at) => { const kept = { v: lit(false) }; const e = a[0]?.k === 'sym' ? obj({ preventBaseUIHandler: native('preventBaseUIHandler', () => { m.write(kept, lit(true)); return UNDEF; }) }, { open: true, id: a[0].id }) : a[0]; const r = m.callValue(last, [e, ...a.slice(1)], at, null); if (m.truth(m.readSlot(kept)) !== true) m.callValue(was, a, at, null); return r; }), { node: [last.node, was.node].find((x) => x && x.mod !== node?.mod) || last.node || was.node || node, with: [last, was].map((x) => `|${x.node?.mod?.file}:${x.node?.start}${x.with || ''}`).join('') }); }
+      if (/^on[A-Z]/.test(n) && was && was.k !== 'lit') { const last = v; v = v.k === 'lit' ? was : Object.assign(native(n, (a, at) => { const kept = { v: lit(false) }; const e = a[0]?.k === 'sym' ? obj({ preventBaseUIHandler: native('preventBaseUIHandler', () => { m.write(kept, lit(true)); return UNDEF; }) }, { open: true, id: a[0].id }) : a[0]; const r = m.callValue(last, [e, ...a.slice(1)], at, null); if (m.truth(m.readSlot(kept)) !== true) m.callValue(was, a, at, null); return r; }), { node: [last.node, was.node].find((x) => x && x.mod !== node?.mod) || last.node || was.node || node, with: [last, was].map((x) => `|${x.node?.mod ? `${x.node.mod.file}:${x.node.start}${x.with || ''}` : m.ser(x)}`).join('') }); }
       out.props.set(n, { v });
     }
   }
