@@ -127,13 +127,13 @@ function callee(m, call, env) {
   let f = m.settle(m.name(root, env)); if (root !== c) f = m.settle(m.get(f, c.property.name, c));
   return f.k === 'fn' && f.node.body ? f : null;
 }
-// Can this throw, after `from`, with no `catch` around it: by itself, or by calling a function that ends in a throw?
-function throwing(m, f, node = f.node.body, from = 0) {
-  const kept = new Set(); let yes = false; const own = new Map(); visit(f.node.body, (n) => { if (n.type === 'FunctionDeclaration') own.set(n.id.name, n); return true; });
-  const throwsAtEnd = (n) => (own.get(n.callee.name) ?? callee(m, n, f.env)?.node)?.body.body?.at?.(-1)?.type === 'ThrowStatement';
+// Can this throw, after `from`, with no `catch` around it: by itself, or by calling a function that can?
+function throwing(m, f, node = f.node.body, from = 0, deep = 0, outer = []) {
+  const kept = new Set(); let yes = false; const own = new Map(outer); visit(f.node.body, (n) => { if (n.type === 'FunctionDeclaration') own.set(n.id.name, n); if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && /Function/.test(n.init?.type)) own.set(n.id.name, n.init); return true; });
+  const calls = (n) => { const mine = own.get(n.callee.name); const g = mine ? { node: mine, env: f.env } : callee(m, n, f.env); return !!g && g.node !== f.node && deep < 4 && throwing(m, g, g.node.body, 0, deep + 1, mine ? own : []); };
   inside(node, (n) => {
     if (n.type === 'TryStatement' && n.handler) kept.add(n.block); if (yes || kept.has(n)) return false; if (n.start < from) return true;
-    if (n.type === 'ThrowStatement' || (n.type === 'CallExpression' && n.callee.type === 'Identifier' && throwsAtEnd(n))) yes = true;
+    if (n.type === 'ThrowStatement' || (n.type === 'CallExpression' && n.callee.type === 'Identifier' && calls(n))) yes = true;
     return !yes;
   });
   return yes;

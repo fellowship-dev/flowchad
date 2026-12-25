@@ -2349,6 +2349,21 @@ test('a field drawn from the answer that says nothing of the error: no word of e
   shown(HANDED_BACK, "const r = await dropCup(1); setSt(r.ok ? 'Gone' : 'Failed');", '{st && <p>{st}</p>}');
 });
 
+test('an independent review: a helper that throws, and a state that draws nothing of the refusal', ({ app, scan }) => {
+  const run = handsOn(app, scan); const lead = 'const r = await db.cupDrop(id); if (r.ok) await revalidatePage("/cups");'; const must = 'function must(x) { if (!x.ok) throw new Error("no"); }'; const deeper = 'function deeper(x) { must(x); return x; }';
+  const set = (v) => `const r = await dropCup(1); setSt(${v});`; const gone = "{st === 'done' && <p>Gone</p>}"; const text = '{st && <p>{st}</p>}';
+  strongIn(run, [
+    ['a test in a helper', `${lead} must(r); return r; ${must}`, SHOWS],
+    ['two helpers deep', `${lead} deeper(r); return r; ${must} ${deeper}`, SHOWS],
+    ['a helper in a constant', `const must = (x) => { if (!x.ok) throw new Error("no"); }; ${lead} must(r); return r;`, SHOWS],
+    ['a word that draws nothing', HANDED_BACK, set("r.ok ? 'done' : 'idle'"), gone],
+    ['a flag that draws nothing', HANDED_BACK, set('!r.ok'), '{st === false && <p>Gone</p>}'],
+    ['the id asked for, in a text', HANDED_BACK, set('`Cup ${r.id}`'), text],
+    ['the errors, one field of them drawn', HANDED_BACK, set('r.errors'), '{st?.email && <p>{st.email}</p>}'],
+  ]);
+  for (const [v, more] of [["r.ok ? 'done' : 'failed'", `${gone}{st === 'failed' && <p>Could not</p>}`], ['r.ok ? `Deleted ${r.id}` : `Could not delete ${r.id}`', text]]) assert.match(only(run(HANDED_BACK, set(v), more), 'quiet').says, /server's own errors are shown/, v);
+});
+
 test('words: a query that asks again, a load after a save, a list by its choices', ({ app, scan }) => {
   const q = (more) => { app(`import { useQuery } from '@tanstack/react-query';\nexport function Cups() { const { data } = useQuery({ queryKey: ['cups'], queryFn: async () => { const r = await fetch('/api/cups'); if (!r.ok) throw new Error('no'); return r.json(); }${more} }); if (!data) return <p>Loading…</p>; return <p>{data.name}</p>; }`, { react: '19', '@tanstack/react-query': '5' }); return only(scan().findings, 'stuck').says; };
   assert.match(q(''), /for good/); assert.match(q(', refetchInterval: false'), /for good/); assert.match(q(', refetchInterval: 5000'), /while it keeps asking\. Nothing says it failed/); assert.doesNotMatch(q(', refetchInterval: (x) => (x ? false : 900)'), /for good/);

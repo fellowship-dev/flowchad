@@ -65,6 +65,9 @@ const bones = (tree) => tree.map((n) => (n.t === 'text' ? JSON.stringify(n.s) : 
 const shape = (m, v) => (v.k === 'obj' ? [...v.props].map(([n, x]) => { const y = m.readSlot(x); return `${n}${y?.k === 'lit' ? `=${JSON.stringify(y.v)}` : ''}`; }).sort().join() : v.parts ? 'text' : 'value');
 // A value that came with a refusal and says nothing of it.
 const mute = (v) => v.k === 'sym' && !v.parts && REFUSED.test(v.id) && !HINGE.test(v.id);
+// The words around such a value, when it is all a text holds: `Cup ${r.name}` reads the same whichever way it went.
+const frame = (v) => (v.k === 'sym' && v.parts?.every((x) => x.k === 'lit' || mute(x)) ? wordsOf(v) : null);
+const wordsOf = (v) => v.parts?.filter((x) => x.k === 'lit').map((x) => x.v).join('\u0000');
 // The words and elements that are surely on a screen, or with `all` those that may be; and is the error itself on it?
 const marks = (tree, all = false) => tree.flatMap((n) => (n.t === 'text' ? (/\p{L}/u.test(n.s) ? [n.s.trim()] : []) : n.t === 'el' ? [`<${n.name}>`, ...marks(n.kids, all)] : n.t === 'if' && all ? [...marks(n.a, all), ...marks(n.b, all)] : []));
 const tellsError = (n) => (n.t === 'val' && (n.err || HINGE.test(n.id))) || (n.t === 'el' && [...(n.props?.values() ?? [])].some((v) => v?.k === 'sym' && (v.err || HINGE.test(v.id))));
@@ -680,10 +683,11 @@ export class Scan {
   // a list of errors does. Anything else that came with the refusal (its id, the cup as it was, the whole answer) is drawn: it does when
   // the error is on the screen then, or words that no answer that went well puts there.
   speaks(slot, v, answers, r, h) {
-    const itself = (x) => (x.k === 'lit' ? typeof x.v === 'string' || x.v === true : x.k === 'arr' ? x.items.length > 0 && x.items.every(itself) : x.k === 'sym' && !mute(x));
-    if (itself(v)) return true; if (!r || r.effect || !slot.state) return false;
-    const was = h?.assume?.get(`=${slot.key}`); const mine = this.with(slot, v, r); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...answers].map((x) => this.with(slot, x, r));
-    return !!mine?.read && others.every(Boolean) && (mine.error || mine.marks.some((x) => !others.some((o) => o.maybe.includes(x))));
+    const itself = (x) => (x.k === 'lit' ? typeof x.v === 'string' || x.v === true : x.k === 'arr' ? x.items.length > 0 && x.items.every(itself) : x.k === 'sym' && !mute(x) && (frame(x) === null || !answers.some((a) => wordsOf(a) === frame(x))));
+    const own = itself(v); if (!r || r.effect || !slot.state || v.k === 'arr') return own; // how long a list is, and so whether it is drawn, is not known
+    const was = h?.assume?.get(`=${slot.key}`); const mine = this.with(slot, v, r); if (v.parts) return own; const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...answers].map((x) => this.with(slot, x, r));
+    if (!mine?.read || !others.every(Boolean)) return own; // the part that holds it is not drawn here
+    return mine.error || mine.marks.some((x) => !others.some((o) => o.maybe.includes(x)));
   }
 
   // The screen with this in that state: its text, its words, and its bones. Drawing is the dear part, and one screen is
