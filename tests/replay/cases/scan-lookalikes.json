@@ -69,9 +69,9 @@
    },
    "expected": {
     "verdict": "finding",
-    "rule": 7
+    "rule": 1
    },
-   "why": "Twin of alike-axios-instance-toast: the interceptor only logs, so a failed save is told to nobody and the typed note is lost after the person pressed Save: rule 7, a failure dropped after a person acted."
+   "why": "Twin of alike-axios-instance-toast: the interceptor only logs and rejects again, and the page has no catch, so a failed save is told to nobody. Rule 1, as for twin-hook-error-dropped: nothing catches the failure and drops it, and nothing says \"Saved\", so it is not rule 7."
   },
   {
    "id": "alike-second-press-cleared-text",
