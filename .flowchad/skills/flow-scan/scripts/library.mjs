@@ -8,7 +8,7 @@ export const last = (id) => id.replace(/\([^]*$/, '').split(/[.:]/).pop();
 const cut = (s) => brief(s, 160);
 
 // Said to nobody on the screen.
-const QUIET = /^(?:console|Sentry|posthog|analytics|logger|log|Math|JSON|performance|crypto|localStorage|sessionStorage|Intl|Reflect|Symbol|process|indexedDB|caches)\b/;
+export const QUIET = /^(?:console|Sentry|posthog|analytics|logger|log|Math|JSON|performance|crypto|localStorage|sessionStorage|Intl|Reflect|Symbol|process|indexedDB|caches)\b/;
 const QUIET_CALL = /^(?:capture\w*|log\w*|track\w*|report(?:Error|Exception|Event|WebVitals)?|record\w*|warn|debug|info|trace|identify|preventDefault|stopPropagation|stopImmediatePropagation|abort|focus|blur|select|setSelectionRange|scroll\w*|invalidate\w*|refetch\w*|refresh\w*|prefetch\w*|cancelQueries|removeQueries|resetQueries|cancel|clear(?:Timeout|Interval|Errors|Cache)|cancelAnimationFrame|add|delete|set|has|get|clear|subscribe|unsubscribe|on|off|emit|send(?:Beacon|Event)|removeEventListener|observe|unobserve|disconnect|revokeObjectURL|createObjectURL|getItem|setItem|removeItem|now|toISOString|getTime|format\w*|parse\w*|stringify|is[A-Z]\w*|has[A-Z]\w*|to[A-Z]\w*|get[A-Z]\w*|from\w*|cn|clsx|cx|cva|t|z|assign|freeze|keys|values|entries|matches|contains|closest|test|exec|match|replaceAll|append|noop|flush\w*|memoize|random\w*|uuid\w*|nanoid|decode\w*|encode\w*|btoa|atob|Number|String|Boolean|BigInt|Symbol|parseInt|parseFloat|isNaN|next|return|register\w*|start|stop|vibrate|requestSubmit|play|pause|getContext|setPointerCapture|releasePointerCapture|digest|sign|verify|safeParse|pick|omit|uniq\w*|groupBy|sortBy|debounce|throttle|sleep|delay|wait)$/;
 const HANDS_ON = /^(?:emit|add|set|next|append|send\w*|register\w*|start|return)$/; // quiet, unless it is the failure that is handed on
 const TELLS = /toast|snack|notif|\balert$|^message$|banner|announce|showError|setError$|setFormError|addError|error$|^fail$|handleError|onError$/i;
@@ -92,6 +92,10 @@ function fromLib(m, spec, name) {
   if (/^axios$/.test(spec) && name === 'isAxiosError') return null;
   if (/^(?:ky|ofetch)$/.test(spec)) return client('plain', spec);
   if (name === 'createPortal') return native(name, ([x = NULL]) => x);
+  if (/^@base-ui(?:-components)?\/react(?:\/|$)/.test(spec)) {
+    if (name === 'useRender') return native(name, ([o = UNDEF], node) => rendered(m, m.settle(o), node));
+    if (name === 'mergeProps') return native(name, (a, node) => merged(m, a, node));
+  }
   if (spec === '@reduxjs/toolkit') {
     if (name === 'createAsyncThunk') return native(name, ([type = UNDEF, make = UNDEF, o = UNDEF], node) => asyncThunk(m, type.k === 'lit' ? String(type.v) : m.ser(type), make, o, node));
     if (name === 'createSlice') return native(name, ([o = UNDEF], node) => slice(m, o, node));
@@ -110,6 +114,33 @@ function fromLib(m, spec, name) {
   });
   if (spec === 'next-auth/react' && name === 'signOut') return native(name, (a, node) => m.request({ node, what: name, write: true }));
   return null;
+}
+
+// Base UI draws a tag through a hook: `useRender({ defaultTagName: 'button', props })`, or as the tag or the function in `render`.
+function rendered(m, o, node) {
+  const get = (n) => m.settle(opt(m, o, n)); if (isLit(get('enabled'), false)) return NULL;
+  const props = get('props'); const tag = get('defaultTagName'); const name = tag.k === 'lit' && tag.v ? tag.v : 'div';
+  const as = (r) => {
+    if (r.k === 'cond') return m.either(r.c, as(r.a), as(r.b)); if (isFn(r)) return m.callValue(r, [props, get('state')], node, null);
+    const el = r.k === 'jsx' ? r : { k: 'jsx', node, by: m.maker, type: lit(name), name, props: new Map(), children: [] };
+    const own = obj({}, el.props.has('...') ? { open: true, id: m.ser(el.props.get('...')) } : {}); for (const [n, v] of el.props) if (n !== '...') own.props.set(n, { v });
+    const all = merged(m, [...(el !== r && name === 'button' ? [obj({ type: lit('button') })] : []), props, own], node); const out = new Map([...all.props].map(([n, s]) => [n, s.v])); if (all.open) out.set('...', sym(all.id));
+    return { ...el, props: out, children: el.children.length || !out.has('children') ? el.children : [out.get('children')] };
+  };
+  return as(get('render'));
+}
+// Its `mergeProps`: the later wins, but of two handlers both run, the later one first.
+function merged(m, all, node) {
+  const out = obj({});
+  for (const p of all.map((x) => m.settle(x))) {
+    if (p.k !== 'lit' && (p.k !== 'obj' || p.open)) Object.assign(out, { open: true, id: p.id || m.ser(p) });
+    if (p.k === 'obj') for (const [n, s] of p.props) {
+      let v = m.readSlot(s); const was = out.props.get(n)?.v;
+      if (/^on[A-Z]/.test(n) && was && was.k !== 'lit') { const last = v; v = v.k === 'lit' ? was : Object.assign(native(n, (a, at) => { const kept = { v: lit(false) }; const e = a[0]?.k === 'sym' ? obj({ preventBaseUIHandler: native('preventBaseUIHandler', () => { m.write(kept, lit(true)); return UNDEF; }) }, { open: true, id: a[0].id }) : a[0]; const r = m.callValue(last, [e, ...a.slice(1)], at, null); if (m.truth(m.readSlot(kept)) !== true) m.callValue(was, a, at, null); return r; }), { node: [last.node, was.node].find((x) => x && x.mod !== node?.mod) || last.node || was.node || node, with: [last, was].map((x) => `|${x.node?.mod ? `${x.node.mod.file}:${x.node.start}${x.with || ''}` : m.ser(x)}`).join('') }); }
+      out.props.set(n, { v });
+    }
+  }
+  return out;
 }
 
 // What every column of the table at hand draws there: its `cell`, `header` or `footer`.
@@ -154,6 +185,7 @@ function asyncThunk(m, type, make, o, at) {
     const p = m.later(false, () => (isFn(make) ? m.callValue(make, [arg, api], node, null) : UNDEF));
     if (p.s === 'pending') { if (guarded) m.write(busy, true); return p; }
     const got = m.settle(p.v); const meta = (status) => obj({ arg, requestStatus: lit(status), rejectedWithValue: bool(!!got.rejects) });
+    if (p.s === 'ok' && !got.rejects) m.note('fulfilled', { key: fulfilled.action, val: got, node }); // the reducers are given it, whether or not it is the answer
     if (p.s === 'ok' && !got.rejects) return { ...ok(obj({ type: lit(fulfilled.action), payload: p.v, meta: meta('fulfilled') }), p.f), unwrap: ok(p.v, p.f) };
     const payload = got.rejects ? m.get(got, 'payload') : UNDEF;
     const act = obj({ type: lit(rejected.action), payload, error: got.rejects ? obj({ message: lit('Rejected') }) : p.v, meta: meta('rejected') });
@@ -560,8 +592,8 @@ const client = (kind, path, made = false) => ({ k: 'client', kind, path, t: true
 // interceptor, a middleware, an `onError`)? It is not run, so what fails there is a doubt. Its calls say so by their names,
 // or those of the app's own functions it calls do. One that adds a header, or writes to the console, is not one.
 const SHOWN = /[tT]oast|[sS]nack|[nN]otif|[aA]lert|[bB]anner|(?:^|\.)(?:message|show|show[A-Z]\w*|dispatch|emit|fail|setState|(?!(?:is|as|to|get|parse|create|throw|map|wrap|normalize|from|report|log|capture)[A-Z])\w*[eE]rrors?)$|(?:[sS]tore|[sS]tate|[uU]i|UI)\.set$/;
-const LOGS = /(?:^|\.)(?:console|logger|log|Sentry)\./;
-const NAMED = (n) => n.type === 'Identifier' || (n.type === 'MemberExpression' && !n.computed && NAMED(n.object)); // `tell`, `ui.tell`
+export const LOGS = /(?:^|\.)(?:console|logger|log|Sentry)\./;
+export const NAMED = (n) => n.type === 'Identifier' || (n.type === 'MemberExpression' && !n.computed && NAMED(n.object)); // `tell`, `ui.tell`
 function fnTells(m, f, seen = new Set()) {
   const { node } = f; if (!node?.mod || seen.has(node) || seen.size > 40) return false; if (m.tellers.has(node)) return m.tellers.get(node);
   const top = !seen.size; seen.add(node); let yes = false;
@@ -734,6 +766,8 @@ function statics(m, f, n) {
 // those who are offline, is not told.
 const LIVE = { 'navigator.onLine': true, 'process.env.NODE_ENV': 'production', 'import.meta.env.DEV': false, 'import.meta.env.PROD': true, 'import.meta.env.MODE': 'production' };
 const ADDRESS = /(?:^|\.)location\.(?:pathname|search|hash|href|host|hostname|origin)$/; // text to look at: nobody goes anywhere by it
+// What each ClipboardItem of a copy holds. It may be a promise, and the copy fails when that does.
+const copied = (m, v) => { v = v && m.settle(v); return !v ? [] : v.k === 'arr' ? v.items.flatMap((x) => copied(m, x)) : v.k === 'cond' ? [...copied(m, v.a), ...copied(m, v.b)] : v.k === 'sym' && /^new (?:.*\.)?ClipboardItem@/.test(v.id) && v.args[0]?.k === 'obj' ? [...v.args[0].props.values()].map((s) => m.readSlot(s)) : []; };
 function symMember(m, v, n, name, node) {
   if (v.re && n === 'test') return native(n, ([x = UNDEF]) => (x.k === 'lit' && typeof x.v === 'string' ? bool(new RegExp(v.re.pattern, v.re.flags.replace(/[gy]/g, '')).test(x.v)) : sym(`${v.id}.test(${cut(m.ser(x))})`, { bool: true })));
   if (Object.hasOwn(LIVE, `${v.id}.${n}`)) return lit(LIVE[`${v.id}.${n}`]);
@@ -742,7 +776,7 @@ function symMember(m, v, n, name, node) {
   if (v.id === 'document' && n === 'getElementById') return native(n, ([x], at) => sym(`#${x?.k === 'lit' ? x.v : spot(at)}`));
   if (v.id === 'document' && n === 'createElement') return native(n, ([x]) => sym(`<${x?.k === 'lit' ? x.v : '?'}>@${m.stack.slice(-3).map(spot).join('>')}`, { t: true }));
   if (n === 'addEventListener') return native(n, ([type, f], at) => { if (type?.k === 'lit' && LISTEN.test(type.v) && isFn(f)) m.listen({ fn: f, attr: `on${type.v}`, el: v, node: at, host: true }); return UNDEF; });
-  if (v.id === 'navigator.clipboard' && /^write/.test(n)) return native(n, (a, at) => m.request({ node: at, what: 'clipboard', write: true }));
+  if (v.id === 'navigator.clipboard' && /^write/.test(n)) return native(n, (a, at) => { const got = n === 'write' ? together(m, 'all', arr(copied(m, a[0]))) : null; if (got && got.s !== 'ok') return got; const p = m.request({ node: at, what: 'clipboard', write: true }); return got?.f ? { ...p, f: true } : p; });
   if (v.id === 'navigator' && n === 'sendBeacon') return native(n, (a, at) => { m.request({ node: at, what: n, path: pathOf(m, a[0]), write: true, aside: true }); return TRUE; });
   if (v.id === 'navigator.mediaDevices' && n === 'getUserMedia') return native(n, (a, at) => m.request({ node: at, what: 'microphone or camera' }));
   if (v.id === 'Array') { if (n === 'isArray') return native(n, ([x = UNDEF]) => (x.k === 'arr' || x.k === 'empty' ? TRUE : x.k === 'sym' ? sym(`isArray(${x.id})`, { bool: true }) : FALSE)); if (n === 'from') return native(n, ([x = UNDEF, f], at) => { if (isFn(f)) return arr([m.callValue(f, [sym(`one of ${m.ser(x)}`), sym('index')], at, null)], true); return x.k === 'arr' || x.k === 'empty' ? x : sym(`Array.from(${cut(m.ser(x))})`, { t: true }); }); }
@@ -855,6 +889,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
     return sym(`new ${id}@${spot(node)}`, { t: true, args });
   }
   if (!/^use[A-Z]/.test(name)) for (const a of args) offers(m, a, node);
+  if (f.lent) { m.note('unknown', { name: id, args, node }); return out(); } // whatever its name says, who gave it is not followed (lent.mjs)
   if (f.toast || /^(?:sonner|react-hot-toast|react-toastify):/.test(id) || (/(?:toast|snackbar)/i.test(id) && /^(?:add|show|open|create|push|present|error|warning|success|message|toast\w*|enqueue\w*)$/i.test(name))) { m.note('tell', { name: id, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
   if (/Promise\.(?:all|allSettled|race|any)$/.test(id)) return together(m, name, args[0]);
   if (id === 'Promise.resolve') return ok(args[0] ?? UNDEF);
@@ -884,6 +919,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
   if (name === 'setQueryData') { m.note('cache', { node }); return out(); }
   // What fails inside a function the parent handed down fails in the parent's hands, and it may well say so.
   if (bad && /^props of /.test(id)) m.later(true, () => { m.note('unknown', { name: id, args, node, handed: true }); return UNDEF; });
+  if (/^props of /.test(id)) m.note('parent', { node }); // what it does with it, nobody here can say
   if (bad) return bad; if (wait) return wait;
   if (NODE.test(id)) return out();
   if (!QUIET_CALL.test(name) || (m.failed.v && HANDS_ON.test(name) && args.some((x) => x.err || /the error/.test(m.ser(x, 2))))) m.note('unknown', { name: id, args, node });
