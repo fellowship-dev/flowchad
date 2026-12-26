@@ -13,6 +13,7 @@ const NOTHING = /^(?:0|none|no|never|not(?! (?:loaded|fetched|known)))\b|\bnever
 const BUSY_WORD = /^(?:loading|checking|looking|fetching|one moment|please wait|working|preparing|saving|starting|searching)\b|…$|\.\.\.$/i;
 const DONE = /\b(?:saved|copied|sent|done|success\w*|added|removed|updated|created|deleted|invited|subscribed|published|thank)/i;
 const MAKES = /\b(?:create|add|new|invite|send|pay|buy|order|checkout|post|upload|import|generate|duplicate|clone|subscribe|book|purchase|start|run|launch|request|issue|submit|publish)/i;
+const claimsDone = (s) => DONE.test(s) && !SORRY.test(s);
 const REPEATS = /\b(?:save|update|edit|toggle|set|delete|remove|revoke|login|log ?in|sign ?in|sign ?out|log ?out|mark|read|select|switch|choose|cancel|archive|close|search|verify|check|validate|preview|refresh|retry|reset|connect|disconnect|rename)\b/i;
 // What cannot be taken back once it is pressed.
 export const FINAL = /\b(?:delete|destroy|erase|wipe|purge|pay|buy|purchase|check ?out|place order|send|publish|transfer)\b/i;
@@ -72,6 +73,8 @@ const wordsOf = (v) => v.parts?.filter((x) => x.k === 'lit').map((x) => x.v).joi
 // The words and elements that are surely on a screen, or with `all` those that may be; and is the error itself on it?
 const marks = (tree, all = false) => tree.flatMap((n) => (n.t === 'text' ? (/\p{L}/u.test(n.s) ? [n.s.trim()] : []) : n.t === 'el' ? [`<${n.name}>`, ...marks(n.kids, all)] : n.t === 'if' && all ? [...marks(n.a, all), ...marks(n.b, all)] : []));
 const tellsError = (n) => (n.t === 'val' && (n.err || HINGE.test(n.id))) || (n.t === 'el' && [...(n.props?.values() ?? [])].some((v) => v?.k === 'sym' && (v.err || HINGE.test(v.id))));
+// `role="alert"` with something in it: it interrupts the person to say so, whatever its words are and wherever they are looked up.
+const alerts = (n, found = anyNode) => n.t === 'el' && isLit(n.props?.get('role') ?? UNDEF, 'alert') && found(n.kids, (k) => k.t === 'val' || (k.t === 'text' && /\p{L}/u.test(k.s)));
 // The same, each with the conditions on the failure that lead to it.
 const ways = (v, when = []) => { if (v.k !== 'cond') return [[v, when]]; const on = (side) => (HINGE.test(v.c.key) ? [...when, [v.c.key, side !== !!v.c.neg]] : when); return [...ways(v.a, on(true)), ...ways(v.b, on(false))]; };
 
@@ -666,7 +669,7 @@ export class Scan {
   // A value the failure leaves, that a run that worked leaves on some of its paths only (an answer that is not the
   // expected one ends where a lost connection does). Its screen is drawn, beside the one before the press and the one
   // each other path of that run gives. 'sorry': it adds a line that says something went wrong and none that says it
-  // worked, so the person is told. 'unsure': it adds lines of neither kind, or of both, so the scan cannot tell.
+  // worked, or an alert where none of the others has one, so the person is told. 'unsure': it adds lines of neither kind, or of both, so the scan cannot tell.
   // So is a state whose part of the page is not in the drawn screen. null: the screen is that of a run that worked, or it only says
   // it worked, or there is no screen to draw; the value tells nobody, as when every path leaves it.
   apart(slot, v, rest, r, h) {
@@ -675,8 +678,9 @@ export class Scan {
     const show = (x) => this.with(slot, x, r); const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
     if (!mine || others.some((o) => !o) || !mine.read) return 'unsure'; // too large to draw, or the part that holds this state is not in it: a dialog or a tab that is not open there
     if (others.some((o) => o.text === mine.text)) return null;
+    if (mine.alert && !others.some((o) => o.alerts)) return 'sorry';
     const known = new Set(others.flatMap((o) => o.said)); const added = mine.said.filter((w) => !known.has(w));
-    const sorry = added.some((w) => SORRY.test(w)); const done = added.some((w) => DONE.test(w) && !SORRY.test(w));
+    const sorry = added.some((w) => SORRY.test(w)); const done = added.some(claimsDone);
     return sorry && !done ? 'sorry' : done && !sorry ? null : 'unsure';
   }
 
@@ -695,7 +699,7 @@ export class Scan {
   // asked about the same few values by each of its buttons, so it is drawn once for each. Null when it is too large.
   with(slot, x, r) {
     r.drawn ||= new Map(); const id = `${slot.key}\n${this.m.ser(x)}`; if (r.drawn.has(id)) return r.drawn.get(id);
-    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree), marks: marks(tree), maybe: marks(tree, true), error: sure(tree, tellsError) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
+    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree), marks: marks(tree), maybe: marks(tree, true), error: sure(tree, tellsError), alerts: nodes(tree, (n) => alerts(n)).length > 0, alert: sure(tree, (n) => alerts(n, sure) && !claimsDone(split(treeText(n.kids)))) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
   }
 
   // An error's text kept in something made unlike an answer: does the screen show it as what it is? 'own' when it draws

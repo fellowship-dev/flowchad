@@ -842,6 +842,61 @@ test('7: a value every run that worked leaves as well tells nobody, whatever it 
   only(j.findings.filter((f) => f.rule !== 5), 'quiet'); assert.equal(j.read.followed, 1); // rule 5 fires too: this twin never sets “spilled”
 });
 
+// A lost connection ends in the outcome an answer that is not the expected one gives (`put`), and `drawn` is what the page then shows.
+const COASTER = (drawn, put = "setState(good ? 'kept' : 'spilled')") => `import { useState } from 'react';
+const t = (key) => window.words[key];
+export function Coaster() {
+  const [state, setState] = useState('idle');
+  const save = async () => {
+    let good = false;
+    try { const res = await fetch('/api/coasters', { method: 'POST' }); good = res.ok && (await res.json()).kept; } catch { good = false; }
+    ${put};
+  };
+  return <div><button onClick={save}>Save coaster</button>${drawn}</div>;
+}`;
+const LAST = '<p>Your last coaster was saved.</p>'; // a word of success that is not about this one
+const coaster = (app, scan, ...a) => { app(COASTER(...a), { react: '19' }); const j = scan(); return { faults: j.findings.filter((f) => f.rule !== 4).map((f) => f.kind), doubts: j.unsure.map((u) => u.why.slice(0, 30)) }; }; // rule 4: nothing stops a second press here
+
+test('an alert that only the failure draws tells the person, wherever its words are looked up', ({ app, scan }) => {
+  for (const [how, words] of Object.entries({ 'a key': '{t("coaster.lost")}', 'a variable': '{window.lost}', 'a helper': '{t(`coaster.${state}`)}', 'in an element of its own': '<span>{t("coaster.lost")}</span>' })) {
+    assert.deepEqual(coaster(app, scan, `{state === "spilled" && <div>${LAST}<div role="alert">${words}</div></div>}`), { faults: [], doubts: [] }, how);
+  }
+});
+
+test('an alert that only the failure draws is no doubt either, with no other word beside it', ({ app, scan }) => {
+  assert.deepEqual(coaster(app, scan, '{state === "spilled" && <p role="alert">{t("coaster.lost")}</p>}'), { faults: [], doubts: [] });
+});
+
+test('an alert that is not of this failure alone tells nobody', ({ app, scan }) => {
+  const spilled = `{state === "spilled" && ${LAST}}`; const quiet = (name, ...a) => assert.deepEqual(coaster(app, scan, ...a).faults, ['quiet'], name);
+  quiet('none at all', spilled);
+  quiet('always drawn', `<p role="alert">{t("coaster.hint")}</p>${spilled}`);
+  quiet('always drawn, and empty after a failure', `<p role="alert">{state === "kept" ? t("coaster.kept") : ""}</p>${spilled}`);
+  quiet('on the success path only', `{state === "kept" && <p role="alert">{t("coaster.kept")}</p>}${spilled}`);
+  quiet('whichever way it went', `{state !== "idle" && <p role="alert">{t("coaster.news")}</p>}${spilled}`);
+  quiet('empty', `{state === "spilled" && <div>${LAST}<p role="alert"></p></div>}`);
+  quiet('it says that it worked', `{state === "spilled" && <p role="alert">Your coaster was saved.</p>}`);
+  app({ 'src/App.tsx': `import { Lid } from './Lid';\n${COASTER(spilled + '<Lid />')}`, 'src/Lid.tsx': `import { useState } from 'react';\nexport function Lid() { const [open, setOpen] = useState(false); return <div><button onClick={() => setOpen(true)}>Lift</button>{open && <p role="alert">{window.words.lid}</p>}</div>; }` }, { react: '19' });
+  assert.deepEqual(scan().findings.filter((f) => f.rule !== 4).map((f) => f.kind), ['quiet'], 'of another component');
+});
+
+// The lost connection comes back as an answer; what is told of a refusal may send it again, and tells what comes of that.
+const REFILL = (say, drawn) => `import { useState } from 'react';
+export function Refill() {
+  const [problem, setProblem] = useState('');
+  async function ask(what) { try { const res = await fetch('/api/refill/' + what, { method: 'POST' }); return await res.json(); } catch { return { poured: false, code: undefined }; } }
+  async function check() { const answer = await ask('check'); if (!answer.poured) return refused(answer.code); }
+  async function pour() { const answer = await ask('pour'); if (!answer.poured) return await refused(answer.code); }
+  async function refused(code) { if (code === 'PRICE_CHANGED') return await check(); ${say} }
+  return <div><button onClick={pour}>Pour a refill</button>${drawn}</div>;
+}`;
+test('7: a function that comes round to itself is heard when the second try fails as well', ({ app, scan }) => {
+  const kinds7 = (...a) => { app(REFILL(...a), { react: '19' }); return scan().findings.filter((f) => f.rule === 7).map((f) => f.kind); };
+  assert.deepEqual(kinds7('setProblem(window.words[code]);', '{problem && <p role="alert">{problem}</p>}'), []);
+  assert.deepEqual(kinds7("setProblem('Could not pour it');", '{problem && <p>{problem}</p>}'), []); // it is the way round that hid it, not the words
+  assert.deepEqual(kinds7('', ''), ['quiet']);
+});
+
 // The same factory with no lock of its own: nothing stops a second send.
 const UNLOCKED = SUBMITTER.replace('  let inFlight = false;\n', '').replace('    get busy() { return inFlight; },\n', '').replace('      if (inFlight) return null;\n      inFlight = true;\n', '').replace(' finally { inFlight = false; }', ' catch { return { kind: \'unknown\' }; }');
 const twiceOf = (j) => [...j.findings, ...j.aside].filter((f) => f.kind === 'twice').map((f) => f.says);
