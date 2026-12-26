@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { dataIn, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { asTheFix } from './one-file.mjs';
 import { storyOf } from './gallery.mjs';
@@ -122,8 +122,7 @@ async function one(browser, size, { file, dir, out, states, no }) {
 }
 
 async function main(argv) {
-  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? undefined : argv[i + 1]; };
-  const [file, dir, out] = ['file', 'page', 'out'].map(given); const sizes = given('size') ? [given('size')] : Object.keys(SIZES); const only = given('only')?.split(',');
+  const [file, dir, out] = ['file', 'page', 'out'].map((name) => given(name, argv)); const sizes = given('size', argv) ? [given('size', argv)] : Object.keys(SIZES); const only = given('only', argv)?.split(',');
   const data = dir && fs.existsSync(path.join(dir, 'index.html')) ? dataIn(fs.readFileSync(path.join(dir, 'index.html'), 'utf8')) : null; const states = data?.groups.flatMap((g) => g.states).filter((s) => !only || only.includes(s.id)) ?? [];
   if (!file || !fs.existsSync(file) || !out || !states.length || sizes.some((s) => !SIZES[s]) || (only && states.length !== only.length)) { process.stderr.write('usage: photograph-one-file.mjs --file <file.html> --page <folder> --out <folder> [--size phone|desktop] [--only <state,state>]\n'); process.exitCode = 2; return; }
   // What changed is drawn with all that is around it, as in sides.mjs, or round edges come out

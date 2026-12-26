@@ -16,7 +16,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { readFlowFiles, scoreFlows } from '../../flow-walk/scripts/flowfile.mjs';
 import { mountStory } from './gallery.mjs';
 import { checkMerges, closedLoops, compareWithFlows, deadEnds, explore, lostPresses, onlyReturn, placed, plainest, sayPath, sayStep, silentFailures } from './graph.mjs';
@@ -180,20 +180,20 @@ export function inWords(r, calls) {
 }
 
 async function main(argv) {
-  const given = (name, or) => { const i = argv.indexOf(`--${name}`); if (i >= 0 && argv[i + 1] === undefined) throw new CheckError(`--${name} needs a value`); return i < 0 ? or : argv[i + 1]; };
-  const [dir, planFile, flowDir, out] = ['page', 'plan', 'flows', 'out'].map((n) => given(n));
+  const read = (name, fallback = null) => { const value = given(name, argv); if (value === undefined) throw new CheckError(`--${name} needs a value`); return value ?? fallback; };
+  const [dir, planFile, flowDir, out] = ['page', 'plan', 'flows', 'out'].map((n) => read(n));
   if (!dir || !planFile || !flowDir || !out) throw new CheckError('usage: explore.mjs --page <folder> --plan <plan.mjs> --flows <folder> --out <folder> [--workers 8] [--minutes 30]');
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
   const flows = readFlowFiles([flowDir]);
   const wrong = scoreFlows(flows).flatMap((f) => f.problems.map((p) => `${f.id}: ${p.text}`));
   if (wrong.length) throw new CheckError(`the flow files disagree with themselves:\n  ${wrong.join('\n  ')}`);
   const browser = await browserForScript();
-  const pages = await Promise.all(Array.from({ length: Number(given('workers', 8)) }, async () => {
+  const pages = await Promise.all(Array.from({ length: Number(read('workers', 8)) }, async () => {
     const page = await (await browser.newContext({ viewport: plan.viewport || { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
     page.broken = []; page.on('pageerror', (e) => page.broken.push(e.message.split('\n')[0]));
     return page;
   }));
-  const r = await check({ pages, url: pathToFileURL(path.resolve(dir, 'app.html')).href, plan, flows, minutes: Number(given('minutes', 30)), log: (t) => process.stdout.write(`${t}\n`) });
+  const r = await check({ pages, url: pathToFileURL(path.resolve(dir, 'app.html')).href, plan, flows, minutes: Number(read('minutes', 30)), log: (t) => process.stdout.write(`${t}\n`) });
   fs.mkdirSync(out, { recursive: true });
   // each fault in two pictures: before the step that shows it, and after
   const eye = driver(pages.slice(0, 1), pathToFileURL(path.resolve(dir, 'app.html')).href);

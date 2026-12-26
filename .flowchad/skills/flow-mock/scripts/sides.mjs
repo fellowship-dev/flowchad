@@ -22,7 +22,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, givenOr, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
 import { comparePictures, readPng } from '../../flow-diff/scripts/compare.mjs';
 import { buildId, pageData, sumOf } from './page.mjs';
@@ -417,8 +417,7 @@ export async function lookAtBoth({ browser, before, after, states, workers = 6, 
 }
 
 async function main(argv) {
-  const given = (name, or) => { const i = argv.indexOf(`--${name}`); return i < 0 ? or : argv[i + 1]; };
-  const [before, after, planFile, flowDir, reportFile, out] = ['before', 'after', 'plan', 'flows', 'report', 'out'].map((n) => given(n));
+  const [before, after, planFile, flowDir, reportFile, out] = ['before', 'after', 'plan', 'flows', 'report', 'out'].map((n) => given(n, argv));
   if (!before || !after || !planFile || !flowDir || !reportFile || !out) { process.stderr.write('usage: sides.mjs --before <folder> --after <folder> --plan <plan.mjs> --flows <folder> --report <report.json> --out <folder> [--workers 6]\n'); process.exitCode = 2; return; }
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
   const states = pageData(readFlowFiles([flowDir]), plan, { findings: [], ...JSON.parse(fs.readFileSync(reportFile, 'utf8')) }).groups.flatMap((g) => g.states);
@@ -432,7 +431,7 @@ async function main(argv) {
     if (apart.side === 'after') { process.stdout.write(`${apart.why}\n`); process.exitCode = 1; } else process.stdout.write(`Not comparable: ${apart.why}\n`);
     return;
   }
-  const found = await lookAtBoth({ browser, before, after, states, workers: Number(given('workers', 6)), out, tell: (line) => process.stderr.write(`${line}\n`) }); await browser.close();
+  const found = await lookAtBoth({ browser, before, after, states, workers: Number(givenOr('workers', 6, argv)), out, tell: (line) => process.stderr.write(`${line}\n`) }); await browser.close();
   fs.writeFileSync(path.join(out, 'sides.json'), `${JSON.stringify({ builds, states: found }, null, 1)}\n`);
   for (const [side, name] of [['before', 'Today'], ['after', 'Proposed']]) fs.writeFileSync(path.join(out, side, 'side.json'), `${JSON.stringify({ name, states: states.map(({ id }) => ({ id, shots: Object.fromEntries(Object.keys(SIZES).map((z) => [z, `${id}-${z}.png`]).filter(([, f]) => fs.existsSync(path.join(out, side, f)))), notes: {} })) }, null, 1)}\n`);
   for (const [id, { verdict, says }] of Object.entries(found)) process.stdout.write(`${verdict.padEnd(8)} ${id}${verdict === 'same' ? '' : `: ${says}`}\n`);

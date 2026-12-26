@@ -202,6 +202,7 @@ jobs:
       - run: node tests/compare_page_test.mjs
       - run: node tests/clock_test.mjs
       - run: node tests/sides_page_test.mjs
+      - run: node tests/photograph_name_test.mjs
       - run: node tests/one_file_page_test.mjs
       - run: node tests/mockup_atlas_page_test.mjs
       - run: node tests/a11y_test.mjs

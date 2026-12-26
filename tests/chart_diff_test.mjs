@@ -182,6 +182,8 @@ test('the command prints the section, or the diff as JSON', () => {
   const json = spawnSync(process.execPath, [script, '--before', sides.before, '--after', sides.after, '--json'], { encoding: 'utf8' });
   assert.deepEqual(JSON.parse(json.stdout).map((f) => [f.id, f.status]), [['door', 'changed'], ['rooms', 'changed'], ['help', 'removed']]);
   assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 2);
+  const bare = spawnSync(process.execPath, [script, '--before'], { encoding: 'utf8' });
+  assert.equal(bare.status, 2); assert.match(bare.stderr, /usage/);
 });
 
 test('a gallery (one ref, a push) has no flow section', () => {

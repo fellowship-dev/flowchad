@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { START, proposal, readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
 import { fillTemplate } from '../../flow-diff/scripts/compare.mjs';
 import { PRESSED_AT } from './photograph.mjs';
@@ -87,8 +87,7 @@ const checked = (dir) => {
 const write = (file, name, plan, data) => fs.writeFileSync(file, fillTemplate(template(name), data.title, data).replace('name="claude:search" content=""', () => `name="claude:search" content="${plan.search.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`));
 
 async function main(argv) {
-  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
-  const [dir, before, after, sidesFile, out, flowDir, planFile, reportFile] = ['page', 'before', 'after', 'sides', 'out', 'flows', 'plan', 'report'].map(given);
+  const [dir, before, after, sidesFile, out, flowDir, planFile, reportFile] = ['page', 'before', 'after', 'sides', 'out', 'flows', 'plan', 'report'].map((name) => given(name, argv));
   const two = before && after && sidesFile && out;
   if (!(dir ? !before && !after : two) || !flowDir || !planFile || !reportFile) throw new PageError('usage: page.mjs (--page <folder> | --before <folder> --after <folder> --sides <sides.json> --out <folder>) --flows <folder> --plan <plan.mjs> --report <report.json>');
   for (const d of dir ? [dir] : [before, after]) checked(d);

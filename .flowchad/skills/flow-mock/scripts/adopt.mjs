@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 
 export class AdoptError extends Error {}
 
@@ -108,12 +108,11 @@ Try it where builds may run (CI, a devbox), with flowchad at the pinned commit i
 }
 
 async function main(argv) {
-  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
-  const from = given('from'); const app = given('app');
+  const from = given('from', argv); const app = given('app', argv);
   if (!from || !app) throw new AdoptError('usage: adopt.mjs --from <example folder> --app <the app\'s checkout> [--sha <flowchad commit>]');
   if (!fs.existsSync(from)) throw new AdoptError(`${from} is not there`);
   if (!fs.existsSync(path.join(app, '.git'))) throw new AdoptError(`${app} is not a git checkout`);
-  const sha = given('sha') || execFileSync('git', ['-C', flowchad, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const sha = given('sha', argv) || execFileSync('git', ['-C', flowchad, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   adopt({ from: path.resolve(from), app: path.resolve(app), sha, log: (t) => process.stdout.write(t) });
 }
 

@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseMap, measureMap, mapResults, valueMarks, MapError } from '../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
+import { parseMap, measureMap, mapResults, valueMarks, MapError, given, givenOr } from '../.flowchad/skills/flow-walk/scripts/flowmap.mjs';
+import { given as buildGiven } from '../.flowchad/skills/flow-mock/scripts/build.mjs';
 import { evaluate, loadRules } from '../.flowchad/skills/flow-gate/scripts/gate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -139,6 +140,48 @@ test('cli: several value nodes are said in one line, with the same exit; one val
   const g = path.join(dir, 'one.map.md'); fs.writeFileSync(g, MAP);
   const q = spawnSync(process.execPath, [script, g], { encoding: 'utf8' });
   assert.equal(q.status, 0, q.stderr); assert.doesNotMatch(q.stdout, /marked as the value moment/);
+});
+
+test('given and givenOr keep an absent flag, a supplied value, and a flag with no value apart', () => {
+  const argv = ['node', 'script.mjs', '--app', 'here', '--out', 'there'];
+  assert.equal(given('app', argv), 'here');
+  assert.equal(given('missing', argv), null);
+  assert.equal(given('app', argv.slice(2)), 'here');
+  assert.equal(given('app', ['--app']), undefined);
+  assert.equal(buildGiven('app', argv), 'here');
+  assert.equal(buildGiven('missing', argv), null);
+  assert.equal(givenOr('name', 'The mockup', ['--page', 'p', '--out', 'o']), 'The mockup');
+  assert.equal(givenOr('name', 'The mockup', ['--page', 'p', '--out', 'o', '--name', 'Pony']), 'Pony');
+  assert.equal(givenOr('name', 'The mockup', ['--page', 'p', '--out', 'o', '--name']), undefined);
+  assert.equal(Number(givenOr('workers', 6, ['--before', 'b'])), 6);
+  assert.equal(Number(givenOr('workers', 6, ['--workers', '12'])), 12);
+  assert.equal(Number.isNaN(Number(givenOr('workers', 6, ['--workers']))), true);
+});
+
+test('photograph, sides and adopt still refuse a missing required flag', () => {
+  const run = (script) => spawnSync(process.execPath, [path.join(ROOT, script)], { encoding: 'utf8' });
+  for (const script of [
+    '.flowchad/skills/flow-mock/scripts/photograph.mjs',
+    '.flowchad/skills/flow-mock/scripts/sides.mjs',
+    '.flowchad/skills/flow-mock/scripts/adopt.mjs',
+  ]) {
+    const got = run(script);
+    assert.equal(got.status, 2, `${script}: ${got.stderr}`);
+    assert.match(got.stderr, /usage/);
+  }
+});
+
+test('no shipped skill script besides flowmap.mjs copies the --name reader', () => {
+  const copies = [];
+  const skills = path.join(ROOT, '.flowchad/skills');
+  const looksLikeFlagCopy = (text) => /indexOf\(\s*(?:`--\$\{|'--|\"--)/.test(text)
+    || ((/function\s+given\s*\(/.test(text) || /(?:const|let|var)\s+given\s*=\s*(?:\(|function\b)/.test(text)) && /\bargv\b/.test(text) && /--/.test(text));
+  for (const file of fs.readdirSync(skills, { recursive: true }).map(String).filter((f) => f.endsWith('.mjs'))) {
+    if (file.endsWith('flow-walk/scripts/flowmap.mjs')) continue;
+    const text = fs.readFileSync(path.join(skills, file), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    if (looksLikeFlagCopy(text)) copies.push(file);
+  }
+  assert.deepEqual(copies, []);
 });
 
 console.log(failures ? `\n${failures} flowmap test(s) failed` : '\nall flowmap tests passed');

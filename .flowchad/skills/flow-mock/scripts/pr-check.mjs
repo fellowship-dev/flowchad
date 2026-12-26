@@ -37,7 +37,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { sumOf } from './page.mjs';
 import { sectionOf } from '../../flow-diff/scripts/chart-diff.mjs';
 
@@ -162,28 +162,27 @@ export async function post({ api, token, repo, pr, sha, name, author = 'github-a
 }
 
 async function main([command, ...argv]) {
-  const given = (n) => { const i = argv.indexOf(`--${n}`); return i < 0 ? null : argv[i + 1]; };
   const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
   if (command === 'ways') {
-    if (!given('screens') || !given('out')) throw new CheckError('usage: pr-check.mjs ways --screens <atlas/screens.json> --out <ways.json>');
-    const ways = waysOf(read(given('screens')));
-    fs.writeFileSync(given('out'), `${JSON.stringify(ways, null, 1)}\n`);
+    if (!given('screens', argv) || !given('out', argv)) throw new CheckError('usage: pr-check.mjs ways --screens <atlas/screens.json> --out <ways.json>');
+    const ways = waysOf(read(given('screens', argv)));
+    fs.writeFileSync(given('out', argv), `${JSON.stringify(ways, null, 1)}\n`);
     process.stdout.write(`${Object.keys(ways.paths).length} states by one way${ways.apart.length ? `; not comparable, a way of a build's own: ${ways.apart.join(', ')}` : ''}\n`);
     return;
   }
   if (command === 'summary') {
-    const out = given('out'); if (!out || !given('refs')) throw new CheckError('usage: pr-check.mjs summary --name <name> --refs <refs.json> [--sides <sides.json>] [--ways <ways.json>] [--charts ok|disagree] [--atlas ok|missing|none] [--gallery <url>] [--run <url>] [--flows-before <folder> --flows-after <folder>] --out <folder>');
+    const out = given('out', argv); if (!out || !given('refs', argv)) throw new CheckError('usage: pr-check.mjs summary --name <name> --refs <refs.json> [--sides <sides.json>] [--ways <ways.json>] [--charts ok|disagree] [--atlas ok|missing|none] [--gallery <url>] [--run <url>] [--flows-before <folder> --flows-after <folder>] --out <folder>');
     const maybe = (file) => (file && fs.existsSync(file) ? read(file) : null);
-    const { comment, status } = summarize({ name: given('name'), refs: read(given('refs')), sides: maybe(given('sides')), ways: maybe(given('ways')), charts: given('charts') || 'ok', atlas: given('atlas') || 'ok', gallery: given('gallery') || null, run: given('run') || null, flows: given('flows-after') ? sectionOf(given('flows-before'), given('flows-after')) : '' });
+    const { comment, status } = summarize({ name: given('name', argv), refs: read(given('refs', argv)), sides: maybe(given('sides', argv)), ways: maybe(given('ways', argv)), charts: given('charts', argv) || 'ok', atlas: given('atlas', argv) || 'ok', gallery: given('gallery', argv) || null, run: given('run', argv) || null, flows: given('flows-after', argv) ? sectionOf(given('flows-before', argv), given('flows-after', argv)) : '' });
     fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, 'comment.md'), comment);
-    fs.writeFileSync(path.join(out, 'status.json'), `${JSON.stringify({ ...status, ...(given('run') ? { target: given('run') } : {}) }, null, 1)}\n`);
+    fs.writeFileSync(path.join(out, 'status.json'), `${JSON.stringify({ ...status, ...(given('run', argv) ? { target: given('run', argv) } : {}) }, null, 1)}\n`);
     process.stdout.write(`${status.state}: ${status.description}\n`);
     return;
   }
   if (command === 'post') {
     const e = process.env;
-    const done = await post({ api: e.GITHUB_API_URL || 'https://api.github.com', token: e.GITHUB_TOKEN, repo: e.GITHUB_REPOSITORY, pr: e.PR_NUMBER, sha: read(given('status')).sha || e.HEAD_SHA, name: given('name'), author: e.COMMENT_AUTHOR || 'github-actions[bot]', comment: fs.readFileSync(given('comment'), 'utf8'), status: read(given('status')) });
+    const done = await post({ api: e.GITHUB_API_URL || 'https://api.github.com', token: e.GITHUB_TOKEN, repo: e.GITHUB_REPOSITORY, pr: e.PR_NUMBER, sha: read(given('status', argv)).sha || e.HEAD_SHA, name: given('name', argv), author: e.COMMENT_AUTHOR || 'github-actions[bot]', comment: fs.readFileSync(given('comment', argv), 'utf8'), status: read(given('status', argv)) });
     process.stdout.write(done.url ? `${done.edited ? 'edited' : 'wrote'} ${done.url}\n` : 'status only: no pull request\n');
     return;
   }
