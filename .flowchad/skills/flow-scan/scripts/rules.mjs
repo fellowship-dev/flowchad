@@ -782,7 +782,7 @@ export class Scan {
   replaced(bad, fine, h, q) {
     if (this.answered(fine, q).some(([slot]) => { const v = bad.writes.get(slot); return v && typeof v === 'object' && (bare(v) || this.m.ser(v) !== this.m.ser(this.before(slot, h))); })) return true;
     const given = (run) => run.log.filter((e) => e.type === 'fulfilled'); const here = new Set(given(fine).filter((e) => holds(e.val, q)).map((e) => e.key));
-    return given(bad).some((e) => here.has(e.key) && !isLit(e.val, undefined));
+    return given(bad).some((e) => here.has(e.key));
   }
   // `setBusy(!busy)`: what a state's own negation comes to, worked out from what the state held at the press.
   // Unless the handler was found under a condition on it, that is the value it starts with.

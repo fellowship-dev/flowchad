@@ -1,9 +1,9 @@
-// lent.mjs — what an axios interceptor calls and other code puts in its hands.
+// lent.mjs — what an interceptor, or a page, calls after a failure and other code puts in its hands.
 //
 //   let show = null; export const setShow = (f) => { show = f; };   // api.ts
 //   setShow((m) => toast.error(m));                                 // the app's root
 //
-// When a page is judged by itself the root has not run, so `show` is still null and the interceptor looks as if it said
+// When a page is judged by itself the root has not run, so `show` is still null and the call looks as if it said
 // nothing. Here the code is asked who sets it, and with what. Where that is surely a function that tells nobody, or
 // nobody sets it, it stays as it is read; anything else is a value the scan cannot follow, and a call of it is a doubt.
 import { visit } from './source.mjs';
