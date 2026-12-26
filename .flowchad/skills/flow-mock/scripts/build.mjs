@@ -19,9 +19,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { boundary } from './boundary.mjs';
 import { notices } from './notices.mjs';
+import { given } from '../../flow-walk/scripts/flowmap.mjs';
 
 // --app and --out, and whatever else the app's build takes: a folder or file each, or null.
-export const given = (name, argv = process.argv) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
+export { given };
 
 // an ES module of the app's, found the way the app finds it
 async function load(app, name) {

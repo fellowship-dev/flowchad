@@ -159,6 +159,19 @@ export function isCommand(url) {
   try { return fs.realpathSync(process.argv[1]) === fileURLToPath(url); } catch { return false; }
 }
 
+// --name from argv: its value, or null when the flag is absent.
+// The second argument is argv, as build.mjs has always taken it.
+export function given(name, argv = process.argv) {
+  const i = argv.indexOf(`--${name}`);
+  return i < 0 ? null : argv[i + 1];
+}
+
+// Fallback only when --name is absent. A present flag with no value stays undefined.
+export function givenOr(name, fallback, argv = process.argv) {
+  const value = given(name, argv);
+  return value === null ? fallback : value;
+}
+
 function main(argv) {
   const files = []; let outFile = null;
   for (let i = 0; i < argv.length; i++) {

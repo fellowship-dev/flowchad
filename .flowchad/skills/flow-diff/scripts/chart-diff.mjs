@@ -13,7 +13,7 @@
 // Exit: 0 printed, 2 bad input. Node built-ins only.
 
 import fs from 'node:fs';
-import { MapError, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { MapError, given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { END, START, proposal, readFlowFiles, scoreFlows } from '../../flow-walk/scripts/flowfile.mjs';
 
 // GitHub renders ```mermaid in comments, classDef and class included. Transitions cannot be
@@ -224,13 +224,12 @@ export function sectionOf(beforeDir, afterDir, opts) {
 }
 
 function main(argv) {
-  const given = (n) => { const i = argv.indexOf(`--${n}`); return i < 0 ? null : argv[i + 1]; };
-  if (!given('before') || !given('after')) throw new MapError('usage: chart-diff.mjs --before <flows folder> --after <flows folder> [--json] [--most <chars>]');
+  if (!given('before', argv) || !given('after', argv)) throw new MapError('usage: chart-diff.mjs --before <flows folder> --after <flows folder> [--json] [--most <chars>]');
   if (argv.includes('--json')) {
-    process.stdout.write(`${JSON.stringify(diffFlows(readSide(given('before')), readSide(given('after'))), null, 1)}\n`);
+    process.stdout.write(`${JSON.stringify(diffFlows(readSide(given('before', argv)), readSide(given('after', argv))), null, 1)}\n`);
     return;
   }
-  process.stdout.write(sectionOf(given('before'), given('after'), { most: Number(given('most')) || MOST }) || 'No flow changed.\n');
+  process.stdout.write(sectionOf(given('before', argv), given('after', argv), { most: Number(given('most', argv)) || MOST }) || 'No flow changed.\n');
 }
 
 if (isCommand(import.meta.url)) {

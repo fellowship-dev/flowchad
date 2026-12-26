@@ -14,7 +14,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, givenOr, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 
 export const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1200, height: 800 } };
 // Where sides.mjs tries what a press comes to: on a phone the page of two builds keeps
@@ -130,8 +130,7 @@ async function boxed(browser, dir, out) {
 }
 
 async function main(argv) {
-  const given = (name, or) => { const i = argv.indexOf(`--${name}`); return i < 0 ? or : argv[i + 1]; };
-  const dir = given('page'); const out = given('out');
+  const dir = given('page', argv); const out = given('out', argv);
   if (!dir || !out) { process.stderr.write('usage: photograph.mjs --page <folder> --out <folder> [--name <words>]\n'); process.exitCode = 2; return; }
   const browser = await browserForScript(); fs.mkdirSync(out, { recursive: true });
   const states = new Map(); let missed = 0;
@@ -163,7 +162,7 @@ async function main(argv) {
   }
   const wrong = await boxed(browser, dir, out);
   await browser.close();
-  fs.writeFileSync(path.join(out, 'side.json'), `${JSON.stringify({ name: given('name', 'The mockup'), kind: 'drawing', states: [...states.values()] }, null, 2)}\n`);
+  fs.writeFileSync(path.join(out, 'side.json'), `${JSON.stringify({ name: givenOr('name', 'The mockup', argv), kind: 'drawing', states: [...states.values()] }, null, 2)}\n`);
   process.stdout.write(`${states.size} states picked at ${Object.keys(SIZES).length} sizes, ${missed} not reached\n`);
   if (missed || wrong) process.exitCode = 1;
 }

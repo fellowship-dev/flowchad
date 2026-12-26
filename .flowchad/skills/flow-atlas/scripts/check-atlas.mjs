@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 
 export const WIDTHS = [{ width: 375, height: 800 }, { width: 1440, height: 900 }];
 
@@ -39,12 +39,11 @@ export async function checkAtlas(browser, file, viewport, { out = null } = {}) {
 }
 
 async function main(argv) {
-  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
-  const file = given('file');
+  const file = given('file', argv);
   if (!file || !fs.existsSync(file)) { process.stderr.write('usage: check-atlas.mjs --file <atlas.html> [--out <folder>]\n'); process.exitCode = 2; return; }
   const browser = await browserForScript(); let bad = 0;
   for (const viewport of WIDTHS) {
-    const { wrong, links } = await checkAtlas(browser, file, viewport, { out: given('out') });
+    const { wrong, links } = await checkAtlas(browser, file, viewport, { out: given('out', argv) });
     process.stdout.write(`${viewport.width}: ${wrong.length ? `${wrong.length} wrong` : `fits, ${links} links land`}\n`);
     for (const w of wrong) process.stdout.write(`  ! ${w}\n`);
     bad += wrong.length;

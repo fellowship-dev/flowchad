@@ -108,6 +108,8 @@ test('the command writes the file from a folder of pictures, and says what is no
   assert.equal(short.status, 1, 'a state without its screen fails'); assert.match(short.stdout, /demo\.done: no screen of the proposal/);
   const bad = spawnSync(process.execPath, [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/mockup-atlas.mjs', import.meta.url)), '--flows', at.flows], { encoding: 'utf8' });
   assert.equal(bad.status, 2); assert.match(bad.stderr, /usage/);
+  const bare = spawnSync(process.execPath, [fileURLToPath(new URL('../.flowchad/skills/flow-atlas/scripts/mockup-atlas.mjs', import.meta.url)), '--flows'], { encoding: 'utf8' });
+  assert.equal(bare.status, 2); assert.match(bare.stderr, /usage/);
 });
 
 test('a gallery of builds still refuses an open decision without screens: exit 2, as before', () => {

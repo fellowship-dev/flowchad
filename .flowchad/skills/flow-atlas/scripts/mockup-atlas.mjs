@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { END, START, proposal, readFlowFiles } from '../../flow-walk/scripts/flowfile.mjs';
 import { slug } from '../../flow-mock/scripts/page.mjs';
 import { esc } from '../../flow-scan/scripts/page.mjs';
@@ -233,8 +233,7 @@ export function picturesIn(dir, shots) {
 }
 
 async function main(argv) {
-  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
-  const [flowDir, planFile, shotDir, out] = ['flows', 'plan', 'shots', 'out'].map(given);
+  const [flowDir, planFile, shotDir, out] = ['flows', 'plan', 'shots', 'out'].map((name) => given(name, argv));
   if (!flowDir || !planFile || !shotDir || !out) throw new AtlasError('usage: mockup-atlas.mjs --flows <folder> --plan <atlas.mjs> --shots <folder> --out <file.html>');
   const plan = await import(pathToFileURL(path.resolve(planFile)).href);
   const shots = JSON.parse(fs.readFileSync(path.join(shotDir, 'shots.json'), 'utf8'));

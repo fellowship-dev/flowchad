@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Script } from 'node:vm';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { dataIn } from '../../flow-diff/scripts/compare.mjs';
 import { buildId } from './page.mjs';
 import { apart } from './apart.mjs';
@@ -151,12 +151,11 @@ ${Object.entries(builds).map(([key, { app }]) => `<script>\nFLOW.app.${key} = ${
 }
 
 function main(argv) {
-  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? null : argv[i + 1]; };
-  if (!given('page') || !given('out')) throw new PackError('usage: one-file.mjs --page <folder> --out <file.html>');
-  const { html, warnings, states } = packPage(given('page'));
-  fs.mkdirSync(path.dirname(path.resolve(given('out'))), { recursive: true }); fs.writeFileSync(given('out'), html);
+  if (!given('page', argv) || !given('out', argv)) throw new PackError('usage: one-file.mjs --page <folder> --out <file.html>');
+  const { html, warnings, states } = packPage(given('page', argv));
+  fs.mkdirSync(path.dirname(path.resolve(given('out', argv))), { recursive: true }); fs.writeFileSync(given('out', argv), html);
   for (const text of warnings) process.stdout.write(`  ! ${text}\n`);
-  process.stdout.write(`${given('out')}: two builds and ${states} states in one file of ${(Buffer.byteLength(html) / 1e6).toFixed(1)} MB, ${warnings.length} warnings. photograph-one-file.mjs sees whether it shows what they show.\n`);
+  process.stdout.write(`${given('out', argv)}: two builds and ${states} states in one file of ${(Buffer.byteLength(html) / 1e6).toFixed(1)} MB, ${warnings.length} warnings. photograph-one-file.mjs sees whether it shows what they show.\n`);
 }
 
 if (isCommand(import.meta.url)) try { main(process.argv.slice(2)); } catch (e) { process.stderr.write(`one-file: ${e instanceof PackError ? e.message : e.stack}\n`); process.exitCode = 2; }

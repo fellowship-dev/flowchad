@@ -114,6 +114,8 @@ test('findings of other builds, unknown ones and pages of one build are refused,
   assert.throws(() => packPage(copy('one', (to) => index(to, (t) => t.replace('"compared":', '"other":')))), /not a page of two builds/); assert.throws(() => packPage(tmp), /not a page of two builds/);
   assert.throws(() => packPage(copy('older', (to) => index(to, (t) => t.replace('"builds":', '"was":')))), /does not say which builds/); assert.equal(fs.existsSync(path.join(tmp, 'x.html')), false);
   const good = run(dir, path.join(tmp, 'deep/x.html')); assert.equal(good.status, 0, good.stderr); assert.match(good.stdout, /two builds and \d+ states in one file of 0\.\d MB, 0 warnings/); assert.equal(fs.readFileSync(path.join(tmp, 'deep/x.html'), 'utf8'), packed.html);
+  const missing = spawnSync(process.execPath, [script, '--page', dir], { encoding: 'utf8' });
+  assert.equal(missing.status, 2); assert.match(missing.stderr, /usage/);
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

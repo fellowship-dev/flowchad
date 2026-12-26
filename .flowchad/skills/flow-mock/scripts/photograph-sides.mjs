@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { browserForScript } from '../../flow-walk/scripts/browser.mjs';
-import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
+import { given, isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 import { SIZES, serve } from './photograph.mjs';
 
 export const POLICY = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self'; connect-src 'none'; form-action 'none'";
@@ -39,8 +39,7 @@ export const app = (host, key) => host.frameLocator(`[data-side=${key}] iframe`)
 const lands = async (host, id) => { const out = {}; for (const key of ['before', 'after']) out[key] = (await side(host, key).getAttribute('data-states')).split(' ').includes(id); return out; };
 
 async function main(argv) {
-  const given = (name) => { const i = argv.indexOf(`--${name}`); return i < 0 ? undefined : argv[i + 1]; };
-  const [dir, out] = [given('page'), given('out')];
+  const [dir, out] = [given('page', argv), given('out', argv)];
   if (!dir || !out) { process.stderr.write('usage: photograph-sides.mjs --page <folder> --out <folder>\n'); process.exitCode = 2; return; }
   const browser = await browserForScript(); fs.mkdirSync(out, { recursive: true }); const { url, close } = await serve(path.resolve(dir), POLICY);
   let wrong = 0; let done = 0; let missed = 0; const no = (text) => { wrong++; process.stdout.write(`  ! ${text}\n`); }; const shot = (page, name) => page.screenshot({ path: path.join(out, `${name}.png`) });
