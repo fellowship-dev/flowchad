@@ -185,6 +185,7 @@ function asyncThunk(m, type, make, o, at) {
     const p = m.later(false, () => (isFn(make) ? m.callValue(make, [arg, api], node, null) : UNDEF));
     if (p.s === 'pending') { if (guarded) m.write(busy, true); return p; }
     const got = m.settle(p.v); const meta = (status) => obj({ arg, requestStatus: lit(status), rejectedWithValue: bool(!!got.rejects) });
+    if (p.s === 'ok' && !got.rejects) m.note('fulfilled', { key: fulfilled.action, val: got, node }); // the reducers are given it, whether or not it is the answer
     if (p.s === 'ok' && !got.rejects) return { ...ok(obj({ type: lit(fulfilled.action), payload: p.v, meta: meta('fulfilled') }), p.f), unwrap: ok(p.v, p.f) };
     const payload = got.rejects ? m.get(got, 'payload') : UNDEF;
     const act = obj({ type: lit(rejected.action), payload, error: got.rejects ? obj({ message: lit('Rejected') }) : p.v, meta: meta('rejected') });

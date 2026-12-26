@@ -1920,6 +1920,31 @@ test('one read behind two presses, one of which leaves the page waiting: the sen
   for (const press of [two, two.toReversed()]) assert.match(only(app(TIMED(press.join('\n')), AXIOS), 'quiet-read').says, /^If “best songs” cannot be loaded, nothing on the screen says so\. It runs after 2 different actions/);
 });
 
+// A read inside a Redux thunk that catches its own failure: Redux then takes the thunk for done, and gives what it hands back to the store where the answer would go.
+const REFRESH = (swallow) => ({
+  'src/api.ts': TIMED('')['src/api.ts'].replace(/export const songsPer.*\n/, "export const me = () => api.get('/me'); export const hide = (id) => api.post('/hide', { id });\n"),
+  'src/store.ts': `import { createAsyncThunk, createReducer } from '@reduxjs/toolkit';\nimport { me, hide } from './api';\nexport const refresh = createAsyncThunk('user/refresh', async () => { try { const { data } = await me(); return data.user; } catch (e) { console.error(e); } ${swallow} });\nexport const hideOne = createAsyncThunk('user/hide', async (id, api) => { try { await hide(id); await api.dispatch(refresh()); } catch (e) { alert('Could not hide it'); } });\nexport default createReducer({ user: null }, (builder) => { builder.addCase(refresh.fulfilled, (state, { payload }) => { state.user = payload; }); });`,
+  'src/Hide.tsx': `import { useDispatch } from 'react-redux';\nimport { hideOne } from './store';\nexport function Hide() { const dispatch = useDispatch(); return <button onClick={() => dispatch(hideOne(1))}>Hide</button>; }` });
+test('a thunk that catches the failure of a read and hands the store something else: the page is not said to keep what it had', ({ app }) => {
+  for (const back of ['return null;', 'return { name: "" };']) assert.equal(only(app(REFRESH(back), { ...REDUX, ...AXIOS }), 'quiet-read').says, 'Pressing “Hide” can go well while loading “me” fails, and nothing on the screen says so.', back);
+  assert.equal(only(app(REFRESH(''), { ...REDUX, ...AXIOS }), 'quiet-read').says, 'Pressing “Hide” can go well while loading “me” fails: the page keeps what it had and nothing says so.');
+});
+test('a state the answer would go to, emptied when the read fails: the page is not said to keep what it had', ({ app }) => {
+  const api = "export const songsPer = () => api.post('/songs_per'); export const getBestSongs = () => api.get('/top/songs');"; const save = "try { await songsPer(); } catch { alert('Could not count them'); return; }";
+  const after = (then) => only(app(TIMED(RUN(`${save} try { const { data } = await getBestSongs(); setRows(data); } catch { ${then} }`, 'Refresh'), api), AXIOS), 'quiet-read').says; const start = 'Pressing “Refresh” can go well while loading “songs” fails';
+  assert.equal(after('setRows([]);'), `${start}, and nothing on the screen says so.`); assert.equal(after(''), `${start}: the page keeps what it had and nothing says so.`);
+  assert.equal(only(app(TIMED(RUN('setRows([]); const { data } = await getBestSongs(); setRows(data);')), AXIOS), 'quiet-read').says, SILENT('best songs')); // emptied before it was asked for
+});
+// A function of its own file that sends one request, and what it does when that fails.
+const LEAVE = (body) => ({ 'src/leave.ts': `export const leaveRoom = async (room) => { ${body} };`, 'src/Room.tsx': "import { leaveRoom } from './leave';\nexport function Room({ room }) { return <button onClick={() => leaveRoom(room)}>Leave</button>; }" });
+const UNSUBSCRIBE = "await fetch('/api/members/me', { method: 'DELETE' })"; const GOES_ON = '“leave room” goes on when a request it sends fails, and nothing on the screen says so. It runs after pressing “Leave”.'; const AS_IF = '“leave room” can fail without a word: the person goes on as if it had worked. It runs after pressing “Leave”.';
+test('a function that catches the failure of a write and does the rest all the same is not said to have failed', ({ app }) => {
+  for (const body of [`${UNSUBSCRIBE}.catch(() => undefined); await room.close();`, `try { ${UNSUBSCRIBE}; } catch {} await room.close();`, `if (room.open) { try { ${UNSUBSCRIBE}; } catch (e) { console.error(e); } } return room.close();`]) assert.equal(only(app(LEAVE(body)), 'quiet').says, GOES_ON, body);
+});
+test('a function with nothing left to do after the write, or that stops there, fails without a word', ({ app }) => {
+  for (const body of [`${UNSUBSCRIBE}.catch(() => undefined);`, `await room.close(); ${UNSUBSCRIBE}.catch(() => undefined);`, `try { ${UNSUBSCRIBE}; } catch { return; } await room.close();`, `if (room.open) { ${UNSUBSCRIBE}.catch(() => undefined); } else { await room.close(); }`, `${UNSUBSCRIBE}.catch(() => undefined); const later = async () => { await room.close(); };`]) assert.equal(only(app(LEAVE(body)), 'quiet').says, AS_IF, body);
+});
+
 test('“Saved” is true when the write went well and only the reading after it did not', ({ app }) => {
   const page = (first) => `import { toast } from 'sonner';
 export const Cup = () => <button onClick={async () => { ${first} await fetch('/api/cups').catch(() => {}); toast.success('Saved the cup'); }}>Save cup</button>;`; const deps = { react: '19', sonner: '2' };
