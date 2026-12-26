@@ -7,6 +7,7 @@
 // at a time can be told to fail, to answer "none", or to stay unanswered; the
 // path that reaches it is the one followed.
 import { spot, visit } from './source.mjs';
+import { Lent } from './lent.mjs';
 import { LOCAL, OUTSIDE, READS, REMOTE, callUnknown, external, globalValue, last, madeSo, member, settleClient, tableCells } from './library.mjs';
 
 export const lit = (v) => ({ k: 'lit', v });
@@ -47,6 +48,7 @@ function holds(v, seen = new Set(), deep = 0) { // each value is looked at once,
   const of = v.k === 'cond' ? [v.a, v.b] : v.k === 'arr' ? v.items : v.k === 'spread' || v.k === 'promise' ? [v.v] : v.k === 'obj' ? [...v.props.values()].map((s) => s.v) : [];
   return of.some((x) => holds(x, seen, deep + 1));
 }
+const rejects = (v) => (v.k === 'promise' ? v.s === 'fail' : v.k === 'cond' && (rejects(v.a) || rejects(v.b))); // on one side at least
 const nullish = (v) => v.k === 'lit' && v.v == null;
 export const called = (node) => {
   const c = node?.callee ?? node;
@@ -226,6 +228,7 @@ export class Machine {
     this.clients = []; this.telling = new Set(); /* what a package made with a function that may show a failure */ this.tellers = new Map(); /* function -> may it */ this.touched = null; this.frames = []; this.maker = null; /* the frame of the component whose code is running: what it makes is its own, whoever calls or draws it */
     this.cases = new Set(); // what a Redux slice reduces: action types, and matchers
     this.ran = new Set(); // every call that was worked through
+    this.ended = new Set(); // functions the failure put an end to: they threw it, or gave back a promise it rejects
     this.dropped = []; // statements of a file given up as too large, and where a conditional that held code was
     this.top = null; // the statement of a file being read, while it is
     this.bulk = 0; // the size of the conditionals met under a short name, since either() last asked
@@ -234,6 +237,7 @@ export class Machine {
     this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
     this.provided = false; // every provider has been drawn once, so what they give is settled
+    this.lent = new Lent(this); // what is called after a failure and other code sets
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
   }
 
@@ -433,8 +437,10 @@ export class Machine {
     if (slot.get) return slot.get();
     if (slot.state) return this.readState(slot);
     if (slot.top) this.reads?.add(slot);
+    if (slot.top && slot.v && this.failed.v) return this.lent.value(slot.v, name.split(':').pop(), { slot });
     return slot.v === undefined ? sym(name) : slot.v;
   }
+  answering() { return this.hooking && this.failed.v; } // an interceptor is at work on a failure
   readState(slot) { this.reads?.add(slot); return slot.v !== null ? slot.v : this.starts(slot) ? slot.init : slot.sym ?? (slot.sym = sym(slot.key)); }
   setState(slot, v, node) { this.write(slot, v); this.note('state', { slot, val: v, node }); }
 
@@ -861,11 +867,11 @@ export class Machine {
       case 'cond': { const side = (x) => () => { x = this.settle(x); return nullish(x) ? UNDEF : this.get(x, name, node); }; return this.choose(v.c, side(v.a), side(v.b)); }
       case 'obj': {
         const s = v.props.get(String(name));
-        if (s) { if (s.from) return this.read(s, name); const x = this.readSlot(s); return x === undefined ? UNDEF : x; }
-        return v.open ? this.prop(v.id || 'object', name) : v.cls && member(this, v, name, node) || UNDEF;
+        if (s) { if (s.from) return this.read(s, name); const x = this.readSlot(s) ?? UNDEF; return this.failed.v ? this.lent.value(x, String(name), { of: v }) : x; }
+        return v.open ? this.prop(v.id || 'object', name) : v.cls && member(this, v, name, node) || (this.failed.v ? this.lent.value(UNDEF, String(name), { of: v }) : UNDEF);
       }
       case 'ns': return this.exported(v.mod, String(name));
-      case 'fn': return v.props?.get(String(name))?.v ?? member(this, v, name, node) ?? UNDEF;
+      case 'fn': { const x = v.props?.get(String(name))?.v ?? member(this, v, name, node) ?? UNDEF; return this.failed.v ? this.lent.value(x, String(name), { of: v }) : x; }
       case 'sym': return member(this, v, name, node) ?? this.prop(v.id, name, v);
       default: return member(this, v, name, node) ?? sym(`${this.ser(v)}.${String(name)}`);
     }
@@ -873,7 +879,7 @@ export class Machine {
   prop(id, name, of = {}) { const s = this.heap.get(`${id}.${String(name)}`); if (s) this.reads?.add(s); if (s && s.v !== null) return s.v;
     if (of.whole && of.from && of.from !== 'axios' && !/^(?:message|name|stack|cause)$/.test(String(name))) return MISSING; // a plain error, given nothing more
     if (of.err && /^the error\b/.test(id) && /^(?:status|statusCode|httpStatus)$/.test(String(name))) return BROKEN;
-    return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && (/^(?:message|name|stack)$/.test(String(name)) || (of.from === 'axios' && name === 'config')) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
+    return sym(`${id}.${String(name)}`, { ...(of.err ? { err: true } : {}), ...(of.whole && (/^(?:message|name|stack)$/.test(String(name)) || (of.from === 'axios' && name === 'config')) ? { t: true } : {}), ...(of.bad ? { bad: true } : {}), ...(of.lent ? { lent: true } : {}), ...(of.full && name === 'length' ? { t: true, pos: true } : {}) }); }
   crash(v, name, node) { throw new Thrown(ERROR, { node, name }); }
 
   assign(target, v, env) {
@@ -963,16 +969,28 @@ export class Machine {
       return !c ? UNDEF : c.t === 'maybe' ? this.either(c.c, c.v, UNDEF) : c.v ?? UNDEF;
     };
     try {
-      if (!n.async) return run();
+      if (!n.async) { const v = run(); if (v.k === 'promise' && v.f && v.s === 'fail') this.ended.add(n); return v; }
       let p;
-      try { const v = run(); p = v.k === 'promise' ? this.flat(v) : ok(v); p = { ...p, f: p.f || (this.failed.v && !was) }; } catch (e) {
+      try {
+        // Run where something has failed before, it may well go right: what it might refuse is not taken for a throw, but where an interceptor is given that failure.
+        const v = run(); p = was && v.k !== 'promise' && !(this.answering() && args.some((a) => this.ser(a).includes(ERROR.id))) ? ok(v) : this.promised(v); p = { ...p, f: p.f || (this.failed.v && !was) };
+      } catch (e) {
         if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), f: this.failed.v || e.value.id === ERROR.id, crash: e.crash, at: e.at }; else throw e;
       }
-      this.write(this.failed, was);
+      this.write(this.failed, was); if (p.f && p.s === 'fail') this.ended.add(n);
       return p;
-    } finally { this.active.set(n, busy); this.stack.pop(); this.depth--; this.maker = maker; }
+    } catch (e) { if (e instanceof Thrown && this.failed.v) this.ended.add(n); throw e; } finally { this.active.set(n, busy); this.stack.pop(); this.depth--; this.maker = maker; }
   }
   flat(p) { while (p.k === 'promise' && p.v.k === 'promise') p = { ...p.v, f: p.f || p.v.f }; return p; }
+  // What a function gives back, as one promise. Where a side of a condition gives a rejected one, it is as if it had thrown (see `choose`).
+  promised(v) {
+    if (v.k === 'promise') return this.flat(v);
+    if (!rejects(v)) return ok(v);
+    v = this.settle(v); if (v.k !== 'cond') return this.promised(v);
+    const [a, b] = [this.promised(v.a), this.promised(v.b)]; const waits = [a, b].find((p) => p.s === 'pending'); if (waits) return waits;
+    if (a.s !== b.s) return (a.s === 'fail') === !!this.failed.v ? a : b;
+    return { ...a, v: this.either(v.c, a.v, b.v), f: a.f || b.f };
+  }
 
   make(node, env) {
     const c = this.settle(this.eval(node.callee, env)); const args = this.args(node, env);
@@ -1020,7 +1038,10 @@ export class Machine {
   later(failed, run) { // what a .then or .catch is given, at its own time
     const was = this.failed.v; this.write(this.failed, failed || was);
     let p;
-    try { const v = run(); p = v.k === 'promise' ? this.flat(v) : ok(v); p = { ...p, f: p.f || failed }; } catch (e) { if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), crash: e.crash }; else throw e; }
+    try {
+      // As in `callFn`: run where something has failed before, and giving back nothing of that failure, it may well go right.
+      const v = run(); p = was && !failed && v.k !== 'promise' && !this.ser(v).includes(ERROR.id) ? ok(v) : this.promised(v); p = { ...p, f: p.f || failed };
+    } catch (e) { if (e instanceof Paused) p = PENDING; else if (e instanceof Thrown) p = { ...fail(e.value), crash: e.crash }; else throw e; }
     this.write(this.failed, was);
     return p;
   }

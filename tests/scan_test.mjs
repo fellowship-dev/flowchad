@@ -1799,6 +1799,169 @@ export default function Cup() { const [error, setError] = useState(null); const 
   put('src/Cup.tsx', page('')); r = scan(); assert.ok(r.findings.some((f) => /Save cup/.test(f.says)), JSON.stringify(r.unsure));
 });
 
+// An axios client whose interceptor does `fail` with every failure, and two pages that send through it: `caught` is what their own catch does.
+const THROUGH = (fail, caught = '', more = '') => { const page = (name) => `import { toast } from 'sonner'; import { api } from './api';
+export const ${name} = () => <button onClick={async () => { try { await api.post('/${name}', {}); toast.success('Saved the ${name}'); } catch (e) { ${caught} } }}>Save ${name}</button>;`;
+  return { 'src/api.ts': `import axios from 'axios'; import { toast } from 'sonner'; export const api = axios.create({});\n${more}api.interceptors.response.use((r) => r, ${fail});\n`, 'src/Cup.tsx': page('Cup'), 'src/Mug.tsx': page('Mug') }; };
+const WHY = '// a request that was called off must not look like a lost server\n'; const AXIOS = { react: '19', axios: '1', sonner: '2' };
+const PASSED_ON = {
+  'on its last line': `(error) => { ${WHY} return Promise.reject(error); }`,
+  'as all it does': `(error) => /* the page that asked tells of it */ Promise.reject(error)`,
+  'on each of its ways, as a new error': `(error) => { ${WHY} if (axios.isCancel(error)) return Promise.reject(new Error('off')); if (error.code === 'ECONNABORTED') return Promise.reject(new Error('too slow')); return Promise.reject(new Error(error.message || 'failed')); }`,
+  'on each of its ways, async': `async (error) => { ${WHY} if (error.config.slow) return Promise.reject(new Error('too slow')); return Promise.reject(error); }`,
+  'once it has signed in again after a 401': `async (error) => { ${WHY} const was = error.config; if (error.response?.status === 401 && !was.again) { was.again = true; try { await api.post('/refresh'); return api(was); } catch (e) { return Promise.reject(e); } } return Promise.reject(error); }`,
+  'by a throw on one way': `(error) => { ${WHY} if (error.config.slow) throw new Error('too slow'); return Promise.reject(error); }`,
+};
+for (const [how, fail] of Object.entries(PASSED_ON)) test(`an axios interceptor that hands the failure on, ${how}: each page that says nothing is named, one that tells is not`, ({ app, scan }) => {
+  const found = app(THROUGH(fail), AXIOS); const r = scan(); assert.deepEqual(found.map((f) => [f.file, f.kind]).sort(), [['src/Cup.tsx', 'quiet'], ['src/Mug.tsx', 'quiet']], JSON.stringify([found, r.aside].map((l) => l.map((f) => f.says)))); assert.deepEqual(r.aside, []);
+  none(app(THROUGH(fail, "toast.error('That did not work');"), AXIOS)); assert.deepEqual(scan().aside, []);
+});
+test('an axios interceptor that asks again on a condition nobody can settle, and else hands the failure on: a doubt at each page that says nothing', ({ app, scan }) => {
+  const fail = `(error) => { ${WHY} if (error.config.again) return api(error.config); return Promise.reject(error); }`; none(app(THROUGH(fail), AXIOS));
+  const r = scan(); for (const f of ['src/Cup.tsx', 'src/Mug.tsx']) assert.ok(r.unsure.some((u) => u.where.some((w) => w.startsWith(f))), JSON.stringify(r.unsure));
+  none(app(THROUGH(fail, "toast.error('That did not work');"), AXIOS));
+});
+test('an axios interceptor that tells and hands the failure on: nothing to say', ({ app, scan }) => {
+  for (const tell of ["toast.error('That did not work');", "if (error.response?.status === 500) toast.error('The server broke'); else toast.error('No connection');"]) {
+    none(app(THROUGH(`(error) => { ${WHY} ${tell} if (error.config.slow) return Promise.reject(new Error('too slow')); return Promise.reject(error); }`), AXIOS)); assert.deepEqual(scan().aside, [], tell);
+  }
+});
+test('an axios interceptor that keeps the failure to itself, and says why: one line, set apart', ({ app, scan }) => {
+  for (const end of ['', 'return null;', "if (error.config.slow) return null; return undefined;"]) {
+    const files = THROUGH(`(error) => { ${WHY} ${end} }`, "toast.error('That did not work');"); for (const f of ['src/Cup.tsx', 'src/Mug.tsx']) files[f] = files[f].replace(/toast\.success\(.*?\);/, '');
+    none(app(files, AXIOS)); assert.deepEqual(scan().aside.map((f) => f.file), ['src/api.ts'], end);
+  }
+});
+test('two axios clients with one interceptor that hands the failure on: each page is judged by itself', ({ app }) => {
+  const files = THROUGH('fail', '', `const fail = (error) => { ${WHY} if (error.config.slow) return Promise.reject(new Error('too slow')); return Promise.reject(error); };\nexport const other = axios.create({}); other.interceptors.response.use((r) => r, fail);\n`);
+  files['src/Mug.tsx'] = files['src/Mug.tsx'].replace('{ api }', '{ other }').replace('api.post', 'other.post').replace('catch (e) {', "catch (e) { toast.error('That did not work');");
+  assert.deepEqual(app(files, AXIOS).map((f) => [f.file, f.kind]), [['src/Cup.tsx', 'quiet']]);
+});
+// The interceptor calls what another file puts in its hands: `kept` holds it in api.ts, `call` is what the interceptor does with it, `root` is what the app's root does.
+const SET = 'let show = null; export const setShow = (f) => { show = f; };'; const SHOW = 'if (show) show(error.message);';
+const LENT = (kept, call, root) => ({ ...THROUGH(`(error) => { ${WHY} ${call} return Promise.reject(error); }`, '', `${kept}\n`),
+  'src/Root.tsx': `import React, { useEffect } from 'react'; import { toast } from 'sonner'; import * as api from './api'; import { Cup } from './Cup'; import { Mug } from './Mug';\nconst quiet = (m) => { console.error('request failed', m); };\nexport default function Root() { ${root} return <main><Cup /><Mug /></main>; }` });
+const TOLD_THERE = {
+  'through a setter': [SET, SHOW, 'useEffect(() => { api.setShow((m) => toast.error(m)); }, []);'],
+  'through a setter, taken back when the root leaves': [SET, 'show?.(error.message);', 'useEffect(() => { api.setShow((m) => toast.error(m)); return () => api.setShow(null); }, []);'],
+  'by a state of the root': [SET, SHOW, 'const [text, setText] = useState(null); useEffect(() => { api.setShow(setText); }, []); if (text) return <p>{text}</p>;'],
+  'by a function of the root that sets a state': [SET, SHOW, 'const [text, setText] = useState(null); useEffect(() => { api.setShow((m) => setText(m)); }, []); if (text) return <p>{text}</p>;'],
+  'as a thing with methods': ['let ui; export function setUi(x) { ui = x; }', 'ui?.fail(error.message);', 'const mine = useUi(); useEffect(() => { api.setUi(mine); }, []);'],
+  'as a field of an object': ['export const bridge = { show: null };', 'if (bridge.show) bridge.show(error.message);', 'useEffect(() => { api.bridge.show = (m) => toast.error(m); }, []);'],
+  'through a method that keeps it': ['export const bridge = { show: null, set(f) { this.show = f; } };', 'bridge.show?.(error.message);', 'useEffect(() => { api.bridge.set((m) => toast.error(m)); }, []);'],
+  'in place of one that does nothing': ['let show = () => {}; export const setShow = (f) => { show = f; };', 'show(error.message);', 'useEffect(() => { api.setShow((m) => toast.error(m)); }, []);'],
+  'under another name, by a setter taken out of its file': [SET, 'const tell = show; tell?.(error.message);', 'const { setShow } = api; useEffect(() => { setShow((m) => toast.error(m)); }, []);'],
+  'as a field of a class': ['export class Bus { static show = null; }', 'Bus.show?.(error.message);', 'useEffect(() => { api.Bus.show = (m) => toast.error(m); }, []);'],
+  'among functions in an object': ['let on = {}; export const setOn = (all) => { on = all; };', 'on.error?.(error.message);', 'useEffect(() => { api.setOn({ error: (m) => toast.error(m) }); }, []);'],
+  'in a list made anew each time': ['let listeners = []; export const listen = (f) => { listeners = [...listeners, f]; };', 'for (const f of listeners) f(error.message);', 'useEffect(() => { api.listen((m) => toast.error(m)); }, []);'],
+  'in a list of listeners': ['const listeners = []; export const listen = (f) => { listeners.push(f); };', 'listeners.forEach((f) => f(error.message));', 'useEffect(() => { api.listen((m) => toast.error(m)); }, []);'],
+};
+const doubted = (r) => ['src/Cup.tsx', 'src/Mug.tsx'].every((f) => r.unsure.some((u) => /passed on to code/.test(u.why) && u.where.some((w) => w.startsWith(f))));
+for (const [how, [kept, call, root]] of Object.entries(TOLD_THERE)) test(`an axios interceptor that tells by what another file gave it, ${how}: a doubt at each page that says nothing`, ({ app, scan }) => {
+  none(app(LENT(kept, call, root.replaceAll('useState(', 'React.useState(')), AXIOS)); const r = scan(); assert.ok(doubted(r), JSON.stringify(r.unsure)); assert.deepEqual(r.aside, []);
+});
+const NOT_THERE = {
+  'nobody sets it': [SET, SHOW, ''],
+  'only ever null': [SET, SHOW, 'useEffect(() => { api.setShow(null); }, []);'],
+  'a function that only logs, written there': [SET, SHOW, "useEffect(() => { api.setShow((m) => console.error('request failed', m)); return () => api.setShow(null); }, []);"],
+  'a function that only logs, by its name': [SET, SHOW, 'useEffect(() => { api.setShow(quiet); }, []);'],
+  'a field with a function that only logs': ['export const bridge = { show: null };', 'if (bridge.show) bridge.show(error.message);', 'useEffect(() => { api.bridge.show = quiet; }, []);'],
+  'one that only logs, in place of one that does nothing': ['let show = () => {}; export const setShow = (f) => { show = f; };', 'show(error.message);', 'useEffect(() => { api.setShow(quiet); }, []);'],
+  'a list of functions that only log, some taken out again': ['let listeners = []; export const listen = (f) => { listeners.push(f); return () => { listeners = listeners.filter((x) => x !== f); }; };', 'listeners.forEach((f) => f(error.message));', 'useEffect(() => api.listen(quiet), []);'],
+  'one it calls only when the sign-in has run out': ['let out = null; export const setOut = (f) => { out = f; };', 'if (error.response?.status === 401) out?.();', 'useEffect(() => { api.setOut(() => toast.error("Signed out")); }, []);'],
+  'one it never calls': [`${SET} export const say = (m) => { if (show) show(m); };`, "console.error('request failed', error);", 'useEffect(() => { api.setShow((m) => toast.error(m)); }, []);'],
+  'a token, which is no function': ['let token = null; export const setToken = (t) => { token = t; };', "if (token) console.error('request failed with a token');", "useEffect(() => { api.setToken(localStorage.getItem('token')); }, []);"],
+};
+for (const [how, [kept, call, root]] of Object.entries(NOT_THERE)) test(`an axios interceptor that tells nobody by what another file may give it, ${how}: each page that says nothing is named`, ({ app }) => {
+  const found = app(LENT(kept, call, root), AXIOS); assert.deepEqual(found.map((f) => [f.file, f.kind]).sort(), [['src/Cup.tsx', 'quiet'], ['src/Mug.tsx', 'quiet']], JSON.stringify(found.map((f) => f.says)));
+});
+test('an async helper that may reject, run in the `catch` before the message, does not hide the message', ({ app }) => {
+  const page = (then) => `import { toast } from 'sonner'; async function tidy(id) { if (!id) return Promise.reject(new Error('no draft')); return localStorage.removeItem(id); }
+export const Cup = ({ draft }) => <button onClick={async () => { try { const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) throw new Error('refused'); toast.success('Saved the cup'); } catch (e) { await tidy(draft); ${then} } }}>Save cup</button>;`;
+  none(app({ 'src/Cup.tsx': page("toast.error('That did not work');") }, AXIOS)); only(app({ 'src/Cup.tsx': page('') }, AXIOS), 'quiet');
+});
+const MAY_REJECT = {
+  'on a condition in its `.then`': "const lock = () => Promise.resolve(localStorage.getItem('draft')); const tidy = (id) => lock().then((k) => { if (k !== id) return Promise.reject(new Error('no draft')); return k; });",
+  'on a condition in the `.then` of an async one': "const lock = async () => localStorage.getItem('draft'); async function tidy(id) { return lock().then((k) => (k === id ? k : Promise.reject(new Error('no draft')))); }",
+  'on a condition, given the failure': "async function tidy(id, e) { if (!id) return Promise.reject(e); console.error(e); }",
+};
+for (const [how, helper] of Object.entries(MAY_REJECT)) test(`a helper that may reject ${how}, run in the \`catch\` before the message, does not hide the message`, ({ app }) => {
+  const page = (then) => `import { toast } from 'sonner'; ${helper}
+export const Cup = ({ draft }) => <button onClick={async () => { try { const r = await fetch('/api/cups', { method: 'POST' }); if (!r.ok) throw new Error('refused'); toast.success('Saved the cup'); } catch (e) { await tidy(draft, e); ${then} } }}>Save cup</button>;`;
+  none(app({ 'src/Cup.tsx': page("toast.error('That did not work');") }, AXIOS)); only(app({ 'src/Cup.tsx': page('') }, AXIOS), 'quiet');
+});
+test('an axios interceptor that runs such a helper and then tells: nothing to say', ({ app }) => {
+  none(app(THROUGH("async (error) => { await tidy(); toast.error('That did not work'); return Promise.reject(error); }", '', "const lock = async () => localStorage.getItem('draft'); const tidy = () => lock().then((k) => (k ? k : Promise.reject(new Error('no draft'))));\n"), AXIOS));
+});
+test('an answer an axios interceptor refuses in one case is a good one in a run where all is well', ({ app }) => {
+  const files = THROUGH('(error) => Promise.reject(error)', "toast.error('That did not work');"); files['src/api.ts'] = files['src/api.ts'].replace('(r) => r,', "(r) => { if (r.data.code !== 0) return Promise.reject(new Error(r.data.message)); return r.data; },");
+  none(app(files, AXIOS));
+});
+
+// A press that reads through a function of api.ts which hands the failure on. `press` is what its handler does; the page shows how long each took.
+const TIMED = (press, api = "export const songsPer = () => api.get('/songs_per'); export const getBestSongs = () => api.get('/top/songs');") => ({
+  'src/api.ts': `import axios from 'axios'; export const api = axios.create({});\napi.interceptors.response.use((r) => r, (error) => { if (error.response?.status === 401) window.location.pathname = '/login'; return Promise.reject(error); });\n${api}\n`,
+  'src/Bench.tsx': `${HOOKS}import { songsPer, getBestSongs } from './api';\nexport function Bench() { const [took, setTook] = useState({}); const [rows, setRows] = useState([]); const [tab, setTab] = useState('all'); return <div>${press}<b>{tab}</b><p>{took.one === -1 ? <i>Loading...</i> : took.one ? took.one + ' ms' : null}</p><ul>{rows.map((r) => <li key={r.id}>{r.name}</li>)}</ul></div>; }` });
+const RUN = (body, name = 'Run') => `<button onClick={async () => { ${body} }}>${name}</button>`; const WAIT = 'setTook((was) => ({ ...was, one: -1 }));'; const TOOK = 'setTook((was) => ({ ...was, one: 12 }));';
+const KEEPS = (what, after = 'It runs after pressing “Run”.') => `If “${what}” cannot be loaded, the page keeps what it had, or stays empty, and nothing says so. ${after}`; const SILENT = (what, after = 'It runs after pressing “Run”.') => `If “${what}” cannot be loaded, nothing on the screen says so. ${after}`;
+test('a read that fails and is caught by nobody: what the press set for the wait stays, so the page is not said to keep what it had, nor the function to go on', ({ app }) => {
+  for (const [ask, what] of [['songsPer', 'songs_per'], ['getBestSongs', 'best songs']]) assert.equal(only(app(TIMED(RUN(`${WAIT} const { data } = await ${ask}(); setRows(data); ${TOOK}`)), AXIOS), 'quiet-read').says, SILENT(what));
+});
+test('the same read with nothing set for the wait, or with it put back: the page keeps what it had', ({ app }) => {
+  for (const body of ['const { data } = await ASK(); setRows(data);', `${WAIT} try { const { data } = await ASK(); setRows(data); } finally { setTook({}); }`, "setTab('songs'); const { data } = await ASK(); setRows(data);"])
+    for (const [ask, what] of [['songsPer', 'songs_per'], ['getBestSongs', 'best songs']]) assert.equal(only(app(TIMED(RUN(body.replace('ASK', ask))), AXIOS), 'quiet-read').says, KEEPS(what), body);
+});
+test('a function that catches the failure of a read itself goes on without it, and the sentence says so', ({ app }) => {
+  const api = "export const getBestSongs = () => null; export const songsPer = async () => { let r = { data: [] }; try { r = await api.get('/songs_per'); } catch {} return r; };";
+  assert.equal(only(app(TIMED(RUN('const { data } = await songsPer(); setRows(data);'), api), AXIOS), 'quiet-read').says, '“songs per” goes on without “songs_per” when it cannot be loaded, and nothing says that anything is missing. It runs after pressing “Run”.');
+});
+test('one read behind two presses, one of which leaves the page waiting: the sentence holds for both', ({ app }) => {
+  const two = [RUN('const { data } = await getBestSongs(); setRows(data);'), RUN(`${WAIT} const { data } = await getBestSongs(); setRows(data); ${TOOK}`, 'Time it')];
+  for (const press of [two, two.toReversed()]) assert.match(only(app(TIMED(press.join('\n')), AXIOS), 'quiet-read').says, /^If “best songs” cannot be loaded, nothing on the screen says so\. It runs after 2 different actions/);
+});
+
+// A read inside a Redux thunk that catches its own failure: Redux then takes the thunk for done, and gives what it hands back to the store where the answer would go.
+const REFRESH = (swallow) => ({
+  'src/api.ts': TIMED('')['src/api.ts'].replace(/export const songsPer.*\n/, "export const me = () => api.get('/me'); export const hide = (id) => api.post('/hide', { id });\n"),
+  'src/store.ts': `import { createAsyncThunk, createReducer } from '@reduxjs/toolkit';\nimport { me, hide } from './api';\nexport const refresh = createAsyncThunk('user/refresh', async () => { try { const { data } = await me(); return data.user; } catch (e) { console.error(e); } ${swallow} });\nexport const hideOne = createAsyncThunk('user/hide', async (id, api) => { try { await hide(id); await api.dispatch(refresh()); } catch (e) { alert('Could not hide it'); } });\nexport default createReducer({ user: null }, (builder) => { builder.addCase(refresh.fulfilled, (state, { payload }) => { state.user = payload; }); });`,
+  'src/Hide.tsx': `import { useDispatch } from 'react-redux';\nimport { hideOne } from './store';\nexport function Hide() { const dispatch = useDispatch(); return <button onClick={() => dispatch(hideOne(1))}>Hide</button>; }` });
+test('a thunk that catches the failure of a read and hands the store something else: the page is not said to keep what it had', ({ app }) => {
+  for (const back of ['return null;', 'return { name: "" };']) assert.equal(only(app(REFRESH(back), { ...REDUX, ...AXIOS }), 'quiet-read').says, 'Pressing “Hide” can go well while loading “me” fails, and nothing on the screen says so.', back);
+  assert.equal(only(app(REFRESH(''), { ...REDUX, ...AXIOS }), 'quiet-read').says, 'Pressing “Hide” can go well while loading “me” fails, and nothing on the screen says so.'); // `state.user = undefined`
+  const thrown = REFRESH(''); thrown['src/store.ts'] = thrown['src/store.ts'].replace('console.error(e); }', 'console.error(e); throw e; }');
+  assert.equal(only(app(thrown, { ...REDUX, ...AXIOS }), 'quiet-read').says, 'If “me” cannot be loaded, the page keeps what it had, or stays empty, and nothing says so. It runs after pressing “Hide”.');
+});
+// A page that tells through a class another file gives the app's toaster.
+const LENT_TOAST = (given) => ({
+  'src/toast.ts': "let inst = null; export class ToastManager { static setInstance(i) { inst = i; } static error(m) { if (inst) { inst.error(m); } else { console.warn('not ready'); } } }",
+  'src/Login.tsx': "import axios from 'axios'; import { ToastManager } from './toast';\nexport const Login = () => <button onClick={async () => { try { await axios.post('/api/login'); } catch (e) { ToastManager.error(e.message); } }}>Sign in</button>;",
+  'src/Root.tsx': `import { useEffect, useState } from 'react'; import { ToastManager } from './toast'; import { Login } from './Login';\nexport default function Root() { const [m, setM] = useState(null); useEffect(() => { ${given} }, []); return <main>{m && <p role="alert">{m}</p>}<Login /></main>; }` });
+test('a page that drops the failure and then says it worked, through what another file is to set, stays a finding', ({ app }) => {
+  const files = LENT_TOAST('ToastManager.setInstance({ error: (t) => setM(t), success: (t) => setM(t) });');
+  files['src/toast.ts'] = files['src/toast.ts'].replace('static error', 'static success(m) { if (inst) inst.success(m); } static error');
+  files['src/Login.tsx'] = files['src/Login.tsx'].replace('ToastManager.error(e.message); }', "console.error(e); } ToastManager.success('Welcome');");
+  assert.equal(app(files, AXIOS).filter((f) => f.kind === 'quiet' || f.kind === 'done').length, 1);
+});
+test('a page that tells the failure through what another file is to set is a doubt; where nobody sets it, a finding', ({ app }) => {
+  assert.deepEqual(app(LENT_TOAST('ToastManager.setInstance({ error: (t) => setM(t) });'), AXIOS), []);
+  assert.match(only(app(LENT_TOAST('setM(null);'), AXIOS), 'quiet').says, /^Pressing “Sign in”: if the request fails, nothing on the screen says so/);
+});
+test('a state the answer would go to, emptied when the read fails: the page is not said to keep what it had', ({ app }) => {
+  const api = "export const songsPer = () => api.post('/songs_per'); export const getBestSongs = () => api.get('/top/songs');"; const save = "try { await songsPer(); } catch { alert('Could not count them'); return; }";
+  const after = (then) => only(app(TIMED(RUN(`${save} try { const { data } = await getBestSongs(); setRows(data); } catch { ${then} }`, 'Refresh'), api), AXIOS), 'quiet-read').says; const start = 'Pressing “Refresh” can go well while loading “songs” fails';
+  assert.equal(after('setRows([]);'), `${start}, and nothing on the screen says so.`); assert.equal(after(''), `${start}: the page keeps what it had and nothing says so.`);
+  assert.equal(only(app(TIMED(RUN('setRows([]); const { data } = await getBestSongs(); setRows(data);')), AXIOS), 'quiet-read').says, SILENT('best songs')); // emptied before it was asked for
+});
+// A function of its own file that sends one request, and what it does when that fails.
+const LEAVE = (body) => ({ 'src/leave.ts': `export const leaveRoom = async (room) => { ${body} };`, 'src/Room.tsx': "import { leaveRoom } from './leave';\nexport function Room({ room }) { return <button onClick={() => leaveRoom(room)}>Leave</button>; }" });
+const UNSUBSCRIBE = "await fetch('/api/members/me', { method: 'DELETE' })"; const GOES_ON = '“leave room” goes on when a request it sends fails, and nothing on the screen says so. It runs after pressing “Leave”.'; const AS_IF = '“leave room” can fail without a word: the person goes on as if it had worked. It runs after pressing “Leave”.';
+test('a function that catches the failure of a write and does the rest all the same is not said to have failed', ({ app }) => {
+  for (const body of [`${UNSUBSCRIBE}.catch(() => undefined); await room.close();`, `try { ${UNSUBSCRIBE}; } catch {} await room.close();`, `if (room.open) { try { ${UNSUBSCRIBE}; } catch (e) { console.error(e); } } return room.close();`]) assert.equal(only(app(LEAVE(body)), 'quiet').says, GOES_ON, body);
+});
+test('a function with nothing left to do after the write, or that stops there, fails without a word', ({ app }) => {
+  for (const body of [`${UNSUBSCRIBE}.catch(() => undefined);`, `await room.close(); ${UNSUBSCRIBE}.catch(() => undefined);`, `try { ${UNSUBSCRIBE}; } catch { return; } await room.close();`, `if (room.open) { ${UNSUBSCRIBE}.catch(() => undefined); } else { await room.close(); }`, `${UNSUBSCRIBE}.catch(() => undefined); const later = async () => { await room.close(); };`]) assert.equal(only(app(LEAVE(body)), 'quiet').says, AS_IF, body);
+});
+
 test('“Saved” is true when the write went well and only the reading after it did not', ({ app }) => {
   const page = (first) => `import { toast } from 'sonner';
 export const Cup = () => <button onClick={async () => { ${first} await fetch('/api/cups').catch(() => {}); toast.success('Saved the cup'); }}>Save cup</button>;`; const deps = { react: '19', sonner: '2' };
