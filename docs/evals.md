@@ -9,17 +9,19 @@ score on every push and fails if this page no longer says it.
 Measure: wrong calls and false blockers per 20 replayed cases. The aim is at most 4
 wrong in 20 (1 in 5).
 
-Blind 47 cases: 11 wrong calls and 0 false blockers, 4.7 and 0.0 per 20 cases; 7 of the wrong calls have no recorded rank.
+Blind 47 cases: 10 wrong calls and 0 false blockers, 4.3 and 0.0 per 20 cases; 7 of the wrong calls have no recorded rank.
 
-All 70 cases: 11 wrong calls and 0 false blockers, 3.1 and 0.0 per 20 cases; 7 of the wrong calls have no recorded rank.
+All 70 cases: 10 wrong calls and 0 false blockers, 2.9 and 0.0 per 20 cases; 7 of the wrong calls have no recorded rank.
 
-On blind cases flowchad misses the aim, narrowly. The 11 wrong calls: the 7 false
-findings of December 13, and 4 live cases the current scan gets wrong: a toast from
+On blind cases flowchad misses the aim, narrowly. The 10 wrong calls: the 7 false
+findings of December 13, and 3 live cases the current scan gets wrong: a toast from
 an interceptor on the global axios, an error thrown from a state setter for an error
-boundary, an error kept in a hook's state that nothing draws, reported under rule 7 instead of rule 1, and a
-failed save behind an interceptor that only logs, found but reported under rule 1 instead of rule 7. So the
+boundary, and an error kept in a hook's state that nothing draws, reported under rule 7 instead of rule 1. So the
 unread-error rule of issue #58 has no passing case yet. No false blocker so far, but
 the 7 December 13 calls were kept without their rank.
+
+On December 26, 2026 the count went from 11 to 10 because one case's expected rule was
+corrected (`twin-axios-instance-log`, 7 to 1), not because the scan got better.
 
 Today the score can only move on the 13 live cases in `scan-lookalikes.json`. The
 other 57 are recorded outputs: they change only when a new run is recorded.
