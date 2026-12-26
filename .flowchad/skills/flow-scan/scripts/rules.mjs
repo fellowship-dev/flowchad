@@ -13,6 +13,7 @@ const NOTHING = /^(?:0|none|no|never|not(?! (?:loaded|fetched|known)))\b|\bnever
 const BUSY_WORD = /^(?:loading|checking|looking|fetching|one moment|please wait|working|preparing|saving|starting|searching)\b|…$|\.\.\.$/i;
 const DONE = /\b(?:saved|copied|sent|done|success\w*|added|removed|updated|created|deleted|invited|subscribed|published|thank)/i;
 const MAKES = /\b(?:create|add|new|invite|send|pay|buy|order|checkout|post|upload|import|generate|duplicate|clone|subscribe|book|purchase|start|run|launch|request|issue|submit|publish)/i;
+const claimsDone = (s) => DONE.test(s) && !SORRY.test(s);
 const REPEATS = /\b(?:save|update|edit|toggle|set|delete|remove|revoke|login|log ?in|sign ?in|sign ?out|log ?out|mark|read|select|switch|choose|cancel|archive|close|search|verify|check|validate|preview|refresh|retry|reset|connect|disconnect|rename)\b/i;
 // What cannot be taken back once it is pressed.
 export const FINAL = /\b(?:delete|destroy|erase|wipe|purge|pay|buy|purchase|check ?out|place order|send|publish|transfer)\b/i;
@@ -72,6 +73,11 @@ const wordsOf = (v) => v.parts?.filter((x) => x.k === 'lit').map((x) => x.v).joi
 // The words and elements that are surely on a screen, or with `all` those that may be; and is the error itself on it?
 const marks = (tree, all = false) => tree.flatMap((n) => (n.t === 'text' ? (/\p{L}/u.test(n.s) ? [n.s.trim()] : []) : n.t === 'el' ? [`<${n.name}>`, ...marks(n.kids, all)] : n.t === 'if' && all ? [...marks(n.a, all), ...marks(n.b, all)] : []));
 const tellsError = (n) => (n.t === 'val' && (n.err || HINGE.test(n.id))) || (n.t === 'el' && [...(n.props?.values() ?? [])].some((v) => v?.k === 'sym' && (v.err || HINGE.test(v.id))));
+// `role="alert"` with something in it interrupts the person to say so. One whose words are all looked up is taken to tell of the
+// failure, unless their name says that it worked; words that stand in the source are read like any others on the screen.
+const readable = (k) => k.t === 'text' && /\p{L}/u.test(k.s);
+const alerts = (n) => n.t === 'el' && isLit(n.props?.get('role') ?? UNDEF, 'alert') && anyNode(n.kids, (k) => k.t === 'val' || readable(k));
+const looksUp = (n) => alerts(n) && sure(n.kids, (k) => k.t === 'val') && !anyNode(n.kids, readable) && !claimsDone(split(treeText(n.kids)));
 // The same, each with the conditions on the failure that lead to it.
 const ways = (v, when = []) => { if (v.k !== 'cond') return [[v, when]]; const on = (side) => (HINGE.test(v.c.key) ? [...when, [v.c.key, side !== !!v.c.neg]] : when); return [...ways(v.a, on(true)), ...ways(v.b, on(false))]; };
 
@@ -520,6 +526,7 @@ export class Scan {
     const asked = unique(good.log.filter((x) => x.type === 'request')); const names = named(asked, h); for (const e of good.log) if (e.type === 'mutate') this.mark(null, e.slot.node);
     for (const [i, q] of asked.entries()) {
       if (i > 13 && !q.write && this.tried.has(spot(where(q)))) continue; // a long chain of reads that other presses share: each is tried once at least
+      q.round = roundAgain(q, asked);
       if (this.late()) break; this.seen.requests.add(spot(where(q))); this.mark(q);
       if (q.aside) { this.unsureOf('a request sent on the way out (keepalive) or put in the query cache by hand, so its failure was not judged', q); continue; }
       if (measures(q)) { this.unsureOf('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', q); continue; }
@@ -533,6 +540,7 @@ export class Scan {
         const fine = call({ key: q.key, how: 'full', mark: true }); if (fine.tooMuch) { this.unsureOf('a handler too large to work through', q); break; }
         const heard = this.heard(bad, fine, r, h, q);
         const stuck = this.stays(mode.during, bad, fine, r, h, q, heard.told); // told or not, a screen left busy is stuck
+        if (heard.told && heard.cut) continue; // judged where it is met first
         if (heard.told) { noticed = heard.says; this.seen.told++; if (q.write) this.seen.toldWrites++; if (!stuck) continue; }
         if (heard.part || (heard.unsure && !stuck)) { this.unsureOf(heard.part ? HINGES : heard.alike ? ALIKE : heard.stored ? STORED : HANDED, q); continue; }
         this.addPress(h, r, q, how, bad, fine, stuck, { ...heard, noticed, moved: this.waiting(mode.during, bad, fine, h) || this.replaced(bad, fine, h, q), several: asked.length > 1, own: names.get(q), ...(how === 'fail' && q.http && this.served(call, h, r, q, fine)) });
@@ -622,6 +630,7 @@ export class Scan {
       switch (e.type) {
         case 'tell': case 'go': if (fresh(e) && !(proven && e.type === 'tell' && !/\.error|fail/i.test(e.name) && e.args?.length && e.args.every(mute))) tells.push(e.when); break;
         case 'boundary': tells.push(e.when); break;
+        case 'cut': if (q?.round) { tells.push(e.when); out.cut = true; } break; // what comes of the first round is said there
         case 'state': {
           if (this.unread(e.slot)) { out.kept = e.slot.name; break; }
           const other = states.get(e.slot) || new Map(); const sure = always.get(e.slot); const init = m.ser(e.slot.init ?? UNDEF); const was = h?.assume?.get(`=${e.slot.key}`);
@@ -666,7 +675,7 @@ export class Scan {
   // A value the failure leaves, that a run that worked leaves on some of its paths only (an answer that is not the
   // expected one ends where a lost connection does). Its screen is drawn, beside the one before the press and the one
   // each other path of that run gives. 'sorry': it adds a line that says something went wrong and none that says it
-  // worked, so the person is told. 'unsure': it adds lines of neither kind, or of both, so the scan cannot tell.
+  // worked, or an alert whose words are looked up where none of the others has one, so the person is told. 'unsure': it adds lines of neither kind, or of both, so the scan cannot tell.
   // So is a state whose part of the page is not in the drawn screen. null: the screen is that of a run that worked, or it only says
   // it worked, or there is no screen to draw; the value tells nobody, as when every path leaves it.
   apart(slot, v, rest, r, h) {
@@ -675,8 +684,9 @@ export class Scan {
     const show = (x) => this.with(slot, x, r); const mine = show(v); const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...rest].map(show);
     if (!mine || others.some((o) => !o) || !mine.read) return 'unsure'; // too large to draw, or the part that holds this state is not in it: a dialog or a tab that is not open there
     if (others.some((o) => o.text === mine.text)) return null;
+    if (mine.alert && !others.some((o) => o.alerts)) return 'sorry';
     const known = new Set(others.flatMap((o) => o.said)); const added = mine.said.filter((w) => !known.has(w));
-    const sorry = added.some((w) => SORRY.test(w)); const done = added.some((w) => DONE.test(w) && !SORRY.test(w));
+    const sorry = added.some((w) => SORRY.test(w)); const done = added.some(claimsDone);
     return sorry && !done ? 'sorry' : done && !sorry ? null : 'unsure';
   }
 
@@ -695,7 +705,7 @@ export class Scan {
   // asked about the same few values by each of its buttons, so it is drawn once for each. Null when it is too large.
   with(slot, x, r) {
     r.drawn ||= new Map(); const id = `${slot.key}\n${this.m.ser(x)}`; if (r.drawn.has(id)) return r.drawn.get(id);
-    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree), marks: marks(tree), maybe: marks(tree, true), error: sure(tree, tellsError) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
+    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree), marks: marks(tree), maybe: marks(tree, true), error: sure(tree, tellsError), alerts: nodes(tree, alerts).length > 0, alert: sure(tree, looksUp) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
   }
 
   // An error's text kept in something made unlike an answer: does the screen show it as what it is? 'own' when it draws
@@ -1067,6 +1077,14 @@ function named(asked, h) {
 }
 const split = (s) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_/.-]/g, ' ');
 const r0 = (log) => log.find((e) => e.type === 'request' && e.write);
+// Is this a request that another one of the press already is, met once more by going round (`check` calls `refused`, which
+// calls `check`)? The machine enters a function twice at most, and notes a `cut` where it stops: what the second round says
+// from there on is not reached, and is what the first one says. A second round that ends by itself is judged like any other.
+function roundAgain(q, asked) {
+  const from = q.stack.findIndex((n, i) => n.mod && q.stack.lastIndexOf(n) > i); if (from < 0) return false;
+  const straight = [...q.stack.slice(0, from), ...q.stack.slice(q.stack.lastIndexOf(q.stack[from]))];
+  return asked.some((x) => x.node === q.node && x.stack.length === straight.length && x.stack.every((n, i) => n === straight[i]));
+}
 const unique = (list) => [...new Map(list.map((x) => [x.key, x])).values()];
 function now(m) { const out = new Map(); for (const j of m.journals) for (const slot of j.keys()) if ((slot.state || slot.key) && slot.v !== null && typeof slot.v === 'object') out.set(slot, slot.v); return out; }
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };
