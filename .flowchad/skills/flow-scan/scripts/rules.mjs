@@ -523,6 +523,7 @@ export class Scan {
     const asked = unique(good.log.filter((x) => x.type === 'request')); const names = named(asked, h); for (const e of good.log) if (e.type === 'mutate') this.mark(null, e.slot.node);
     for (const [i, q] of asked.entries()) {
       if (i > 13 && !q.write && this.tried.has(spot(where(q)))) continue; // a long chain of reads that other presses share: each is tried once at least
+      if (roundAgain(q, asked)) continue;
       if (this.late()) break; this.seen.requests.add(spot(where(q))); this.mark(q);
       if (q.aside) { this.unsureOf('a request sent on the way out (keepalive) or put in the query cache by hand, so its failure was not judged', q); continue; }
       if (measures(q)) { this.unsureOf('a request that by its name only measures or keeps alive (track, ping, analytics), so its failure was not judged', q); continue; }
@@ -1071,6 +1072,13 @@ function named(asked, h) {
 }
 const split = (s) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_/.-]/g, ' ');
 const r0 = (log) => log.find((e) => e.type === 'request' && e.write);
+// Is this a request that another one of the press already is, met once more by going round (`check` calls `refused`, which
+// calls `check`)? The machine enters a function twice at most, so what is said after the second one fails is never reached.
+function roundAgain(q, asked) {
+  const from = q.stack.findIndex((n, i) => n.mod && q.stack.lastIndexOf(n) > i); if (from < 0) return false;
+  const straight = [...q.stack.slice(0, from), ...q.stack.slice(q.stack.lastIndexOf(q.stack[from]))];
+  return asked.some((x) => x.node === q.node && x.stack.length === straight.length && x.stack.every((n, i) => n === straight[i]));
+}
 const unique = (list) => [...new Map(list.map((x) => [x.key, x])).values()];
 function now(m) { const out = new Map(); for (const j of m.journals) for (const slot of j.keys()) if ((slot.state || slot.key) && slot.v !== null && typeof slot.v === 'object') out.set(slot, slot.v); return out; }
 const draws = (f) => { if (f.draws !== undefined) return f.draws; let yes = false; visit(f.node, (n) => { if (yes) return false; if (/^JSX(?:Element|Fragment)$/.test(n.type) || (n.type === 'CallExpression' && /^(?:React\.createElement|createElement|h)$/.test(called(n)))) yes = true; return !yes; }); return (f.draws = yes); };

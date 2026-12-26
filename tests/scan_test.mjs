@@ -890,7 +890,7 @@ export function Refill() {
   async function refused(code) { if (code === 'PRICE_CHANGED') return await check(); ${say} }
   return <div><button onClick={pour}>Pour a refill</button>${drawn}</div>;
 }`;
-test('7: a function that comes round to itself is heard when the second try fails as well', ({ app, scan }) => {
+test('7: a request met again by going round is judged where it is met first', ({ app, scan }) => {
   const kinds7 = (...a) => { app(REFILL(...a), { react: '19' }); return scan().findings.filter((f) => f.rule === 7).map((f) => f.kind); };
   assert.deepEqual(kinds7('setProblem(window.words[code]);', '{problem && <p role="alert">{problem}</p>}'), []);
   assert.deepEqual(kinds7("setProblem('Could not pour it');", '{problem && <p>{problem}</p>}'), []); // it is the way round that hid it, not the words
