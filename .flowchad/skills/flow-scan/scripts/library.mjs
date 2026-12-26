@@ -889,7 +889,7 @@ export function callUnknown(m, f, args, node, self, isNew = false) {
     return sym(`new ${id}@${spot(node)}`, { t: true, args });
   }
   if (!/^use[A-Z]/.test(name)) for (const a of args) offers(m, a, node);
-  if (f.lent) { m.note('unknown', { name: id, args, node }); return out(); } // whatever its name says, who gave it is not followed (lent.mjs)
+  if (f.lent) { if (m.hooking || name !== 'success') m.note('unknown', { name: id, args, node }); return out(); } // who gave it is not followed (lent.mjs); a page's `toaster.success()` tells no failure
   if (f.toast || /^(?:sonner|react-hot-toast|react-toastify):/.test(id) || (/(?:toast|snackbar)/i.test(id) && /^(?:add|show|open|create|push|present|error|warning|success|message|toast\w*|enqueue\w*)$/i.test(name))) { m.note('tell', { name: id, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
   if (/Promise\.(?:all|allSettled|race|any)$/.test(id)) return together(m, name, args[0]);
   if (id === 'Promise.resolve') return ok(args[0] ?? UNDEF);

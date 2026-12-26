@@ -1947,6 +1947,12 @@ const LENT_TOAST = (given) => ({
   'src/toast.ts': "let inst = null; export class ToastManager { static setInstance(i) { inst = i; } static error(m) { if (inst) { inst.error(m); } else { console.warn('not ready'); } } }",
   'src/Login.tsx': "import axios from 'axios'; import { ToastManager } from './toast';\nexport const Login = () => <button onClick={async () => { try { await axios.post('/api/login'); } catch (e) { ToastManager.error(e.message); } }}>Sign in</button>;",
   'src/Root.tsx': `import { useEffect, useState } from 'react'; import { ToastManager } from './toast'; import { Login } from './Login';\nexport default function Root() { const [m, setM] = useState(null); useEffect(() => { ${given} }, []); return <main>{m && <p role="alert">{m}</p>}<Login /></main>; }` });
+test('a page that drops the failure and then says it worked, through what another file is to set, stays a finding', ({ app }) => {
+  const files = LENT_TOAST('ToastManager.setInstance({ error: (t) => setM(t), success: (t) => setM(t) });');
+  files['src/toast.ts'] = files['src/toast.ts'].replace('static error', 'static success(m) { if (inst) inst.success(m); } static error');
+  files['src/Login.tsx'] = files['src/Login.tsx'].replace('ToastManager.error(e.message); }', "console.error(e); } ToastManager.success('Welcome');");
+  assert.equal(app(files, AXIOS).filter((f) => f.kind === 'quiet' || f.kind === 'done').length, 1);
+});
 test('a page that tells the failure through what another file is to set is a doubt; where nobody sets it, a finding', ({ app }) => {
   assert.deepEqual(app(LENT_TOAST('ToastManager.setInstance({ error: (t) => setM(t) });'), AXIOS), []);
   assert.match(only(app(LENT_TOAST('setM(null);'), AXIOS), 'quiet').says, /^Pressing “Sign in”: if the request fails, nothing on the screen says so/);
