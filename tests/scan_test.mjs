@@ -1837,6 +1837,17 @@ test('two axios clients with one interceptor that hands the failure on: each pag
   files['src/Mug.tsx'] = files['src/Mug.tsx'].replace('{ api }', '{ other }').replace('api.post', 'other.post').replace('catch (e) {', "catch (e) { toast.error('That did not work');");
   assert.deepEqual(app(files, AXIOS).map((f) => [f.file, f.kind]), [['src/Cup.tsx', 'quiet']]);
 });
+// The page's own catch tells of the failure; the interceptor before it gives up on either side of a condition, with a part of the error or all of it.
+const EITHER = { 'in two returns': '(error) => { if (error.response) { return Promise.reject(error.response.data); } return Promise.reject(error); }', 'in one': '(error) => (error.response ? Promise.reject(error.response.data) : Promise.reject(error))' };
+const OWN = "import { toast as theirs } from 'sonner';\nexport const toast = Object.assign((text, o) => theirs(text, o), theirs, { success(text) { return theirs.success(text); } });";
+const either = (fail, caught, toast) => { const files = THROUGH(fail, caught); return toast ? { ...Object.fromEntries(Object.entries(files).map(([f, t]) => [f, f === 'src/api.ts' ? t : t.replace("from 'sonner'", "from './toast'")])), 'src/toast.ts': toast } : files; };
+for (const [whose, toast] of [["the app's own toast", OWN], ["a package's toast", '']]) test(`an interceptor that rejects on both sides of a condition does not hide the failure ${whose} tells`, ({ app, scan }) => {
+  for (const [name, fail] of Object.entries(EITHER)) {
+    assert.deepEqual(app(either(fail, "toast.error('Could not save it.');", toast), AXIOS).map((f) => f.says), [], name); assert.deepEqual(scan().aside, [], name); assert.equal(scan().read.followed, 2, name);
+    const silent = app(either(fail, '', toast), AXIOS); assert.deepEqual(kinds(silent), ['quiet', 'quiet'], `${name}, and nobody tells`);
+    for (const f of silent) assert.doesNotMatch(f.says, /still says it worked/, name);
+  }
+});
 // The interceptor calls what another file puts in its hands: `kept` holds it in api.ts, `call` is what the interceptor does with it, `root` is what the app's root does.
 const SET = 'let show = null; export const setShow = (f) => { show = f; };'; const SHOW = 'if (show) show(error.message);';
 const LENT = (kept, call, root) => ({ ...THROUGH(`(error) => { ${WHY} ${call} return Promise.reject(error); }`, '', `${kept}\n`),
