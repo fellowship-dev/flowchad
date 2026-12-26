@@ -237,7 +237,7 @@ export class Machine {
     this.spy = null; this.reads = null; // the calls made, and the slots read, while the scan listens
     this.until = Infinity;
     this.provided = false; // every provider has been drawn once, so what they give is settled
-    this.lent = new Lent(this); // what an interceptor calls and other code sets
+    this.lent = new Lent(this); // what is called after a failure and other code sets
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
   }
 
@@ -437,7 +437,7 @@ export class Machine {
     if (slot.get) return slot.get();
     if (slot.state) return this.readState(slot);
     if (slot.top) this.reads?.add(slot);
-    if (slot.top && slot.v && this.answering()) return this.lent.value(slot.v, name.split(':').pop(), { slot });
+    if (slot.top && slot.v && this.failed.v) return this.lent.value(slot.v, name.split(':').pop(), { slot });
     return slot.v === undefined ? sym(name) : slot.v;
   }
   answering() { return this.hooking && this.failed.v; } // an interceptor is at work on a failure
@@ -867,11 +867,11 @@ export class Machine {
       case 'cond': { const side = (x) => () => { x = this.settle(x); return nullish(x) ? UNDEF : this.get(x, name, node); }; return this.choose(v.c, side(v.a), side(v.b)); }
       case 'obj': {
         const s = v.props.get(String(name));
-        if (s) { if (s.from) return this.read(s, name); const x = this.readSlot(s) ?? UNDEF; return this.answering() ? this.lent.value(x, String(name), { of: v }) : x; }
-        return v.open ? this.prop(v.id || 'object', name) : v.cls && member(this, v, name, node) || (this.answering() ? this.lent.value(UNDEF, String(name), { of: v }) : UNDEF);
+        if (s) { if (s.from) return this.read(s, name); const x = this.readSlot(s) ?? UNDEF; return this.failed.v ? this.lent.value(x, String(name), { of: v }) : x; }
+        return v.open ? this.prop(v.id || 'object', name) : v.cls && member(this, v, name, node) || (this.failed.v ? this.lent.value(UNDEF, String(name), { of: v }) : UNDEF);
       }
       case 'ns': return this.exported(v.mod, String(name));
-      case 'fn': { const x = v.props?.get(String(name))?.v ?? member(this, v, name, node) ?? UNDEF; return this.answering() ? this.lent.value(x, String(name), { of: v }) : x; }
+      case 'fn': { const x = v.props?.get(String(name))?.v ?? member(this, v, name, node) ?? UNDEF; return this.failed.v ? this.lent.value(x, String(name), { of: v }) : x; }
       case 'sym': return member(this, v, name, node) ?? this.prop(v.id, name, v);
       default: return member(this, v, name, node) ?? sym(`${this.ser(v)}.${String(name)}`);
     }

@@ -1927,7 +1927,18 @@ const REFRESH = (swallow) => ({
   'src/Hide.tsx': `import { useDispatch } from 'react-redux';\nimport { hideOne } from './store';\nexport function Hide() { const dispatch = useDispatch(); return <button onClick={() => dispatch(hideOne(1))}>Hide</button>; }` });
 test('a thunk that catches the failure of a read and hands the store something else: the page is not said to keep what it had', ({ app }) => {
   for (const back of ['return null;', 'return { name: "" };']) assert.equal(only(app(REFRESH(back), { ...REDUX, ...AXIOS }), 'quiet-read').says, 'Pressing “Hide” can go well while loading “me” fails, and nothing on the screen says so.', back);
-  assert.equal(only(app(REFRESH(''), { ...REDUX, ...AXIOS }), 'quiet-read').says, 'Pressing “Hide” can go well while loading “me” fails: the page keeps what it had and nothing says so.');
+  assert.equal(only(app(REFRESH(''), { ...REDUX, ...AXIOS }), 'quiet-read').says, 'Pressing “Hide” can go well while loading “me” fails, and nothing on the screen says so.'); // `state.user = undefined`
+  const thrown = REFRESH(''); thrown['src/store.ts'] = thrown['src/store.ts'].replace('console.error(e); }', 'console.error(e); throw e; }');
+  assert.equal(only(app(thrown, { ...REDUX, ...AXIOS }), 'quiet-read').says, 'If “me” cannot be loaded, the page keeps what it had, or stays empty, and nothing says so. It runs after pressing “Hide”.');
+});
+// A page that tells through a class another file gives the app's toaster.
+const LENT_TOAST = (given) => ({
+  'src/toast.ts': "let inst = null; export class ToastManager { static setInstance(i) { inst = i; } static error(m) { if (inst) { inst.error(m); } else { console.warn('not ready'); } } }",
+  'src/Login.tsx': "import axios from 'axios'; import { ToastManager } from './toast';\nexport const Login = () => <button onClick={async () => { try { await axios.post('/api/login'); } catch (e) { ToastManager.error(e.message); } }}>Sign in</button>;",
+  'src/Root.tsx': `import { useEffect, useState } from 'react'; import { ToastManager } from './toast'; import { Login } from './Login';\nexport default function Root() { const [m, setM] = useState(null); useEffect(() => { ${given} }, []); return <main>{m && <p role="alert">{m}</p>}<Login /></main>; }` });
+test('a page that tells the failure through what another file is to set is a doubt; where nobody sets it, a finding', ({ app }) => {
+  assert.deepEqual(app(LENT_TOAST('ToastManager.setInstance({ error: (t) => setM(t) });'), AXIOS), []);
+  assert.match(only(app(LENT_TOAST('setM(null);'), AXIOS), 'quiet').says, /^Pressing “Sign in”: if the request fails, nothing on the screen says so/);
 });
 test('a state the answer would go to, emptied when the read fails: the page is not said to keep what it had', ({ app }) => {
   const api = "export const songsPer = () => api.post('/songs_per'); export const getBestSongs = () => api.get('/top/songs');"; const save = "try { await songsPer(); } catch { alert('Could not count them'); return; }";
