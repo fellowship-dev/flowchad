@@ -874,6 +874,7 @@ test('an alert that is not of this failure alone tells nobody', ({ app, scan }) 
   quiet('always drawn, and empty after a failure', `<p role="alert">{state === "kept" ? t("coaster.kept") : ""}</p>${spilled}`);
   quiet('on the success path only', `{state === "kept" && <p role="alert">{t("coaster.kept")}</p>}${spilled}`);
   quiet('whichever way it went', `{state !== "idle" && <p role="alert">{t("coaster.news")}</p>}${spilled}`);
+  quiet('another role', `{state === "spilled" && <div>${LAST}<p role="status">{t("coaster.lost")}</p></div>}`);
   quiet('empty', `{state === "spilled" && <div>${LAST}<p role="alert"></p></div>}`);
   quiet('it says that it worked', `{state === "spilled" && <p role="alert">Your coaster was saved.</p>}`);
   app({ 'src/App.tsx': `import { Lid } from './Lid';\n${COASTER(spilled + '<Lid />')}`, 'src/Lid.tsx': `import { useState } from 'react';\nexport function Lid() { const [open, setOpen] = useState(false); return <div><button onClick={() => setOpen(true)}>Lift</button>{open && <p role="alert">{window.words.lid}</p>}</div>; }` }, { react: '19' });
@@ -895,6 +896,38 @@ test('7: a request met again by going round is judged where it is met first', ({
   assert.deepEqual(kinds7('setProblem(window.words[code]);', '{problem && <p role="alert">{problem}</p>}'), []);
   assert.deepEqual(kinds7("setProblem('Could not pour it');", '{problem && <p>{problem}</p>}'), []); // it is the way round that hid it, not the words
   assert.deepEqual(kinds7('', ''), ['quiet']);
+});
+
+test('7: a second round that gives up without a word is judged, though the first one tells', ({ app, scan }) => {
+  const page = (gives) => `import { useState } from 'react';
+export function Refill() {
+  const [problem, setProblem] = useState('');
+  async function ask(what) { try { const res = await fetch('/api/refill/' + what, { method: 'POST' }); return await res.json(); } catch { return { poured: false, code: undefined }; } }
+  async function pour() { const answer = await ask('pour'); if (!answer.poured) return refused(answer.code, 0); }
+  async function check(n) { const answer = await ask('check'); if (!answer.poured) { if (n > 1) ${gives} return refused(answer.code, n); } }
+  async function refused(code, n) { if (code === 'PRICE_CHANGED') return await check(n + 1); setProblem('Could not pour it.'); }
+  return <div><button onClick={pour}>Pour a refill</button>{problem && <p role="alert">{problem}</p>}</div>;
+}`;
+  const kinds7 = (gives) => { app(page(gives), { react: '19' }); return scan().findings.filter((f) => f.rule === 7).map((f) => f.kind); };
+  assert.deepEqual(kinds7("return setProblem('Gave up.');"), []);
+  assert.deepEqual(kinds7('return;'), ['quiet']);
+});
+
+test('an alert whose own words can be read, on a screen that says it worked, tells of no failure', ({ app, scan }) => {
+  assert.deepEqual(coaster(app, scan, '{state === "spilled" && <div><h2>Message sent</h2><p role="alert">Check your inbox.</p></div>}').faults, ['quiet']);
+});
+
+test('an alert whose own words can be read and name no failure is a doubt, not told', ({ app, scan }) => {
+  assert.equal(coaster(app, scan, '{state === "spilled" && <p role="alert">Check your email for the link.</p>}').doubts.length, 1);
+});
+
+test('7: a silent request that only a second round sends is no repeat of a first one', ({ app, scan }) => {
+  app(`export function Kettle() {
+  async function boil(n) { await pour(n); }
+  async function pour(n) { if (n === 1) { try { await fetch('/api/kettle', { method: 'POST' }); } catch {} } await boil(n + 1); }
+  return <button onClick={() => boil(0)}>Boil</button>;
+}`, { react: '19' });
+  assert.deepEqual(scan().findings.filter((f) => f.rule === 7).map((f) => f.kind), ['quiet']);
 });
 
 // The same factory with no lock of its own: nothing stops a second send.

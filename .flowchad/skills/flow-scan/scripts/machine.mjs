@@ -957,6 +957,7 @@ export class Machine {
     if (f.remote) { this.stack.push(node); try { return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true, ...this.answers(f, node) }); } finally { this.stack.pop(); } }
     if (f.cls) return this.instance(f, args, node);
     const n = f.node; const busy = this.active.get(n) || 0;
+    if (busy > 1 && this.failed.v) this.note('cut', { node });
     if (busy > 1 || this.depth > 40 || n.generator) return n.async ? ok(sym(`${name}()@${spot(n)}`)) : sym(`${name}()@${spot(n)}`);
     const env = this.env(f.env); env.fn = env;
     if (n.type !== 'ArrowFunctionExpression') env.self = self || f.env.self || UNDEF;
