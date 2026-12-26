@@ -2165,6 +2165,62 @@ test('a mutation handed down through a context with one provider is judged where
   none(page({ own: " }); useEffect(() => { if (save.isError) toast.error('Could not save it.'); }, [save.isError]); void ({" }).filter((x) => x.kind !== 'never')); // said by an effect beside it
   none(page({ more: '\nexport const Other = ({ children }) => <CupProvider value={{}}>{children}</CupProvider>;' })); // which of the two is around it, nobody knows
 });
+// After a failure the screen surely says “Never synced”; with the answer it says that or how long ago, in the same place.
+const SYNCED = (button, ago = "if (!d) return 'Never synced'; return `${Math.floor((Date.now() - new Date(d).getTime()) / 60000)}m ago`;") => ({ 'src/button.tsx': button, 'src/Page.tsx': `import { useQuery } from '@tanstack/react-query';\nimport { Button } from './button';\nconst ago = (d) => { ${ago} };
+export default function Page() {
+  const { data: status } = useQuery({ queryKey: ['s'], queryFn: async () => { const r = await fetch('/api/sync-status'); if (!r.ok) throw new Error('no'); return r.json(); } });
+  const running = status?.status === 'running';
+  return <div><Button onClick={() => console.log('x')} disabled={running}>{running ? 'Syncing...' : 'Refresh'}</Button><span>{ago(status?.completed_at)}</span></div>;
+}` });
+const PLAIN_BUTTON = "export function Button(props) { return <button type='button' {...props} />; }";
+const NEVER = /cannot be loaded, the screen shows “Never synced” as if it were the answer/;
+
+test('words that stand where a value of the answer would are ranked, beside a plain button', ({ app }) => {
+  assert.match(only(app(SYNCED(PLAIN_BUTTON)), 'other').says, NEVER);
+  none(app(SYNCED(PLAIN_BUTTON, "return d ? 'Pause' : 'Not now';"))); // two names of one button: no value would stand there
+  for (const w of ['PNG up to 5 MB', 'Not loaded yet', 'Try it free']) none(app(SYNCED(PLAIN_BUTTON, `if (!d) return '${w}'; return \`since \${d}\`;`))); // a hint, an honest word, an offer: none says what the answer is
+});
+
+test('words that stand where a value of the answer would are ranked, beside a button of Base UI', ({ app }) => {
+  assert.match(only(app(SYNCED("import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';\nexport function Button({ render, ...props }) { return useRender({ render, defaultTagName: 'button', props: mergeProps({ type: 'button' }, props) }); }")), 'other').says, NEVER);
+});
+
+test('a button drawn by the useRender of Base UI is pressed like any other', ({ app }) => {
+  const page = (use, { own = 'props', o = '', says = 'console.error(e)', more = '' } = {}) => app({ 'src/button.tsx': `import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';\nexport function Button({ render, loading = false, disabled, children, ...props }) { return useRender({ render, defaultTagName: 'button', ${o} props: ${own.replace('props', "{ 'data-slot': 'button', disabled: disabled || loading, children: loading ? <><span>{children}</span><i /></> : children, ...props }")} }); }`,
+    'src/Page.tsx': `import { useState } from 'react'; import { toast } from 'sonner'; import { Button } from './button';\n${TELLS}\nexport default function Page({ on }) { const [busy, setBusy] = useState(false); ${more}\nconst drop = async () => { setBusy(true); try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch (e) { ${says}; } finally { setBusy(false); } };\nreturn <div>${use}</div>; }` }, { react: '19', '@base-ui/react': '1', sonner: '2' });
+  const plain = '<Button loading={busy} onClick={drop}>Drop the cup</Button>';
+  assert.match(only(page(plain), 'quiet').says, /Pressing “Drop the cup”/); none(page(plain, { says: "toast.error('Could not drop it.')" }));
+  // Put together with `mergeProps`: both handlers run, whichever of them asks, and one that is not given takes nothing away.
+  only(page(plain, { own: "mergeProps({ className: 'b' }, props)" }), 'quiet'); only(page(plain, { own: 'mergeProps({ onClick: () => console.log(1) }, props)' }), 'quiet'); only(page(plain, { own: 'mergeProps(props, { onClick: () => console.log(1) })' }), 'quiet');
+  only(page(plain, { own: 'mergeProps(props, { onClick: undefined })' }), 'quiet');
+  // Drawn as another tag, as one or the other, or by a function: that is pressed. The tag's own words and handler count.
+  only(page('<Button render={<a href="#top" />} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet'); only(page('<Button render={<a onClick={drop} />} disabled={busy}>Drop the cup</Button>'), 'quiet'); only(page('<Button render={on ? <a href="#top" /> : undefined} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet');
+  only(page('<Button render={(p) => <b {...p} />} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet');
+  assert.match(only(page('<Button render={<a>Let it go</a>} loading={busy} onClick={drop}>Drop the cup</Button>'), 'quiet').says, /Pressing “Let it go”/);
+  // Two buttons of the same kind are two handlers.
+  assert.equal(page(`${plain}<Button disabled={busy} onClick={async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the plate</Button>`, { own: 'mergeProps({ onClick: () => console.log(1) }, props)' }).length, 2);
+  assert.equal(page(`${plain}<Button disabled={busy} onClick={async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the plate</Button>`, { own: 'mergeProps(props, { onClick: () => console.log(1) })' }).length, 2);
+  // The handler given last runs first, and may keep the other from running.
+  none(page('<Button onClick={drop} loading={busy}>Drop the cup</Button>', { own: 'mergeProps(props, { onClick: (e) => { e.preventBaseUIHandler(); } })' }));
+  // Its button does not send the form it is in, unless it says so.
+  assert.match(only(page("<form onSubmit={(e) => { e.preventDefault(); drop(); }}><button type=\"submit\">Save the cup</button><Button onClick={() => setBusy(false)}>Cancel</Button></form>"), 'quiet').says, /Save the cup/);
+  none(page(plain, { o: 'enabled: false,' })); // not drawn
+});
+test('two buttons whose handlers are merged in one file are two handlers', ({ app }) => {
+  // Where the button, the merging and the page are all in one file.
+  const send = (what) => `<Button onClick={async () => { try { await fetch('/api/${what}', { method: 'DELETE' }); } catch (e) { console.error(e); } }}>Drop the ${what}</Button>`;
+  assert.equal(app(`import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';
+function Button(props) { return useRender({ defaultTagName: 'button', props: mergeProps(props, { onClick: () => console.log(1) }) }); }
+export default function Page() { return <div>${send('cup')}${send('plate')}</div>; }`, { react: '19', '@base-ui/react': '1' }).filter((f) => f.kind === 'quiet').length, 2);
+});
+test('merged handlers with no place of their own in the source are told apart by what they are', ({ app }) => {
+  const page = (cup, plate) => app(`import { useMutation } from '@tanstack/react-query'; import { useRender } from '@base-ui/react/use-render'; import { mergeProps } from '@base-ui/react/merge-props';
+function Button(props) { return useRender({ defaultTagName: 'button', props: mergeProps({ onClick: () => console.log(1) }, props) }); }
+export default function Page({ on }) { const cup = useMutation({ mutationFn: async () => { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } });
+const dropPlate = async () => { try { await fetch('/api/plate', { method: 'DELETE' }); } catch (e) { console.error(e); } }; const dropBowl = async () => { try { await fetch('/api/bowl', { method: 'DELETE' }); } catch (e) { console.error(e); } };
+return <div><Button onClick={${cup}}>Drop the cup</Button><Button onClick={${plate}}>Drop the plate</Button></div>; }`, { react: '19', '@base-ui/react': '1', '@tanstack/react-query': '5' }).filter((f) => f.kind === 'quiet').length;
+  assert.equal(page('cup.mutate', 'dropPlate.bind(null, 1)'), 2); assert.equal(page('on ? dropBowl : undefined', 'on ? dropPlate : undefined'), 2);
+});
 test('a chat of the AI SDK that fails says so where the screen draws its error, or in onError; else nobody is told', ({ app, scan }) => {
   const page = (take, view = '', o = '', id = '') => `import { useState } from 'react'; import { useChat } from '@ai-sdk/react'; import { toast } from 'sonner';\n${TELLS}
 export function Talk({ id }) { const [text, setText] = useState(''); const { messages, sendMessage, ${take} } = useChat({ ${o} });
@@ -2385,6 +2441,104 @@ test('a server action that hands its failure back as a value: what the server re
   for (const name of ['findByIdAndDelete', 'getOrCreateCart', 'checkInGuest', 'verifyEmail', 'ensureProfile', 'findOneAndReplace', 'cancelUserPlan', 'issueUserToken', 'updateLimit']) assert.doesNotMatch(says(`await db.${name}(id); try { await db.log(id); return { success: true }; } catch { return { error: "no" }; }`, shown), /server's own/, name);
   assert.doesNotMatch(says('const form = await schema.safeParseAsync(id); if (!form.success) return { success: false, errors: ["bad"] }; try { await db.drop(id); return { success: true }; } catch { return { success: false, message: "no" }; }', 'const r = await dropCup(1); if (r.errors) toast.error(r.errors[0]);'), /server's own/);
   for (const thrown of ['const cup = await db.find(id); if (!cup) return { error: "none" }; await db.drop(id); return { success: true };', 'const user = await requireUser(); if (!user) return { error: "who" }; await db.drop(id); return { success: true };', 'try { JSON.parse(id); } catch { return { error: "bad" }; } await db.drop(id); return { success: true };', 'try { await db.drop(id); return { success: true }; } catch (e) { if (e instanceof Odd) return { error: "odd" }; throw e; }']) assert.doesNotMatch(says(thrown, shown), /server's own/, thrown);
+});
+
+// A server action that hands a result on as it came. `body` is the action, `page` what the press does.
+const RESULT = { 'src/result.ts': `export type Ok<T> = { data: T; errors?: never; ok: true };\nexport type Err = { errors: { code: string }[]; ok: false };\nexport type Result<T> = Ok<T> | Err;\nexport type Later<T> = Promise<Result<T>>;\nexport const ok = <T,>(data: T): Ok<T> => ({ ok: true, data });\nexport function err(errors): Err { return { ok: false, errors }; }`, 'src/cups.ts': `import type { Later } from './result'; import { send } from 'some-wire';\nclass Cups { async mark(id: string): Later<string> { return send(id); } async drop(id: string): Promise<string> { return send(id); } }\nexport const cups = new Cups();` };
+const handsOn = (app, scan) => (body, page, more = '') => {
+  app({ ...RESULT, 'src/act.ts': `'use server';\nimport { db, auth, update, revalidatePage } from './db'; import { cups } from './cups'; import { err, ok } from './result';\nexport async function dropCup(id) { ${body} }`, 'src/Cup.tsx': `'use client'; import { useState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\nexport function Cup() { const [busy, setBusy] = useState(false); const [st, setSt] = useState(null); return <><button disabled={busy} onClick={async () => { ${page} }}>Delete cup</button>${more}</>; }` }, { next: '15', react: '19', sonner: '1' });
+  return scan().findings;
+};
+const TESTED = 'const token = await getAccessToken(); if (!token) return err([{ code: "WHO" }]); const r = await db.cupDrop(id); if (!r.ok) { return r; } const session = await auth(); await update({ ...session, cup: null }); await revalidatePage("/cups"); return r;';
+const SHOWS = "const r = await dropCup(1); if (!r.ok) { toast.error('No'); return; } toast.success('Gone');";
+test('a server action that hands on the result of its work: an error it answers with is told, a lost connection is not', ({ app, scan }) => {
+  const run = handsOn(app, scan); const says = (body, page = SHOWS) => only(run(body, page), 'quiet').says; const net = /: if the connection fails, nothing on the screen says so; the server's own errors are shown\.$/; const strong = /: if the request fails, nothing on the screen says so\.$/;
+  assert.match(says(TESTED), net);
+  assert.match(says(TESTED, "const r = await dropCup(1); if (!r.ok) { r.errors.forEach(({ code }) => { toast.error(code); }); return; } toast.success('Gone');"), /: if the connection fails, /);
+  assert.match(says('const r = await db.cupDrop(id); if (r.ok) { await revalidatePage("/cups"); } return r;'), net);
+  assert.match(says('const r = await db.cupDrop(id); if (r.ok) return ok(1); return r;'), net);
+  assert.match(says('try { await db.cupDrop(id); return ok(1); } catch { return err([]); }'), net); // made by a helper
+  assert.match(says('const r = await cups.mark(id); return r;'), net); // the type of what it calls says that it can be refused
+  assert.match(run(TESTED, `setBusy(true); ${SHOWS.replace('return;', 'setBusy(false); return;')} setBusy(false);`).find((f) => f.kind === 'stuck').says, /: if the connection fails, the button stays switched off.*the server's own errors are shown\.$/);
+  // Nothing known of its errors, or nobody who looks at them: as strong as before.
+  for (const body of ['const r = await cups.drop(id); return r;', 'const r = await db.cupDrop(id); return r;', 'const r = await db.cupDrop(id); if (!r.ok) throw new Error("no"); return r;', 'const r = await db.cupDrop(id); if (!r.ok) return r; await db.sendMail(id); return r;', 'let r = await db.cupDrop(id); if (!r.ok) r = await db.cupDrop(id); return r;']) assert.match(says(body), strong, body);
+  for (const page of ['await dropCup(1);', "const r = await dropCup(1); toast.success('Gone'); setSt(r.data);", 'const r = await dropCup(1); if (r.data) setSt(r.data);']) for (const body of [TESTED, 'const r = await cups.mark(id); return r;', 'try { const c = await db.cupDrop(id); return { ok: true, data: c }; } catch { return { ok: false, error: "no" }; }']) { const all = run(body, page, '{st && <p>{st.name}</p>}').map((f) => f.says).join(); assert.match(all, /fails/, page); assert.doesNotMatch(all, /connection|server's own/, page); }
+  // A form's action is a doubt and an action made by a package is not followed: both as before.
+  const form = (act, page) => { app({ ...RESULT, 'src/act.ts': `'use server';\nimport { db, auth, update, revalidatePage } from './db'; import { err } from './result'; import { client } from 'some-safe-actions';\n${act}`, 'src/Cup.tsx': `'use client'; import { useActionState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\n${page}\n${TELLS}` }, { next: '15', react: '19', sonner: '1', 'some-safe-actions': '1' }); return scan().findings.map((f) => f.says).join('\n'); };
+  const state = (shown) => `export function Cup() { const [st, act] = useActionState(dropCup, null); return <form action={act}>${shown}<button>Delete cup</button></form>; }`; const act = `export async function dropCup(was, id) { ${TESTED} }`;
+  for (const shown of ['{st && !st.ok && <p>Could not delete it.</p>}', '']) assert.equal(form(act, state(shown)), ''); // what a form's action does is a doubt, as before
+  assert.doesNotMatch(form(`export const dropCup = client.action(async (id) => { ${TESTED} });`, `export function Cup() { return <button onClick={async () => { ${SHOWS} }}>Delete cup</button>; }`), /server's own errors/);
+});
+test('a server action with two errors: shown for one of them is not shown', ({ app, scan }) => {
+  const run = handsOn(app, scan); const two = 'const a = await db.cupDrop(id); if (!a.ok) return { success: false, error: "a" }; const b = await db.cupMark(id); if (!b.ok) return { success: false, reason: "b" }; return { success: true };';
+  const f = only(run(two, 'const r = await dropCup(1); if (r.error) toast.error(r.error);'), 'quiet'); assert.doesNotMatch(f.says, /server's own errors are shown/);
+  assert.match(only(run(two, "const r = await dropCup(1); if (!r.success) toast.error('No');"), 'quiet').says, /server's own errors are shown/);
+});
+
+// Where the code does not show that a person sees the server's error, the finding says what it says of any request. Each case that says
+// otherwise is named, so one run gives the whole list.
+const HANDED_BACK = 'const r = await db.cupDrop(id); if (!r.ok) return r; return r;';
+const strongIn = (run, cases) => assert.deepEqual(cases.map(([name, body, page, more]) => [name, run(body, page, more).map((f) => f.says)]).filter(([, says]) => says.length !== 1 || !/: if the request fails, nothing on the screen says so\.$/.test(says[0])), []);
+test('a server action that throws on a refusal, whatever its test looks like: no word of errors that are shown', ({ app, scan }) => {
+  const run = handsOn(app, scan); const lead = 'const r = await db.cupDrop(id);';
+  strongIn(run, ['if (!r || !r.ok) throw new Error("no"); return r;', 'if (r.ok === false) throw new Error("no"); return r;', 'if (r.ok !== true) throw new Error("no"); return r;', 'if (r.ok && r.data) return r; throw new Error("no");', 'if (!r.ok && r.status !== 404) throw new Error("no"); return r;', 'if (!r.ok) { if (r.status >= 500) throw new Error("no"); return r; } return r;', 'if (r.status === 404) return r; else if (!r.ok) throw new Error("no"); return r;', 'if (!r.ok) { fail(r); } return r; function fail(x) { throw new Error(x.message); }', 'if (!r.ok) { if (r.status >= 500) throw new Error("no"); return { ok: false }; } return { ok: true };'].map((rest) => [rest, `${lead} ${rest}`, SHOWS]));
+});
+test('a refusal that stands in the declared type and is never returned: no word of errors that are shown', ({ app, scan }) => {
+  const run = handsOn(app, scan); const kept = RESULT['src/cups.ts'];
+  const calls = (does) => { RESULT['src/cups.ts'] = `import type { Result } from './result'; import { ok, err } from './result';\nexport const cups = { async mark(id: string): Promise<Result<string>> { ${does} } };`; return 'const r = await cups.mark(id); return r;'; };
+  const wrong = []; try {
+    for (const does of ["const r = await fetch('https://x.io/c/' + id, { method: 'POST' }); if (!r.ok) throw new Error('no'); return ok(await r.json());", "await fetch('https://x.io/c/' + id, { method: 'POST' }); return ok('x');", "if (!id) return err([]); const r = await fetch('https://x.io/c/' + id, { method: 'POST' }); if (!r.ok) throw new Error('no'); return ok(await r.json());"]) if (!/: if the request fails, nothing on the screen says so\.$/.test(only(run(calls(does), SHOWS), 'quiet').says)) wrong.push(does);
+    assert.deepEqual(wrong, []);
+    const says = only(run(calls("const r = await fetch('https://x.io/c/' + id, { method: 'POST' }); if (!r.ok) return err([]); return ok(await r.json());"), SHOWS), 'quiet').says; assert.match(says, /server's own errors are shown/); // returned
+  } finally { RESULT['src/cups.ts'] = kept; }
+});
+test('an error shown for some answers only: no word of errors that are shown', ({ app, scan }) => {
+  const run = handsOn(app, scan);
+  strongIn(run, ["if (r.status === 404) { toast.error('No'); return; } toast.success('Gone');", "if (r.code === 'GONE') { toast.error('No'); return; } toast.success('Gone');", "if (r.status === 404) setSt('No');"].map((shows) => [shows, HANDED_BACK, `const r = await dropCup(1); ${shows}`, '{st && <p>{st}</p>}']));
+  strongIn(run, [['a refusal written out, with the status it came with', 'const r = await db.cupDrop(id); if (!r.ok) return { success: false, error: "no", status: r.status }; return { success: true };', "const r = await dropCup(1); if (r.status === 404) { toast.error('No'); return; } toast.success('Gone');"]]);
+  // Pressed in a window that the page draws closed: the list of errors is kept there, and the window shows it.
+  const inWindow = `'use client'; import { useState } from 'react'; import { toast } from 'sonner'; import { dropCup } from './act';\nconst Window = () => { const [bad, setBad] = useState([]); return <div><button onClick={async () => { const r = await dropCup(1); if (!r.ok) { setBad(r.errors.map(({ code }) => code)); return; } toast.success('Gone'); }}>Delete cup</button>{bad.map((x) => <p key={x}>{x}</p>)}</div>; };\nexport function Page() { const [open, setOpen] = useState(false); return <main><button onClick={() => setOpen(true)}>Open</button>{open && <Window />}</main>; }`;
+  app({ 'src/act.ts': `'use server';\nimport { db } from './db';\nexport async function dropCup(id) { ${HANDED_BACK} }`, 'src/Cup.tsx': inWindow }, { next: '15', react: '19', sonner: '1' }); assert.match(only(scan().findings, 'quiet').says, /server's own errors are shown/);
+  // A condition on anything else, on the way to the request, takes nothing away: the error of every answer is shown.
+  assert.match(only(run(HANDED_BACK, "const x = window.name; if (x) { if (x.length > 3) { return; } throw new Error('odd'); } const r = await dropCup(1); if (!r.ok) { setSt(r.errors.map(({ code }) => code)); return; } toast.success('Gone');", '{st && st.map((x) => <p key={x}>{x}</p>)}'), 'quiet').says, /server's own errors are shown/);
+});
+test('a field drawn from the answer that says nothing of the error: no word of errors that are shown', ({ app, scan }) => {
+  const run = handsOn(app, scan); const both = (field) => `try { const c = await db.cupDrop(id); return { success: true, ${field[0]} }; } catch (e) { return { success: false, error: "no", ${field[1]} }; }`;
+  const whole = 'const r = await dropCup(1); setSt(r);'; const field = (f) => `const r = await dropCup(1); setSt(r.${f});`;
+  strongIn(run, [
+    ['a name, of a result handed on', HANDED_BACK, field('name'), '{st && <p>{st}</p>}'],
+    ['the result kept, its id drawn', HANDED_BACK, whole, '{st && <p>{st.id}</p>}'],
+    ['the result kept, only success drawn', HANDED_BACK, whole, '{st?.ok && <p>Gone</p>}'],
+    ['the cup as it was', both(['cup: c', 'cup: was']), field('cup'), '{st && <p>{st.name}</p>}'],
+    ['its name', both(['cup: c', 'cup: was']), field('cup.name'), '{st && <p>{st}</p>}'],
+    ['the list as it was', both(['cups: c', 'cups: was']), field('cups'), '{st && st.map((x) => <p key={x}>{x}</p>)}'],
+    ['a count, the result kept', both(['count: c', 'count: was']), whole, '{st && <p>{st.count}</p>}'],
+    ['the id asked for', both(['id', 'id']), field('id'), '{st && <p>Cup {st}</p>}'],
+    ['the id asked for, in a toast of its own', both(['id', 'id']), 'const r = await dropCup(1); toast(r.id);', ''],
+  ]);
+  // What the refusal says in its own words, whatever the field is called, is the error.
+  const net = /: if the connection fails, nothing on the screen says so; the server's own errors are shown\.$/; const shown = (body, page, more = '') => assert.match(only(run(body, page, more), 'quiet').says, net, `${body} ${page}`);
+  shown(both(['data: "Gone"', 'data: "Could not delete it"']), field('data'), '{st && <p>{st}</p>}');
+  shown(both(['data: c.name', 'data: e.message']), field('data'), '{st && <p>{st}</p>}');
+  shown(both(['cup: c', 'cup: was']), field('error'), '{st && <p>{st}</p>}');
+  shown(both(['cup: c', 'cup: was']), whole, '{st && !st.success && <p>That did not work.</p>}');
+  shown(both(['cup: c', 'cup: was']), whole, '{st?.error && <p>{st.error}</p>}');
+  shown(HANDED_BACK, "const r = await dropCup(1); setSt(r.ok ? 'Gone' : 'Failed');", '{st && <p>{st}</p>}');
+});
+
+test('an independent review: a helper that throws, and a state that draws nothing of the refusal', ({ app, scan }) => {
+  const run = handsOn(app, scan); const lead = 'const r = await db.cupDrop(id); if (r.ok) await revalidatePage("/cups");'; const must = 'function must(x) { if (!x.ok) throw new Error("no"); }'; const deeper = 'function deeper(x) { must(x); return x; }';
+  const set = (v) => `const r = await dropCup(1); setSt(${v});`; const gone = "{st === 'done' && <p>Gone</p>}"; const text = '{st && <p>{st}</p>}';
+  strongIn(run, [
+    ['a test in a helper', `${lead} must(r); return r; ${must}`, SHOWS],
+    ['two helpers deep', `${lead} deeper(r); return r; ${must} ${deeper}`, SHOWS],
+    ['a helper in a constant', `const must = (x) => { if (!x.ok) throw new Error("no"); }; ${lead} must(r); return r;`, SHOWS],
+    ['a word that draws nothing', HANDED_BACK, set("r.ok ? 'done' : 'idle'"), gone],
+    ['a flag that draws nothing', HANDED_BACK, set('!r.ok'), '{st === false && <p>Gone</p>}'],
+    ['the id asked for, in a text', HANDED_BACK, set('`Cup ${r.id}`'), text],
+    ['the errors, one field of them drawn', HANDED_BACK, set('r.errors'), '{st?.email && <p>{st.email}</p>}'],
+  ]);
+  for (const [v, more] of [["r.ok ? 'done' : 'failed'", `${gone}{st === 'failed' && <p>Could not</p>}`], ['r.ok ? `Deleted ${r.id}` : `Could not delete ${r.id}`', text]]) assert.match(only(run(HANDED_BACK, set(v), more), 'quiet').says, /server's own errors are shown/, v);
 });
 
 test('words: a query that asks again, a load after a save, a list by its choices', ({ app, scan }) => {

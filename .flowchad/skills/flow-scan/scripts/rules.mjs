@@ -2,13 +2,14 @@
 // fault. One request at a time is left unanswered, refused or answered with
 // nothing; the rest of the app is taken to work.
 import { CLIENT, at, spot, visit } from './source.mjs';
-import { ERROR, FALSE, HINGE, Machine, Paused, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, lit, obj, sym, treeText } from './machine.mjs';
+import { ERROR, FALSE, HINGE, Machine, Paused, REFUSED, Thrown, TooMuch, UNDEF, anyNode, bool, bound, called, isLit, lit, obj, sym, treeText } from './machine.mjs';
 import { REMOTE } from './library.mjs';
 import { Reach, deadLinks, findRoutes } from './routes.mjs';
 
 const FUEL = 400_000;
 const SORRY = /couldn.?t|could not|can.?not|can.?t|cannot|unable|fail|error|wrong|try again|retry|problem|unavailable|not available|went down|offline|trouble|unexpected|oops|sorry|not found|does not exist|doesn.?t exist|no longer|unreachable|did not|didn.?t|no se pudo|fehler|erreur|reload/i;
 const BUSY_NAME = /skeleton|spinner|loader|loading|progress|shimmer|placeholder|pending/i;
+const NOTHING = /^(?:0|none|no|never|not(?! (?:loaded|fetched|known)))\b|\bnever$/i; // says there is none; a hint (“PNG up to 5 MB”), an offer or “Not loaded yet” does not
 const BUSY_WORD = /^(?:loading|checking|looking|fetching|one moment|please wait|working|preparing|saving|starting|searching)\b|…$|\.\.\.$/i;
 const DONE = /\b(?:saved|copied|sent|done|success\w*|added|removed|updated|created|deleted|invited|subscribed|published|thank)/i;
 const MAKES = /\b(?:create|add|new|invite|send|pay|buy|order|checkout|post|upload|import|generate|duplicate|clone|subscribe|book|purchase|start|run|launch|request|issue|submit|publish)/i;
@@ -63,6 +64,14 @@ const bones = (tree) => tree.map((n) => (n.t === 'text' ? JSON.stringify(n.s) : 
 // What a value is made like, whatever it holds: an error's text put where the answer goes looks the same, and
 // `{ kind: 'error', message }` beside `{ kind: 'done' }` does not.
 const shape = (m, v) => (v.k === 'obj' ? [...v.props].map(([n, x]) => { const y = m.readSlot(x); return `${n}${y?.k === 'lit' ? `=${JSON.stringify(y.v)}` : ''}`; }).sort().join() : v.parts ? 'text' : 'value');
+// A value that came with a refusal and says nothing of it.
+const mute = (v) => v.k === 'sym' && !v.parts && REFUSED.test(v.id) && !HINGE.test(v.id);
+// The words around such a value, when it is all a text holds: `Cup ${r.name}` reads the same whichever way it went.
+const frame = (v) => (v.k === 'sym' && v.parts?.every((x) => x.k === 'lit' || mute(x)) ? wordsOf(v) : null);
+const wordsOf = (v) => v.parts?.filter((x) => x.k === 'lit').map((x) => x.v).join('\u0000');
+// The words and elements that are surely on a screen, or with `all` those that may be; and is the error itself on it?
+const marks = (tree, all = false) => tree.flatMap((n) => (n.t === 'text' ? (/\p{L}/u.test(n.s) ? [n.s.trim()] : []) : n.t === 'el' ? [`<${n.name}>`, ...marks(n.kids, all)] : n.t === 'if' && all ? [...marks(n.a, all), ...marks(n.b, all)] : []));
+const tellsError = (n) => (n.t === 'val' && (n.err || HINGE.test(n.id))) || (n.t === 'el' && [...(n.props?.values() ?? [])].some((v) => v?.k === 'sym' && (v.err || HINGE.test(v.id))));
 // The same, each with the conditions on the failure that lead to it.
 const ways = (v, when = []) => { if (v.k !== 'cond') return [[v, when]]; const on = (side) => (HINGE.test(v.c.key) ? [...when, [v.c.key, side !== !!v.c.neg]] : when); return [...ways(v.a, on(true)), ...ways(v.b, on(false))]; };
 
@@ -484,7 +493,7 @@ export class Scan {
   handlersOf(r) {
     const done = new Set(); const todo = [...r.handlers || []].sort((a, b) => first(a) - first(b)).map((h) => [h, r, 0]);
     while (todo.length) {
-      const [h, on, deep] = todo.shift(); const id = `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) : h.fn.name}`; if (done.has(id)) continue; done.add(id);
+      const [h, on, deep] = todo.shift(); const id = `${h.node.mod.file}:${h.node.start}:${h.attr}:${h.fn.node ? spot(h.fn.node) + (h.fn.with || '') : h.fn.name}`; if (done.has(id)) continue; done.add(id);
       const more = this.press(h, on) || []; if (deep > 1 || !more.length) continue;
       // The press opened something with buttons of its own: a dialog the app draws there and then, or one of a library.
       const open = { ...on, effect: true, draw: (m) => { const under = on.draw(m); m.drawn = []; const a = m.assume; m.assume = new Map(h.assume); try { m.callValue(h.fn, [sym('event', { t: true })], h.node, null); } catch (e) { if (!(e instanceof Thrown || e instanceof Paused)) throw e; } m.assume = a; return [...under, ...m.drawn]; } };
@@ -495,7 +504,7 @@ export class Scan {
   loose() {
     const done = new Set(); const todo = this.byHand.map((h) => [h, 0]);
     while (todo.length && !this.late()) {
-      const [h, deep] = todo.shift(); const id = h.fn.node ? spot(h.fn.node) : spot(h.node); if (done.has(id)) continue; done.add(id);
+      const [h, deep] = todo.shift(); const id = h.fn.node ? spot(h.fn.node) + (h.fn.with || '') : spot(h.node); if (done.has(id)) continue; done.add(id);
       const more = this.press(h, null) || []; if (deep < 4) for (const x of more) if (!x.el?.t) todo.push([x, deep + 1]);
     }
   }
@@ -547,7 +556,7 @@ export class Scan {
     const mode = { key: q.key, how: 'http', seen: (m) => { mode.during = now(m); } };
     const bad = call(mode, (m) => [...m.mutations.values()].filter((s) => s.v === 'error'));
     if (bad.tooMuch || !bad.hit) return {};
-    const heard = this.heard(bad, fine, r, h, q); const shown = heard.part || heard.unsure ? 'perhaps' : heard.told; // whether they are is not known: then nothing is claimed of them
+    const heard = this.heard(bad, fine, r, h, q, q.refusal); const shown = heard.part || heard.unsure ? 'perhaps' : heard.told; // whether they are is not known: then nothing is claimed of them
     return { shown, frees: !this.stays(mode.during, bad, fine, r, h, q, true) };
   }
   // Does the screen draw the error a mutation keeps: always, on a condition, never, or too large to say (null)? No press
@@ -596,7 +605,8 @@ export class Scan {
   }
 
   // Was the person told? Only what happens after the failure, and not when all is well, can tell them.
-  heard(bad, good, r, h = null, q = null) {
+  // `proven`: only what surely says something of the error counts, for a refusal that comes as a value beside others.
+  heard(bad, good, r, h = null, q = null, proven = false) {
     const m = this.m; const ok = new Set(); const sometimes = new Set(); const states = new Map(); const always = new Map(); // by slot: every value a run that worked can leave there, and those it leaves whichever way it goes
     const id = (e) => `${e.type} ${e.node ? spot(e.node) : ''}`;
     for (const e of good.log) { if (e.may) sometimes.add(id(e)); else ok.add(id(e)); if (e.slot && e.val) { if (!states.has(e.slot)) { states.set(e.slot, new Map()); always.set(e.slot, new Set()); } const all = leaves(e.val); for (const v of all) if (!e.may || v.k === 'lit') states.get(e.slot).set(m.ser(v), v); if (!e.may && all.length === 1) always.get(e.slot).add(m.ser(all[0])); } if (e.type === 'dom' && !e.may) ok.add(`${e.key} ${m.ser(e.val)}`); }
@@ -608,14 +618,14 @@ export class Scan {
       if (q && e.type === 'request' && e.key === q.key) asked = true; // what was said before it was about something else
       if (asked && !(wrote && !q.write) && e.type === 'tell' && ok.has(id(e))) { const s = [e.name, ...(e.args || []).map((a) => m.ser(a, 1))].join(' '); if (DONE.test(s) && !/\.error|fail/i.test(e.name)) out.done = e; }
       if (e.type === 'state' && !e.failed) before.set(e.slot, e.val);
-      if (!e.failed) continue; const n = tells.length;
+      if (!e.failed || (proven && e.unproven)) continue; const n = tells.length;
       switch (e.type) {
-        case 'tell': case 'go': if (fresh(e)) tells.push(e.when); break;
+        case 'tell': case 'go': if (fresh(e) && !(proven && e.type === 'tell' && !/\.error|fail/i.test(e.name) && e.args?.length && e.args.every(mute))) tells.push(e.when); break;
         case 'boundary': tells.push(e.when); break;
         case 'state': {
           if (this.unread(e.slot)) { out.kept = e.slot.name; break; }
           const other = states.get(e.slot) || new Map(); const sure = always.get(e.slot); const init = m.ser(e.slot.init ?? UNDEF); const was = h?.assume?.get(`=${e.slot.key}`);
-          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s) && other.size) { const kept = [...other.values()].some((x) => shape(m, x) === shape(m, v)) ? 'answer' : this.kept(e.slot, v, [...other.values()], r, h); if (kept === 'answer') out.bad = true; if (kept === 'unsure') alike = true; if (kept !== 'own') continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } tells.push(when); }
+          for (const [v, when] of ways(e.val, e.when)) { const s = m.ser(v); if (/the error body/.test(s) && !/the error body(?:\.|\[)/.test(s) && other.size) { const kept = [...other.values()].some((x) => shape(m, x) === shape(m, v)) ? 'answer' : this.kept(e.slot, v, [...other.values()], r, h); if (kept === 'answer') out.bad = true; if (kept === 'unsure') alike = true; if (kept !== 'own') continue; } if (v.err && isLit(v, undefined)) continue; if (v.k === 'arr' && !v.items.length) continue; /* an empty list tells nobody */ const says = other.has(s) && !sure.has(s) && s !== init && s !== e.slot.key && !(was !== undefined && s === JSON.stringify(was)) ? this.apart(e.slot, v, [...other].filter(([k]) => k !== s).map(([, x]) => x), r, h) : null; if (says === 'unsure') { alike = true; continue; } if (says !== 'sorry' && (s === init || s === e.slot.key || other.has(s) || (was !== undefined && s === JSON.stringify(was)))) { if (s === e.slot.key && before.has(e.slot)) out.reverts = true; continue; } if (proven && !this.speaks(e.slot, v, [...other.values()], r, h)) continue; tells.push(when); }
           break;
         }
         case 'dom': if (!/\.(?:disabled|ariaBusy|dataset\.\w+|value)$/.test(e.key) && !ok.has(`${e.key} ${m.ser(e.val)}`) && fresh(e)) tells.push(...ways(e.val, e.when).filter(([v], i, all) => all.length < 2 || !isLit(v, '')).map((x) => x[1])); break;
@@ -637,7 +647,7 @@ export class Scan {
       if (all.includes(null)) unsure = true;
       else if (all.some((x) => x.bad.length)) {
         for (const e of all.flatMap((x) => x.bad)) if (e.type === 'state' && !e.may && !e.when.length) bad.writes.set(e.slot, e.val); // it may free what the press left busy
-        return this.heard({ ...bad, log: [...bad.log, ...all.flatMap((x) => x.bad)] }, { ...good, log: [...good.log, ...all.flatMap((x) => x.good)] }, r, h, q);
+        return this.heard({ ...bad, log: [...bad.log, ...all.flatMap((x) => x.bad)] }, { ...good, log: [...good.log, ...all.flatMap((x) => x.good)] }, r, h, q, proven);
       }
     }
     for (const s of slots) if (r && !r.effect) {
@@ -670,11 +680,22 @@ export class Scan {
     return sorry && !done ? 'sorry' : done && !sorry ? null : 'unsure';
   }
 
+  // Does the screen say something of the refusal once this is in the state? A word of the client's own, the error itself or
+  // a list of errors does. Anything else that came with the refusal (its id, the cup as it was, the whole answer) is drawn: it does when
+  // the error is on the screen then, or words that no answer that went well puts there.
+  speaks(slot, v, answers, r, h) {
+    const itself = (x) => (x.k === 'lit' ? typeof x.v === 'string' || x.v === true : x.k === 'arr' ? x.items.length > 0 && x.items.every(itself) : x.k === 'sym' && !mute(x) && (frame(x) === null || !answers.some((a) => wordsOf(a) === frame(x))));
+    const own = itself(v); if (!r || r.effect || !slot.state || v.k === 'arr') return own; // how long a list is, and so whether it is drawn, is not known
+    const was = h?.assume?.get(`=${slot.key}`); const mine = this.with(slot, v, r); if (v.parts) return own; const others = [was !== undefined ? lit(was) : slot.init ?? UNDEF, ...answers].map((x) => this.with(slot, x, r));
+    if (!mine?.read || !others.every(Boolean)) return own; // the part that holds it is not drawn here
+    return mine.error || mine.marks.some((x) => !others.some((o) => o.maybe.includes(x)));
+  }
+
   // The screen with this in that state: its text, its words, and its bones. Drawing is the dear part, and one screen is
   // asked about the same few values by each of its buttons, so it is drawn once for each. Null when it is too large.
   with(slot, x, r) {
     r.drawn ||= new Map(); const id = `${slot.key}\n${this.m.ser(x)}`; if (r.drawn.has(id)) return r.drawn.get(id);
-    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
+    const g = this.ask((m) => { m.write(slot, x); m.reads = new Set(); const tree = r.draw(m); return { read: m.reads.has(slot), text: treeText(tree), said: words(tree).map((w) => w.s), bones: bones(tree), marks: marks(tree), maybe: marks(tree, true), error: sure(tree, tellsError) }; }); const got = g.tooMuch || !g.value ? null : g.value; r.drawn.set(id, got); return got;
   }
 
   // An error's text kept in something made unlike an answer: does the screen show it as what it is? 'own' when it draws
@@ -786,7 +807,7 @@ export class Scan {
     if (got.value === 'unseen') { this.doubt("a form or button that may stop a second press itself: one from a package, or one that says it is busy", h.node); return; }
     if (got.value === 'condition') { this.doubt("a second send a Redux thunk's condition may stop; the scan takes only one that reads the loading state for a guard", h.node); return; }
     if (got.value !== 'again') return;
-    this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h, q)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) : spot(h.node)}`, asks: where(q), usedAt: feature(q, h) });
+    this.add({ rule: 4, kind: 'twice', harm: 3, says: `${press(h, q)} twice before the answer arrives sends it twice: the button stays live while the first is under way.`, node: h.node, component: owner(h.fn.node?.mod ? h.fn.node : h.node) || r.name, screens: this.reach.screens(h.fn.node?.mod ? h.fn.node : h.node), sure: 'medium', key: `twice ${h.fn.node ? spot(h.fn.node) + (h.fn.with || '') : spot(h.node)}`, asks: where(q), usedAt: feature(q, h) });
   }
 
   addPress(h, r, q, how, bad, fine, stuck, heard) {
@@ -814,7 +835,7 @@ export class Scan {
       if (saved && !inner) return `${what} can go well while loading ${it || which || 'what it shows'} fails${net ? ' over a lost connection' : ''}${f.waiting ? ', and nothing on the screen says so' : ': the page keeps what it had and nothing says so'}${also}.${only}`;
       return inner ? `If ${it || `“${inner}”`} cannot be loaded${net ? ' over a lost connection' : ''}, ${f.waiting ? 'nothing on the screen says so' : 'the page keeps what it had, or stays empty, and nothing says so'}${also}.${only}` : `${what}: if ${quiet}, nothing on the screen says so${also}.${only}`;
     };
-    const key = `quiet ${spot(home)}`; const seg = last(q.path);
+    const key = `quiet ${spot(home)}${home === h.fn.node ? h.fn.with || '' : ''}`; const seg = last(q.path);
     this.add({ ...base, rule: lost ? 7 : 1, kind: reads ? 'quiet-read' : 'quiet', harm: reads ? 2 : 4, things: seg ? [`“${seg}”`] : [], what: noun ? `“${noun}”` : seg && `“${seg}”`, says, ended, waiting: heard.waiting, after: inner && h.attr !== 'effect' && `${what[0].toLowerCase()}${what.slice(1)}`, sure: r ? 'high' : 'medium', key });
     if (!reads) return;
     const f = this.findings.get(key); const mine = `answer@${spot(q.node)}*`;
@@ -957,7 +978,7 @@ function judge(s, key) {
   const claim = only.filter((w) => !BUSY_WORD.test(w.s) && !w.s.endsWith('?') && /[a-z]{3}/i.test(w.s)); // words, not a symbol
   const none = claim.find((w) => has(z.filter((x) => !x.may), w) && EMPTY.test(w.s)) || null;
   if (none) return { kind: 'none', says: none.s, early: early(none), sure: true };
-  const other = claim.find((w) => !has(f, w) && /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s));
+  const facts = claim.filter((w) => /\d|\b(?:free|off|none|never|not|no)\b/i.test(w.s)); const other = facts.find((w) => !has(f, w));
   if (other) return { kind: 'other', says: other.s, early: early(other) };
   const alike = (all, w) => all.filter((x) => letters(x.s) === letters(w.s)).length; // a line that keeps its fixed words lost only its value
   const stays = (w) => w.s.includes(GAP) && !!letters(w.s) && alike(e.filter((x) => !x.may || w.may), w) >= alike(f, w);
@@ -968,6 +989,9 @@ function judge(s, key) {
   const head = f.length && nodes(F.tree, (n) => n.host && /^(?:h[1-6]|legend|caption)$/.test(n.name)).map((n) => words(n.kids)[0]).find((w) => w && !has(e, w) && !/⋯/.test(w.s));
   const start = lost && lost.s.split(GAP)[0].trim(); // the words before the first thing nobody can know
   if (E.text === Z.text && rows(F) > rows(E)) return { kind: 'gone', lost: head?.s || (start && start.replace(/[^a-z]/gi, '').length > 5 && start.length < 60 ? start + (lost.s.length > start.length ? ' …' : '') : undefined), kept: !head && !!lost && stays(lost), sure: E.text === P.text };
+  // The loaded screen may say these words too, but by the answer: in their place it says a value otherwise.
+  const instead = facts.find((w) => NOTHING.test(w.s) && anyNode(F.tree, (n) => n.t === 'if' && n.c.key.includes(`answer of ${key}`) && [[n.a, n.b], [n.b, n.a]].some(([a, b]) => has(words(a), w) && words(b).some((x) => x.s.includes(GAP)))));
+  if (instead) return { kind: 'other', says: instead.s, early: early(instead) };
   const part = less.find((w) => !stays(w)); // what does go is named first
   return { kind: 'blank', lost: (part || lost)?.s, kept: !part, sure: E.text === Z.text };
 }
