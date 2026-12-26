@@ -765,6 +765,7 @@ function statics(m, f, n) {
 // The app as people use it: built for them, and their own connection up. A failure told only in development, or only to
 // those who are offline, is not told.
 const LIVE = { 'navigator.onLine': true, 'process.env.NODE_ENV': 'production', 'import.meta.env.DEV': false, 'import.meta.env.PROD': true, 'import.meta.env.MODE': 'production' };
+const ADDRESS = /(?:^|\.)location\.(?:pathname|search|hash|href|host|hostname|origin)$/; // text to look at: nobody goes anywhere by it
 // What each ClipboardItem of a copy holds. It may be a promise, and the copy fails when that does.
 const copied = (m, v) => { v = v && m.settle(v); return !v ? [] : v.k === 'arr' ? v.items.flatMap((x) => copied(m, x)) : v.k === 'cond' ? [...copied(m, v.a), ...copied(m, v.b)] : v.k === 'sym' && /^new (?:.*\.)?ClipboardItem@/.test(v.id) && v.args[0]?.k === 'obj' ? [...v.args[0].props.values()].map((s) => m.readSlot(s)) : []; };
 function symMember(m, v, n, name, node) {
@@ -783,14 +784,18 @@ function symMember(m, v, n, name, node) {
   if (v.id === 'Promise') return null;
   if (v.id === 'JSON' && n === 'stringify') return native(n, ([x = UNDEF]) => sym(`JSON.stringify(${cut(m.ser(x))})`, { of: x }));
   if (v.full && n === 'length') return sym(`${v.id}.length`, { t: true, pos: true });
-  if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && !/location|history|router|navigat/i.test(v.id)) return native(n, (a) => sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {}));
+  if (TEXT.test(n) && !LIST.test(n) && !GOES.test(n) && (ADDRESS.test(v.id) || !/location|history|router|navigat/i.test(v.id))) return native(n, (a) => sym(`${v.id}.${n}(${cut(a.map((x) => m.ser(x)).join(','))})`, /^(?:startsWith|endsWith)$/.test(n) ? { bool: true } : {}));
   if (LIST.test(n) && !/^(?:push|entries|keys|values|with|fill|find|at|join|replace)$/.test(n) && !ITSELF.test(v.id)) return list(m, v, n, node);
   return null;
 }
 function objectStatic(m, n) {
-  return native(n, ([x = UNDEF, y], node) => {
+  return native(n, ([x = UNDEF, ...from], node) => {
     x = m.settle(x);
-    if (n === 'assign') { if (x.k === 'obj' && y) { const more = obj(); m.spread(more, x); m.spread(more, m.settle(y)); for (const [k, s] of more.props) { const had = x.props.get(k); if (!had || m.readSlot(had) !== s.v) m.put(x, k, s.v, node); } if (more.open && !x.open) m.fill(x, node); } else if (x.whole && y) { const more = obj(); m.spread(more, m.settle(y)); for (const [k, s] of more.props) m.put(x, k, s.v, node); } else if (isFn(x) && y) { const more = obj(); m.spread(more, m.settle(y)); return { ...x, props: more.props }; } return x; }
+    if (n === 'assign' && from.length) {
+      const more = obj(); if (x.k === 'obj' || (isFn(x) && x.props)) m.spread(more, { ...x, k: 'obj' }); for (const y of from) m.spread(more, m.settle(y)); // the last one wins
+      if (x.k === 'obj') { for (const [k, s] of more.props) { const had = x.props.get(k); if (!had || m.readSlot(had) !== s.v) m.put(x, k, s.v, node); } if (more.open && !x.open) m.fill(x, node); } else if (x.whole) for (const [k, s] of more.props) m.put(x, k, s.v, node); else if (isFn(x)) return { ...x, props: more.props };
+    }
+    if (n === 'assign') return x;
     if (n === 'freeze' || n === 'seal') return x;
     if (/^(?:keys|values|entries)$/.test(n)) {
       if (x.k === 'empty') return arr([]);

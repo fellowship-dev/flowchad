@@ -1837,6 +1837,17 @@ test('two axios clients with one interceptor that hands the failure on: each pag
   files['src/Mug.tsx'] = files['src/Mug.tsx'].replace('{ api }', '{ other }').replace('api.post', 'other.post').replace('catch (e) {', "catch (e) { toast.error('That did not work');");
   assert.deepEqual(app(files, AXIOS).map((f) => [f.file, f.kind]), [['src/Cup.tsx', 'quiet']]);
 });
+// The page's own catch tells of the failure; the interceptor before it gives up on either side of a condition, with a part of the error or all of it.
+const EITHER = { 'in two returns': '(error) => { if (error.response) { return Promise.reject(error.response.data); } return Promise.reject(error); }', 'in one': '(error) => (error.response ? Promise.reject(error.response.data) : Promise.reject(error))' };
+const OWN = "import { toast as theirs } from 'sonner';\nexport const toast = Object.assign((text, o) => theirs(text, o), theirs, { success(text) { return theirs.success(text); } });";
+const either = (fail, caught, toast) => { const files = THROUGH(fail, caught); return toast ? { ...Object.fromEntries(Object.entries(files).map(([f, t]) => [f, f === 'src/api.ts' ? t : t.replace("from 'sonner'", "from './toast'")])), 'src/toast.ts': toast } : files; };
+for (const [whose, toast] of [["the app's own toast", OWN], ["a package's toast", '']]) test(`an interceptor that rejects on both sides of a condition does not hide the failure ${whose} tells`, ({ app, scan }) => {
+  for (const [name, fail] of Object.entries(EITHER)) {
+    assert.deepEqual(app(either(fail, "toast.error('Could not save it.');", toast), AXIOS).map((f) => f.says), [], name); assert.deepEqual(scan().aside, [], name); assert.equal(scan().read.followed, 2, name);
+    const silent = app(either(fail, '', toast), AXIOS); assert.deepEqual(kinds(silent), ['quiet', 'quiet'], `${name}, and nobody tells`);
+    for (const f of silent) assert.doesNotMatch(f.says, /still says it worked/, name);
+  }
+});
 // The interceptor calls what another file puts in its hands: `kept` holds it in api.ts, `call` is what the interceptor does with it, `root` is what the app's root does.
 const SET = 'let show = null; export const setShow = (f) => { show = f; };'; const SHOW = 'if (show) show(error.message);';
 const LENT = (kept, call, root) => ({ ...THROUGH(`(error) => { ${WHY} ${call} return Promise.reject(error); }`, '', `${kept}\n`),
@@ -2403,6 +2414,28 @@ test('a failure written to a file is told to nobody', ({ app, scan }) => {
 });
 test('what an object holds after Object.assign with something unknown is unknown', ({ app, scan }) => {
   only(app("export function Cup({ extra }) { return <button onClick={async () => { const all = {}; Object.assign(all, extra); if (all.token) { try { await fetch('/api/cup', { method: 'DELETE', headers: all }); } catch (e) { console.error(e); } } }}>Delete cup</button>; }", { react: '19' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
+});
+test('a toast of the app made around one of a package has what that one has, and what the app puts over it', ({ app }) => {
+  const T = "import { toast as theirs } from 'sonner';\n"; const say = '(text, o) => theirs(text, o)'; const own = "{ success(text) { return theirs.success(text); } }"; const mute = '{ error(text) { console.error(text); } }';
+  const page = "import { toast } from './toast';\nexport const Cup = () => <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Error('no'); } catch { toast.error('Could not delete it.'); } }}>Delete cup</button>;";
+  const made = (toast) => app({ 'src/toast.ts': toast, 'src/Cup.tsx': page }, { react: '19', sonner: '2', axios: '1', loglevel: '1' });
+  const heard = { 'a function': `Object.assign(${say}, theirs, ${own})`, 'a function, theirs last': `Object.assign(${say}, ${own}, theirs)`, 'theirs over an error only logged': `Object.assign(${say}, ${mute}, theirs)`, 'the same in two steps': `Object.assign(Object.assign(${say}, ${mute}), theirs)`, 'one more part put on later': `Object.assign(Object.assign(${say}, theirs), ${own})`, 'an object': `Object.assign({}, ${mute}, theirs, ${own})`, 'theirs spread over an error only logged': `{ ...${mute}, ...theirs }` };
+  for (const [name, is] of Object.entries(heard)) assert.deepEqual(kinds(made(`${T}export const toast = ${is};`)), [], name);
+  assert.deepEqual(kinds(made(`${T}export const toast = ${say};\ntoast.error = theirs.error;`)), [], 'put on by hand'); assert.deepEqual(kinds(made(`${T}export const toast = { ...theirs, success: () => {} };`)), [], 'spread');
+  const silent = { 'its own error only logs': `Object.assign(${say}, theirs, ${mute})`, 'the same in two steps': `Object.assign(Object.assign(${say}, theirs), ${mute})`, 'the last of three': `Object.assign({}, theirs, ${own}, ${mute})`, 'spread first': `{ ...theirs, ...${mute} }`, 'an object of the app': `Object.assign(${say}, ${own}, { ...${mute} })`, 'a client': `Object.assign(${say}, axios, ${own})`, 'a log': `Object.assign(${say}, log, ${own})` };
+  for (const [name, is] of Object.entries(silent)) assert.deepEqual(kinds(made(`${T}import axios from 'axios'; import log from 'loglevel';\nexport const toast = ${is};`)), ['quiet'], name);
+  // Each package has its own methods, and what comes later and only logs replaces them.
+  assert.deepEqual(kinds(made(`${T}export const toast = { ...theirs, ...console };`)), ['quiet'], 'the console over it'); assert.deepEqual(kinds(made(`${T}export const toast = Object.assign(${say}, theirs, console);`)), ['quiet'], 'the console put on it');
+  const warns = (from, name) => kinds(app({ 'src/toast.ts': `import { toast as theirs } from '${from}';\nexport const toast = { ${name}: (x) => console.warn(x), ...theirs };`, 'src/Cup.tsx': page.replace('toast.error(', `toast.${name}(`) }, { react: '19', [from]: '2' }));
+  assert.deepEqual(warns('react-hot-toast', 'warning'), ['quiet']); assert.deepEqual(warns('react-toastify', 'message'), ['quiet']); assert.deepEqual(warns('react-toastify', 'warning'), []); assert.deepEqual(warns('sonner', 'message'), []);
+});
+test('looking at the address of the page is not leaving it', ({ app }) => {
+  const page = (then) => `import { useEffect, useRef, useState } from 'react'; import { toast } from 'sonner';
+export function Cup() { const [busy, setBusy] = useState(null); const here = useRef(false); useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const send = async () => { setBusy('cup'); try { const r = await fetch('/api/cup', { method: 'POST' }); if (!r.ok) throw new Error('no'); ${then} } catch { toast.error('Could not save it.'); } finally { if (here.current) setBusy(null); } };
+  return <button disabled={busy !== null} onClick={send}>Save cup</button>; }`; const deps = { react: '19', sonner: '2' };
+  for (const look of ["window.location.pathname.startsWith('/admin')", "location.search.includes('quiet')", "location.pathname.replace('/a', '') === '/b'"]) assert.deepEqual(kinds(app(page(`if (!${look}) toast.success('Saved.');`), deps)), [], look);
+  assert.deepEqual(kinds(app(page("window.location.replace('/cups');"), deps)), ['stuck']);
 });
 test('an error class that takes on fields under names nobody knows is still an error', ({ app, scan }) => {
   only(app("class Broken extends Error { constructor(name, value) { super('no'); this[name] = value; } }\nexport function Cup({ name }) { return <button onClick={async () => { try { const r = await fetch('/api/cup', { method: 'DELETE' }); if (!r.ok) throw new Broken(name, 1); } catch (e) { console.error(e); } }}>Delete cup</button>; }", { react: '19' }), 'quiet'); assert.deepEqual([scan().read.asks, scan().read.followed], [1, 1]);
