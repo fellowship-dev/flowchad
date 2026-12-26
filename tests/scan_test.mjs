@@ -874,6 +874,10 @@ test('an alert that is not of this failure alone tells nobody', ({ app, scan }) 
   quiet('always drawn, and empty after a failure', `<p role="alert">{state === "kept" ? t("coaster.kept") : ""}</p>${spilled}`);
   quiet('on the success path only', `{state === "kept" && <p role="alert">{t("coaster.kept")}</p>}${spilled}`);
   quiet('whichever way it went', `{state !== "idle" && <p role="alert">{t("coaster.news")}</p>}${spilled}`);
+  quiet('filled only at times', `{state === "spilled" && <div>${LAST}<p role="alert">{window.odd && t("coaster.lost")}</p></div>}`);
+  quiet('drawn only at times', `{state === "spilled" && <div>${LAST}{window.odd && <p role="alert">{t("coaster.lost")}</p>}</div>}`);
+  quiet('its key says that it worked', `{state === "spilled" && <div>${LAST}<p role="alert">{t("coaster.saved")}</p></div>}`);
+  quiet('its own words beside a value', `{state === "spilled" && <div>${LAST}<p role="alert">Check your inbox, {window.guest}.</p></div>}`);
   quiet('another role', `{state === "spilled" && <div>${LAST}<p role="status">{t("coaster.lost")}</p></div>}`);
   quiet('empty', `{state === "spilled" && <div>${LAST}<p role="alert"></p></div>}`);
   quiet('it says that it worked', `{state === "spilled" && <p role="alert">Your coaster was saved.</p>}`);
