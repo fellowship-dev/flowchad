@@ -1848,6 +1848,13 @@ for (const [whose, toast] of [["the app's own toast", OWN], ["a package's toast"
     for (const f of silent) assert.doesNotMatch(f.says, /still says it worked/, name);
   }
 });
+// One way out of the interceptor rejects and the other gives a made-up answer: the page's catch still hears of the failure on the first, so it decides.
+test('an axios interceptor that hands on what the server refused and swallows the rest: what the page says in its catch counts', ({ app }) => {
+  for (const [how, fail] of Object.entries({ 'in two returns': '(error) => { if (error.response) { return Promise.reject(error.response.data); } return { data: null }; }', 'in one': '(error) => (error.response ? Promise.reject(error.response.data) : { data: null })', 'the other way round': '(error) => (error.request ? { data: null } : Promise.reject(error))' })) {
+    none(app(THROUGH(fail, "toast.error('That did not work');"), AXIOS));
+    assert.deepEqual(kinds(app(THROUGH(fail), AXIOS)), ['quiet', 'quiet'], how);
+  }
+});
 // The interceptor calls what another file puts in its hands: `kept` holds it in api.ts, `call` is what the interceptor does with it, `root` is what the app's root does.
 const SET = 'let show = null; export const setShow = (f) => { show = f; };'; const SHOW = 'if (show) show(error.message);';
 const LENT = (kept, call, root) => ({ ...THROUGH(`(error) => { ${WHY} ${call} return Promise.reject(error); }`, '', `${kept}\n`),
