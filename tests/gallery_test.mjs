@@ -122,7 +122,7 @@ await test('setup.md has the section the hint points to, with a way that works i
   const section = setup.split(/^#{1,6} +/m).find((s) => s.startsWith('Upgrading an older mockup\n'));
   assert.ok(section, 'no such section');
   assert.match(section, /mock\.gallery\(\{\s*render\b/);
-  assert.doesNotMatch(section, /require\(/); // a build for the browser leaves it as it is, and it throws
+  assert.doesNotMatch(section, /require\(/); // Vite 7 leaves it in the page as it is, and it throws there
 });
 
 await test('the atlas takes no screen of such a build, misses none, and says why', () => {
