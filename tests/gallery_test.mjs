@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { NO_MOUNT, UNMOUNTABLE, mountStory, unmountable } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
+import { NO_MOUNT, UNMOUNTABLE, mountStory, proposalFails, unmountable } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
 import { notComparable } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
 
 const PW = process.env.PLAYWRIGHT_DIR || process.cwd();
@@ -49,6 +49,15 @@ const now = path.join(tmp, 'now'); fs.mkdirSync(now); fs.copyFileSync(path.join(
 // A head of this flowchad whose entry throws before it calls mock.gallery: it must fail, not pass as old.
 const bad = path.join(tmp, 'bad'); fs.mkdirSync(bad);
 fs.writeFileSync(path.join(bad, 'app.html'), fs.readFileSync(path.join(tmp, 'app.html'), 'utf8').replace('let root;\nmock.gallery({', "throw new Error('the entry would not load');\nlet root;\nmock.gallery({"));
+const HINT = 'A mockup written before `mock.gallery` has to move its opening code into `mock.gallery({ render })`: see flow-mock/references/setup.md, "Upgrading an older mockup".';
+// An old-style mockup written before mock.gallery: it runs its opening code at load (before any scenario fills store), ends with mock.start(), and never calls mock.gallery.
+const legacy = path.join(tmp, 'legacy'); fs.mkdirSync(legacy);
+fs.writeFileSync(path.join(legacy, 'app.html'), `<!doctype html><meta charset="utf-8"><body><script>${runtime}
+let store = {};
+const mock = installMock({ reads: {}, writes: {}, data: () => null, onPage: () => true, scenarios: { usual() { store = { lines: { a: 1 } }; } }, regions: {} });
+Object.entries(store.lines);
+mock.start();
+</script></body>`);
 const refsOf = (file, base, head) => fs.writeFileSync(file, JSON.stringify({ refs: [{ name: 'base', ref: 'main', sha: 'a', built: true, dir: path.basename(base) }, { name: 'head', ref: 'pr', sha: 'b', built: true, dir: path.basename(head) }] }));
 
 const browser = await chromium.launch();
@@ -96,9 +105,26 @@ try {
       const got = await notComparable(browser, { before, after: bad });
       assert.equal(got.side, 'after'); assert.match(got.why, /^the proposal does not mount: it threw while it loaded \(.*the entry would not load\)/);
     }
-    assert.deepEqual(await notComparable(browser, { before: now, after: old }), { side: 'after', why: `the proposal does not mount: ${NO_MOUNT}` });
+    assert.deepEqual(await notComparable(browser, { before: now, after: old }), { side: 'after', why: proposalFails(NO_MOUNT) });
+  });
+  await test('an old-style mockup that runs at load and never calls mock.gallery points to mock.gallery({ render }) and setup.md', async () => {
+    const got = await notComparable(browser, { before: now, after: legacy });
+    assert.equal(got.side, 'after');
+    assert.match(got.why, /^the proposal does not mount: it threw while it loaded/);
+    assert.ok(got.why.includes('mock.gallery({ render })'), got.why);
+    assert.ok(got.why.includes('Upgrading an older mockup'), got.why);
+    assert.ok(proposalFails(NO_MOUNT).includes(HINT), proposalFails(NO_MOUNT));
+  });
+  await test('mock.start() throws the gallery upgrade hint', async () => {
+    const page = await fresh(); await page.goto(url);
+    await assert.rejects(page.evaluate(() => globalThis.flowMock.start()), (e) => e.message.includes(HINT));
   });
 } finally { await browser.close(); }
+
+await test('setup.md has the "Upgrading an older mockup" heading that the hint points to', () => {
+  const setup = fs.readFileSync(path.join(here, '../.flowchad/skills/flow-mock/references/setup.md'), 'utf8');
+  assert.match(setup, /^#{1,6}\s+Upgrading an older mockup\s*$/m);
+});
 
 await test('the atlas takes no screen of such a build, misses none, and says why', () => {
   const screens = path.join(tmp, 'screens.json'); const shots = path.join(tmp, 'shots');
