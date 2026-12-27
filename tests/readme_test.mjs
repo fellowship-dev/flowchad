@@ -1,10 +1,12 @@
 // readme_test.mjs — the README's first screen (everything before the first "## " heading)
 // says, in this order: the tagline and the practice in the words decided for them (D-14),
 // the picture of the Pony before and after a change, the install line every doc uses and
-// the skills CLI line, first value with no browser, and the practice named. Then each
+// the skills CLI line, first value with no browser, and the practice named. And no
+// tracked file gives the npx line without the flag npm 12 needs. Then each
 // check is shown to fail on a broken copy. No dependencies:
 //   node tests/readme_test.mjs
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,12 +72,29 @@ export function checkReadme(root) {
   return errors;
 }
 
+// npm 12 refuses a package fetched from git unless told otherwise (EALLOWGIT); older npm ignores the flag.
+const NPX_FLAG = '--allow-git=all';
+const NPX = /\bnpx\b([^\n`]*?)github:fellowship-dev\/flowchad\b/gi;
+// Returns each npx command on this repository in the text that lacks the flag before the package; a line ending in \ goes on.
+export const npxWithoutFlag = (text) => [...text.replace(/\\\r?\n\s*/g, ' ').matchAll(NPX)].filter((m) => !m[1].split(/\s+/).includes(NPX_FLAG)).map((m) => m[0]);
+
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
 
 test('the first screen is as decided', () => {
   const errors = checkReadme(ROOT);
   assert.deepEqual(errors, [], errors.join('\n'));
+});
+
+test(`every npx line on this repository has ${NPX_FLAG}`, () => {
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter((f) => f && fs.statSync(path.join(ROOT, f), { throwIfNoEntry: false })?.isFile());
+  const errors = [];
+  for (const f of files) {
+    const bytes = fs.readFileSync(path.join(ROOT, f));
+    if (!bytes.includes(0)) for (const cmd of npxWithoutFlag(bytes.toString('utf8'))) errors.push(`${f}: "${cmd}" fails on npm 12 without ${NPX_FLAG}`);
+  }
+  assert.deepEqual(errors, [], errors.join('\n'));
+  assert.match(fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8'), NPX, 'README.md: the npx line is missing');
 });
 
 // Each check must fail on a broken copy: a guard that cannot fail proves nothing.
@@ -93,6 +112,11 @@ const fails = (name, mutate, pattern) => test(`fails: ${name}`, () => {
   assert.ok(errors.some((e) => pattern.test(e)), `expected an error matching ${pattern}, got:\n${errors.join('\n') || '(none)'}`);
 });
 
+test('fails: an npx line without the flag, also with -y, across two lines, or with the flag after the package', () => {
+  const pkg = 'github:Fellowship-dev/flowchad'; // apart from npx, so that this file passes its own check
+  for (const line of [`npx ${pkg} app`, `npx -y ${pkg}#main app`, `npx \\\n  ${pkg} app`, `npx ${pkg} app ${NPX_FLAG}`]) assert.equal(npxWithoutFlag(line).length, 1, line);
+  for (const line of [`npx ${NPX_FLAG} ${pkg} app`, `npx -y ${NPX_FLAG} ${pkg}#main app`, "npx skills add Fellowship-dev/flowchad --skill '*'"]) assert.deepEqual(npxWithoutFlag(line), [], line);
+});
 test('an unchanged copy passes', () => assert.deepEqual(brokenCopy(() => {}), []));
 fails('the tagline reworded', (d) => edit(d, 'README.md', (s) => s.replace("Your users don't.", 'Your users do not.')), /the tagline is missing/);
 fails('the subline reworded', (d) => edit(d, 'README.md', (s) => s.replace('the exact screen', 'the screen')), /the subline is missing/);
