@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { evaluate as evaluateRaw, loadRules, parseThreshold, flowMeasures, renderMarkdown, writeRecord, redact, redactUrl, parseConfig, gateOptionsFromConfig, InputError } from '../.flowchad/skills/flow-gate/scripts/gate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -554,6 +554,19 @@ test('C an override dated in the future, before the walk or on no real day is re
   assert.throws(() => evaluate(failDec02({ rule_overrides: [{ ...OVR, date: '2026-02-30' }] }), rules, { now: NOW }), /a real date/);
   assert.throws(() => evaluate(failDec02({ rule_overrides: [{ ...OVR, date: '2026-11-15T10:00' }] }), rules, { now: NOW }), /a real date/);
   assert.equal(evaluate(failDec02({ rule_overrides: [{ ...OVR, date: '2026-11-16' }] }), rules, { now: NOW }).status, 'PASS-WITH-OVERRIDES');
+});
+
+test('run as a command it gives the verdict, through a linked skill folder too; imported by another script it runs nothing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-cmd-'));
+  const f = path.join(dir, 'w.json'); fs.writeFileSync(f, JSON.stringify(walk()));
+  const link = path.join(dir, 'flow-gate'); fs.symlinkSync(path.join(ROOT, '.flowchad/skills/flow-gate'), link);
+  const user = path.join(dir, 'user.mjs'); fs.writeFileSync(user, `import ${JSON.stringify(pathToFileURL(GATE).href)};\nconsole.log('imported');\n`);
+  const run = (script) => { const { status, stdout, stderr } = spawnSync(process.execPath, [script, f, '--target', 'https://www.example.com', '--json'], { cwd: dir, encoding: 'utf8' }); return { status, stdout, stderr }; };
+  for (const script of [GATE, path.join(link, 'scripts/gate.mjs')]) {
+    const r = run(script);
+    assert.equal(r.status, 0, r.stderr); assert.equal(JSON.parse(r.stdout).status, 'PASS');
+  }
+  assert.deepEqual(run(user), { status: 0, stdout: 'imported\n', stderr: '' });
 });
 
 const MORE = {
