@@ -38,8 +38,8 @@
 
 export const fault = (code) => new Error(code);
 
-// What an app written before `mock.gallery` is told, here and by scripts/gallery.mjs.
-export const UPGRADE = 'A mockup written before `mock.gallery` has to move its opening code into `mock.gallery({ render })`: see flow-mock/references/setup.md, "Upgrading an older mockup".';
+// What an app written before `mock.gallery` is told, here and by scripts/gallery.mjs, which reads this line.
+const UPGRADE = 'A mockup written before `mock.gallery` has to move its opening code into `mock.gallery({ render })`: see flow-mock/references/setup.md, "Upgrading an older mockup".';
 
 // All that is known to tell one configuration from another. Whatever decides what
 // the next step does has to be in here: two moments with one key count as one.
