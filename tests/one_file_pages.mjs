@@ -7,9 +7,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildId } from '../.flowchad/skills/flow-mock/scripts/page.mjs';
+import { runtime } from './runtime_text.mjs';
 
 const scripts = path.join(path.dirname(fileURLToPath(import.meta.url)), '../.flowchad/skills/flow-mock/scripts');
-const runtime = fs.readFileSync(path.join(scripts, '../runtime/mock.js'), 'utf8').replace(/^export /gm, '');
 const CHANNEL = "const c = new BroadcastChannel('left');";
 
 // state: [what it leaves, how it is found]. `late` writes into the page of another run.

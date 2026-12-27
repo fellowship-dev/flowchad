@@ -8,14 +8,17 @@
 // It resolves with '' once the story is on screen and its steps are done, or with why not.
 // Under sides.mjs's clock (clock.mjs) the page's time is moved on until the mount is done.
 
+import { UPGRADE } from '../runtime/upgrade.mjs';
+
 // A build made before this contract (an older flowchad, such as a pull request's base in
 // a repository that moves its pin) has no window.mount, and cannot be brought to a state.
 // Such a base is not comparable with a head that has it: said with this reason, never a
 // fault. The proposal is built by this flowchad, so it must mount: one that does not is
-// a fault, said as it is (the proposal does not mount: …), never "built before".
+// a fault, said as it is (the proposal does not mount: …), never "built before",
+// and with what to change when the app was written before mock.gallery.
 export const UNMOUNTABLE = 'it was built before flowchad’s mount contract (no window.mount), so no state can be asked of it: build it again with this flowchad to compare it';
 export const NO_MOUNT = 'it has no window.mount: its app never called mock.gallery';
-export const proposalFails = (why) => `the proposal does not mount: ${why}`;
+export const proposalFails = (why) => `the proposal does not mount: ${why}. ${UPGRADE}`;
 
 // Why the build at `url` (its app.html) cannot be mounted, or '' when it can: one visit
 // that mounts nothing. A page that throws while it loads says what it threw; one that

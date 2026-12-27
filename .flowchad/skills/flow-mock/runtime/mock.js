@@ -36,6 +36,8 @@
 // sandboxed frame cannot be called into: its host puts the same { story, props } in
 // the frame's name, and the page mounts that on its own ({} is the first story).
 
+import { UPGRADE } from './upgrade.mjs';
+
 export const fault = (code) => new Error(code);
 
 // All that is known to tell one configuration from another. Whatever decides what
@@ -421,6 +423,7 @@ export function installMock(config) {
 
   const mock = {
     gallery,
+    start() { throw new Error(UPGRADE); }, // how a mockup was opened before `gallery`
     call, config, loud, hurry: () => asked.still || busy || failing.size > 0,
     letTimeRun, configuration, controls, control, settled, perform, states, lastWrite: () => lastWrite,
     // for runtime/react-query.js: how many calls were made, and letting go of some

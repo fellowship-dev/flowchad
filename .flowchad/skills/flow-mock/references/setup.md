@@ -99,6 +99,34 @@ it threw.
 When the app retries failed calls with a wait, skip the wait while `mock.hurry()`
 is true; keep the number of tries.
 
+### Upgrading an older mockup
+
+A mockup written before `mock.gallery` opened itself while the page loaded and ended with
+`mock.start()`. The made-up server's store is now empty until a story is mounted, so code
+that reads it at load throws and the page stays blank. Code that read the store or opened
+the app as it was imported, also in the file that calls `installMock`, has to become a
+function called from `render`; `mock.start()` goes.
+
+```js
+// before
+import { mock } from './mock.js'; // calls installMock, then fills the storage from the store
+import './app.js';                // opens the app
+mock.start();
+
+// after
+import { mock } from './mock.js'; // calls installMock, and nothing else
+import { fillStorage } from './storage.js';
+import { openApp, closeApp } from './app.js';
+mock.gallery({
+  render: () => { fillStorage(); openApp(); }, // the story has set the store up by now
+  unmount: closeApp,
+});
+```
+
+The scenario no longer goes in the page's address (`app.html?{…}`): call
+`window.mount({ story: 'usual' })`, or use the scripts. Change the entry in the same
+commit that moves flowchad's pin: each form works only with its own flowchad.
+
 ### What no screen shows
 
 Two moments can look the same and go on differently: a write still waits for a list

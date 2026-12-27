@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { NO_MOUNT, UNMOUNTABLE, mountStory, unmountable } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
 import { notComparable } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
+import { runtime } from './runtime_text.mjs';
 
 const PW = process.env.PLAYWRIGHT_DIR || process.cwd();
 const { chromium } = createRequire(path.join(PW, 'noop.js'))('playwright');
@@ -21,7 +22,6 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-'));
 let failures = 0; const test = async (name, fn) => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
 
 // A list that loads or fails. `empty` is a second story, `broken` one whose app throws.
-const runtime = fs.readFileSync(path.join(here, '../.flowchad/skills/flow-mock/runtime/mock.js'), 'utf8').replace(/^export /gm, '');
 fs.writeFileSync(path.join(tmp, 'app.html'), `<!doctype html><meta charset="utf-8"><body><h1>App</h1><script>${runtime}
 let items = []; let broken = false;
 const mock = installMock({ reads: { load: () => items }, writes: {}, data: () => null, onPage: () => true,
@@ -49,6 +49,15 @@ const now = path.join(tmp, 'now'); fs.mkdirSync(now); fs.copyFileSync(path.join(
 // A head of this flowchad whose entry throws before it calls mock.gallery: it must fail, not pass as old.
 const bad = path.join(tmp, 'bad'); fs.mkdirSync(bad);
 fs.writeFileSync(path.join(bad, 'app.html'), fs.readFileSync(path.join(tmp, 'app.html'), 'utf8').replace('let root;\nmock.gallery({', "throw new Error('the entry would not load');\nlet root;\nmock.gallery({"));
+const HINT = 'A mockup written before `mock.gallery` has to move its opening code into `mock.gallery({ render })`: see flow-mock/references/setup.md, "Upgrading an older mockup".';
+// An old-style mockup written before mock.gallery: it runs its opening code at load (before any scenario fills store), ends with mock.start(), and never calls mock.gallery.
+const legacy = path.join(tmp, 'legacy'); fs.mkdirSync(legacy);
+fs.writeFileSync(path.join(legacy, 'app.html'), `<!doctype html><meta charset="utf-8"><body><script>${runtime}
+let store = {};
+const mock = installMock({ reads: {}, writes: {}, data: () => null, onPage: () => true, scenarios: { usual() { store = { lines: { a: 1 } }; } }, regions: {} });
+Object.entries(store.lines);
+mock.start();
+</script></body>`);
 const refsOf = (file, base, head) => fs.writeFileSync(file, JSON.stringify({ refs: [{ name: 'base', ref: 'main', sha: 'a', built: true, dir: path.basename(base) }, { name: 'head', ref: 'pr', sha: 'b', built: true, dir: path.basename(head) }] }));
 
 const browser = await chromium.launch();
@@ -96,9 +105,25 @@ try {
       const got = await notComparable(browser, { before, after: bad });
       assert.equal(got.side, 'after'); assert.match(got.why, /^the proposal does not mount: it threw while it loaded \(.*the entry would not load\)/);
     }
-    assert.deepEqual(await notComparable(browser, { before: now, after: old }), { side: 'after', why: `the proposal does not mount: ${NO_MOUNT}` });
+    assert.deepEqual(await notComparable(browser, { before: now, after: old }), { side: 'after', why: `the proposal does not mount: it has no window.mount: its app never called mock.gallery. ${HINT}` });
+  });
+  await test('an old-style mockup that runs at load and never calls mock.gallery points to mock.gallery({ render }) and setup.md', async () => {
+    const got = await notComparable(browser, { before: now, after: legacy });
+    assert.deepEqual(got, { side: 'after', why: `the proposal does not mount: it threw while it loaded (Cannot convert undefined or null to object), so it has no window.mount. ${HINT}` });
+  });
+  await test('mock.start() throws the gallery upgrade hint', async () => {
+    const page = await fresh(); await page.goto(url);
+    await assert.rejects(page.evaluate(() => globalThis.flowMock.start()), (e) => e.message.includes(HINT));
   });
 } finally { await browser.close(); }
+
+await test('setup.md has the section the hint points to, with a way that works in any build', () => {
+  const setup = fs.readFileSync(path.join(here, '../.flowchad/skills/flow-mock/references/setup.md'), 'utf8');
+  const section = setup.split(/^#{1,6} +/m).find((s) => s.startsWith('Upgrading an older mockup\n'));
+  assert.ok(section, 'no such section');
+  assert.match(section, /mock\.gallery\(\{\s*render\b/);
+  assert.doesNotMatch(section, /require\(/); // Vite 7 leaves it in the page as it is, and it throws there
+});
 
 await test('the atlas takes no screen of such a build, misses none, and says why', () => {
   const screens = path.join(tmp, 'screens.json'); const shots = path.join(tmp, 'shots');
