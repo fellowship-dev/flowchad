@@ -1,12 +1,11 @@
 // readme_test.mjs — the README's first screen (everything before the first "## " heading)
 // says, in this order: the tagline and the practice in the words decided for them (D-14),
 // the picture of the Pony before and after a change, the install line every doc uses and
-// the skills CLI line, first value with no browser, and the practice named. And no
-// tracked file gives the npx line without the flag npm 12 needs. Then each
-// check is shown to fail on a broken copy. No dependencies:
+// the skills CLI line, first value with no browser, and the practice named. The
+// README's try-it block is pinned to one exact command; other files are not checked for it.
+// Then each check is shown to fail on a broken copy. No dependencies:
 //   node tests/readme_test.mjs
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +23,9 @@ export const WORDING = [
 export const PRACTICE = '**Flow-Driven Development:** the flow is the spec, the walk is the test, and real usage is the judge.';
 export const PICTURE = 'docs/images/pony-before-after.png';
 export const LIMIT = 300 * 1024;
+// The bash block after TRY_INTRO is this line and nothing else. npm 12 fails without the flag (EALLOWGIT).
+export const TRY_INTRO = 'Not sure yet? Try it on any React app with nothing to install:';
+export const TRY = 'npx --allow-git=all github:Fellowship-dev/flowchad path/to/your/app';
 const PLUGIN = /claude plugin install [\w-]+ --marketplace [\w./-]+/g;
 
 // Every Markdown file a reader or an agent is sent to for installing.
@@ -62,6 +64,10 @@ export function checkReadme(root) {
   }
   if (alt && alt[1].trim().length < 60) errors.push('README.md: the picture\'s alt text must say what differs between the two sides');
 
+  const [, afterIntro = ''] = readme.split(`\n${TRY_INTRO}\n`);
+  const block = afterIntro.match(/^```bash\n([\s\S]*?)^```$/m)?.[1];
+  if (block !== `${TRY}\n`) errors.push(`README.md: the try-it block must be exactly "${TRY}", got ${JSON.stringify(block ?? null)}`);
+
   const file = path.join(root, PICTURE);
   if (!fs.existsSync(file)) errors.push(`${PICTURE}: missing`);
   else {
@@ -72,29 +78,12 @@ export function checkReadme(root) {
   return errors;
 }
 
-// npm 12 refuses a package fetched from git unless told otherwise (EALLOWGIT); older npm ignores the flag.
-const NPX_FLAG = '--allow-git=all';
-const NPX = /\bnpx\b([^\n`]*?)github:fellowship-dev\/flowchad\b/gi;
-// Returns each npx command on this repository in the text that lacks the flag before the package; a line ending in \ goes on.
-export const npxWithoutFlag = (text) => [...text.replace(/\\\r?\n\s*/g, ' ').matchAll(NPX)].filter((m) => !m[1].split(/\s+/).includes(NPX_FLAG)).map((m) => m[0]);
-
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
 
 test('the first screen is as decided', () => {
   const errors = checkReadme(ROOT);
   assert.deepEqual(errors, [], errors.join('\n'));
-});
-
-test(`every npx line on this repository has ${NPX_FLAG}`, () => {
-  const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter((f) => f && fs.statSync(path.join(ROOT, f), { throwIfNoEntry: false })?.isFile());
-  const errors = [];
-  for (const f of files) {
-    const bytes = fs.readFileSync(path.join(ROOT, f));
-    if (!bytes.includes(0)) for (const cmd of npxWithoutFlag(bytes.toString('utf8'))) errors.push(`${f}: "${cmd}" fails on npm 12 without ${NPX_FLAG}`);
-  }
-  assert.deepEqual(errors, [], errors.join('\n'));
-  assert.ok([...fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').matchAll(NPX)].length, 'README.md: the npx line is missing');
 });
 
 // Each check must fail on a broken copy: a guard that cannot fail proves nothing.
@@ -112,11 +101,6 @@ const fails = (name, mutate, pattern) => test(`fails: ${name}`, () => {
   assert.ok(errors.some((e) => pattern.test(e)), `expected an error matching ${pattern}, got:\n${errors.join('\n') || '(none)'}`);
 });
 
-test('fails: an npx line without the flag, also with -y, across two lines, or with the flag after the package', () => {
-  const pkg = 'github:Fellowship-dev/flowchad'; // apart from npx, so that this file passes its own check
-  for (const line of [`npx ${pkg} app`, `npx -y ${pkg}#main app`, `npx \\\n  ${pkg} app`, `npx ${pkg} app ${NPX_FLAG}`]) assert.equal(npxWithoutFlag(line).length, 1, line);
-  for (const line of [`npx ${NPX_FLAG} ${pkg} app`, `npx -y ${NPX_FLAG} ${pkg}#main app`, "npx skills add Fellowship-dev/flowchad --skill '*'"]) assert.deepEqual(npxWithoutFlag(line), [], line);
-});
 test('an unchanged copy passes', () => assert.deepEqual(brokenCopy(() => {}), []));
 fails('the tagline reworded', (d) => edit(d, 'README.md', (s) => s.replace("Your users don't.", 'Your users do not.')), /the tagline is missing/);
 fails('the subline reworded', (d) => edit(d, 'README.md', (s) => s.replace('the exact screen', 'the screen')), /the subline is missing/);
@@ -126,6 +110,13 @@ fails('a doc that drifts from the install line', (d) => edit(d, 'docs/workflows.
 fails('the install line below the first screen', (d) => edit(d, 'README.md', (s) => s.replace(/```bash\nclaude plugin install[^\n]*\n/, '```bash\n').replace('## Getting Started\n', '## Getting Started\n\nclaude plugin install flowchad --marketplace Fellowship-dev/flowchad\n')), /the install line is missing/);
 fails('no skills CLI line', (d) => edit(d, 'README.md', (s) => s.replace(/npx skills add [^\n]*# other agents[^\n]*\n/, '')), /the skills CLI line is missing/);
 fails('the practice before the tagline', (d) => edit(d, 'README.md', (s) => `${PRACTICE}\n\n${s.replace(PRACTICE, '')}`), /comes before|the practice is missing/);
+const tryIt = (name, block) => fails(`the try-it command ${name}`, (d) => edit(d, 'README.md', (s) => s.replace(`\`\`\`bash\n${TRY}\n\`\`\`\n`, () => block)), /the try-it block must be exactly/);
+const fenced = (body) => `\`\`\`bash\n${body}\n\`\`\`\n`;
+tryIt('without the flag', fenced(TRY.replace(' --allow-git=all', '')));
+tryIt('with the flag after the package', fenced(`${TRY.replace(' --allow-git=all', '')} --allow-git=all`));
+tryIt('only in a sentence', `Do not run \`${TRY}\` here.\n`);
+tryIt('with a second command below it', fenced(`${TRY}\nnpx github:Fellowship-dev/flowchad .`));
+tryIt('split with a backslash', fenced(TRY.replace(' github:', ' \\\n  github:')));
 fails('the picture missing', (d) => fs.rmSync(path.join(d, PICTURE)), /pony-before-after\.png: missing/);
 fails('alt text that says nothing', (d) => edit(d, 'README.md', (s) => s.replace(/(src="docs\/images\/pony-before-after\.png"[^>]*\salt=")[^"]*"/, '$1Screenshot"')), /alt text/);
 fails('a picture too large', (d) => { fs.mkdirSync(path.join(d, 'docs/images'), { recursive: true }); fs.writeFileSync(path.join(d, PICTURE), Buffer.concat([fs.readFileSync(path.join(ROOT, PICTURE)), Buffer.alloc(LIMIT)])); }, /over 300 KB/);

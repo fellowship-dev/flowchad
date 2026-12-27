@@ -31,7 +31,7 @@ Not sure yet? Try it on any React app with nothing to install:
 npx --allow-git=all github:Fellowship-dev/flowchad path/to/your/app
 ```
 
-The flag is there because npm 12 refuses packages fetched from git unless told to allow them. Older versions of npm ignore it.
+npm 12 blocks packages fetched from git by default; the flag allows this one. Tried on npm 10.9, 11.21 and 12.2.
 
 It needs Node 18 or later, reads the source and runs nothing of yours. Measured, download included: 4 to 5 seconds on four apps (December 2026); on a slow machine with one processor, 51 seconds for an app with 284 `.tsx` files and 367 for one with 2,606. It stops after 10 minutes and says how far it got (`--minutes 2` for less). Exit codes: 0 scanned, with faults or none; 1 not an app it understands; 2 bad input; 3 the scan broke; 4 only a part was scanned. What you get looks like this, each with the lines of code:
 
