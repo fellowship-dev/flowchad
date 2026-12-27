@@ -28,6 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isCommand } from '../../flow-walk/scripts/flowmap.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const RULES_VERSION = '0.6.0';
@@ -755,13 +756,6 @@ export function main(argv) {
     else process.stdout.write(renderMarkdown(report) + (report.record ? `\nRecord: ${report.record}\n` : '\n'));
   }
   return EXIT[report.status];
-}
-
-// Was this file run as a command, also through a linked skill folder? An import
-// is not, and neither is `node -e` or a script on standard input, whose argv[1]
-// names no file.
-function isCommand(url) {
-  try { return fs.realpathSync(process.argv[1]) === fileURLToPath(url); } catch { return false; }
 }
 
 if (isCommand(import.meta.url)) {
