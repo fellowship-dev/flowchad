@@ -103,21 +103,23 @@ is true; keep the number of tries.
 
 A mockup written before `mock.gallery` opened itself while the page loaded and ended with
 `mock.start()`. The made-up server's store is now empty until a story is mounted, so code
-that reads it at load throws and the page stays blank. Move everything after `installMock`
-that reads the store or opens the app into `render`, and drop `mock.start()`:
+that reads it at load throws and the page stays blank. Code that read the store or opened
+the app as it was imported, also in the file that calls `installMock`, has to become a
+function called from `render`; `mock.start()` goes.
 
 ```js
 // before
-import './storage.js';      // reads the store as it is imported
-import './app.js';          // opens the app as it is imported
+import { mock } from './mock.js'; // calls installMock, then fills the storage from the store
+import './app.js';                // opens the app
 mock.start();
 
 // after
+import { mock } from './mock.js'; // calls installMock, and nothing else
+import { fillStorage } from './storage.js';
+import { openApp, closeApp } from './app.js';
 mock.gallery({
-  render: () => {           // the story has set the store up by now
-    require('./storage.js');
-    require('./app.js');    // or call a function of the app's that opens it
-  },
+  render: () => { fillStorage(); openApp(); }, // the story has set the store up by now
+  unmount: closeApp,
 });
 ```
 

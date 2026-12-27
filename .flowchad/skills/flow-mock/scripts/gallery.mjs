@@ -8,11 +8,7 @@
 // It resolves with '' once the story is on screen and its steps are done, or with why not.
 // Under sides.mjs's clock (clock.mjs) the page's time is moved on until the mount is done.
 
-import fs from 'node:fs';
-
-// The runtime has the one copy of this sentence. It is read, not imported: Node warns about
-// a .js module outside a package that says it is one, and the runtime is for the page.
-const UPGRADE = fs.readFileSync(new URL('../runtime/mock.js', import.meta.url), 'utf8').match(/^const UPGRADE = '(.*)';$/m)[1];
+import { UPGRADE } from '../runtime/upgrade.mjs';
 
 // A build made before this contract (an older flowchad, such as a pull request's base in
 // a repository that moves its pin) has no window.mount, and cannot be brought to a state.

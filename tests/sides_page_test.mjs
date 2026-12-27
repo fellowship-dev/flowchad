@@ -13,6 +13,7 @@ import { findBrowser } from '../.flowchad/skills/flow-walk/scripts/browser.mjs';
 import { serve } from '../.flowchad/skills/flow-mock/scripts/photograph.mjs';
 import { mountStory } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
 import { app, openClosed, pick, side } from '../.flowchad/skills/flow-mock/scripts/photograph-sides.mjs';
+import { runtime } from './runtime_text.mjs';
 
 const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR || process.cwd(), 'noop.js'))('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url)); const scripts = path.join(here, '../.flowchad/skills/flow-mock/scripts');
@@ -22,7 +23,6 @@ const put = (f, text) => { const to = path.join(tmp, f); fs.mkdirSync(path.dirna
 
 // A list that loads or fails, and a form with a message that goes when its field is
 // left. The proposal offers Try again, keeps the press, and has no Help any more.
-const runtime = fs.readFileSync(path.join(scripts, '../runtime/mock.js'), 'utf8').replace(/^export /gm, '');
 const tiny = (after) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body><h1>App</h1><div id="root"></div><script>${runtime}
 const mock = installMock({ reads: { load: () => ['An item'] }, writes: {}, data: () => null, scenarios: { usual() {} }, onPage: () => true, regions: { f: {
   'f.loading': (see) => see.sees('#root', 'Wait'), 'f.shown': (see) => see.sees('li'), 'f.failed': (see) => see.sees('#root', 'Broken'), 'f.form': (see) => see.sees('input'), 'f.help': (see) => see.sees('#root', 'Call us') } } });

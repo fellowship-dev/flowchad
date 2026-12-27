@@ -11,8 +11,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { NO_MOUNT, UNMOUNTABLE, mountStory, proposalFails, unmountable } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
+import { NO_MOUNT, UNMOUNTABLE, mountStory, unmountable } from '../.flowchad/skills/flow-mock/scripts/gallery.mjs';
 import { notComparable } from '../.flowchad/skills/flow-mock/scripts/sides.mjs';
+import { runtime } from './runtime_text.mjs';
 
 const PW = process.env.PLAYWRIGHT_DIR || process.cwd();
 const { chromium } = createRequire(path.join(PW, 'noop.js'))('playwright');
@@ -21,7 +22,6 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-'));
 let failures = 0; const test = async (name, fn) => { try { await fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
 
 // A list that loads or fails. `empty` is a second story, `broken` one whose app throws.
-const runtime = fs.readFileSync(path.join(here, '../.flowchad/skills/flow-mock/runtime/mock.js'), 'utf8').replace(/^export /gm, '');
 fs.writeFileSync(path.join(tmp, 'app.html'), `<!doctype html><meta charset="utf-8"><body><h1>App</h1><script>${runtime}
 let items = []; let broken = false;
 const mock = installMock({ reads: { load: () => items }, writes: {}, data: () => null, onPage: () => true,
@@ -105,15 +105,11 @@ try {
       const got = await notComparable(browser, { before, after: bad });
       assert.equal(got.side, 'after'); assert.match(got.why, /^the proposal does not mount: it threw while it loaded \(.*the entry would not load\)/);
     }
-    assert.deepEqual(await notComparable(browser, { before: now, after: old }), { side: 'after', why: proposalFails(NO_MOUNT) });
+    assert.deepEqual(await notComparable(browser, { before: now, after: old }), { side: 'after', why: `the proposal does not mount: it has no window.mount: its app never called mock.gallery. ${HINT}` });
   });
   await test('an old-style mockup that runs at load and never calls mock.gallery points to mock.gallery({ render }) and setup.md', async () => {
     const got = await notComparable(browser, { before: now, after: legacy });
-    assert.equal(got.side, 'after');
-    assert.match(got.why, /^the proposal does not mount: it threw while it loaded/);
-    assert.ok(got.why.includes('mock.gallery({ render })'), got.why);
-    assert.ok(got.why.includes('Upgrading an older mockup'), got.why);
-    assert.ok(proposalFails(NO_MOUNT).includes(HINT), proposalFails(NO_MOUNT));
+    assert.deepEqual(got, { side: 'after', why: `the proposal does not mount: it threw while it loaded (Cannot convert undefined or null to object), so it has no window.mount. ${HINT}` });
   });
   await test('mock.start() throws the gallery upgrade hint', async () => {
     const page = await fresh(); await page.goto(url);
@@ -121,9 +117,12 @@ try {
   });
 } finally { await browser.close(); }
 
-await test('setup.md has the "Upgrading an older mockup" heading that the hint points to', () => {
+await test('setup.md has the section the hint points to, with a way that works in any build', () => {
   const setup = fs.readFileSync(path.join(here, '../.flowchad/skills/flow-mock/references/setup.md'), 'utf8');
-  assert.match(setup, /^#{1,6}\s+Upgrading an older mockup\s*$/m);
+  const section = setup.split(/^#{1,6} +/m).find((s) => s.startsWith('Upgrading an older mockup\n'));
+  assert.ok(section, 'no such section');
+  assert.match(section, /mock\.gallery\(\{\s*render\b/);
+  assert.doesNotMatch(section, /require\(/); // a build for the browser leaves it as it is, and it throws
 });
 
 await test('the atlas takes no screen of such a build, misses none, and says why', () => {

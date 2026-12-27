@@ -36,10 +36,9 @@
 // sandboxed frame cannot be called into: its host puts the same { story, props } in
 // the frame's name, and the page mounts that on its own ({} is the first story).
 
-export const fault = (code) => new Error(code);
+import { UPGRADE } from './upgrade.mjs';
 
-// What an app written before `mock.gallery` is told, here and by scripts/gallery.mjs, which reads this line.
-const UPGRADE = 'A mockup written before `mock.gallery` has to move its opening code into `mock.gallery({ render })`: see flow-mock/references/setup.md, "Upgrading an older mockup".';
+export const fault = (code) => new Error(code);
 
 // All that is known to tell one configuration from another. Whatever decides what
 // the next step does has to be in here: two moments with one key count as one.
