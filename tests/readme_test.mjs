@@ -94,7 +94,7 @@ test(`every npx line on this repository has ${NPX_FLAG}`, () => {
     if (!bytes.includes(0)) for (const cmd of npxWithoutFlag(bytes.toString('utf8'))) errors.push(`${f}: "${cmd}" fails on npm 12 without ${NPX_FLAG}`);
   }
   assert.deepEqual(errors, [], errors.join('\n'));
-  assert.match(fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8'), NPX, 'README.md: the npx line is missing');
+  assert.ok([...fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').matchAll(NPX)].length, 'README.md: the npx line is missing');
 });
 
 // Each check must fail on a broken copy: a guard that cannot fail proves nothing.
