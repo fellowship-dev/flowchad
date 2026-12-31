@@ -1584,11 +1584,20 @@ test('a component too large to work through is a doubt, not a pass', ({ app, sca
   assert.ok(scan().unsure.some((u) => /a component too large/.test(u.why) && u.where.includes('src/App.tsx:27')), JSON.stringify(scan().unsure));
 });
 
+test('a first-time reader is told what no screens, the order and a rule number mean', ({ app, run, dir }) => {
+  const both = () => { const said = run('--html', 'out.html').stdout; return [said, fs.readFileSync(path.join(dir, 'out.html'), 'utf8')]; };
+  const bad = "import { useEffect, useState } from 'react';\nexport function Rows() { const [rows, setRows] = useState([]); useEffect(() => { fetch('/api/rows').then((r) => r.json()).then(setRows).catch(() => {}); }, []); return rows.length ? rows.map((r) => <p key={r}>{r}</p>) : <p>No rows yet</p>; }";
+  app(bad, { react: '19' });
+  for (const text of both()) { assert.match(text, /0 screens\. A screen here is a page address \(a route\) found in the source\. None was found, so each fault names its component/); assert.match(text, /The most harmful first\. The score is the harm, more when it cannot be undone\./); assert.doesNotMatch(text, /none named|many screens/); assert.match(text, /Rule \d+: [a-z]/); }
+  app({ 'src/Rows.tsx': bad, 'src/main.tsx': "import { Routes, Route } from 'react-router-dom'; import { Rows } from './Rows';\nexport const App = () => <Routes><Route path=\"/rows\" element={<Rows />} /></Routes>;" }, { react: '19', 'react-router-dom': '7' });
+  for (const text of both()) { assert.match(text, /Screens: \/rows/); assert.match(text, /or when many screens reach it\./); assert.doesNotMatch(text, /None was found|No screen was traced/); }
+});
+
 test('with no terminal it says on the side that it works: when it starts and every 15 seconds or so', ({ app, dir, run }) => {
   app(TELLS, { react: '19' }); const quick = run('--json'); assert.match(quick.stderr, /^Reading the source\. [^\n\r\x1b]+\n$/);
   const clock = 'const was = Date.now; let more = 0; Date.now = () => was() + (more += 4000);'; // each look at the clock is four seconds later
   const slow = spawnSync('node', ['--import', `data:text/javascript,${encodeURIComponent(clock)}`, SCRIPT, '.', '--json', '--minutes', '100000'], { cwd: dir, encoding: 'utf8' });
-  assert.equal(slow.stdout, quick.stdout); assert.match(slow.stderr, /^Reading the source\. [^\n\r\x1b]+\n(?:(?:Drawing screens|Pressing buttons): \d+ of \d+ components\n)+$/);
+  assert.equal(slow.stdout, quick.stdout); assert.match(slow.stderr, /^Reading the source\. [^\n\r\x1b]+\n(?:(?:Reading what is shown|Reading what buttons do): \d+ of \d+ components\n)+$/);
   const lost = spawnSync('node', [SCRIPT, 'nowhere'], { cwd: dir, encoding: 'utf8' }); assert.equal(lost.status, 2); assert.equal(lost.stderr, 'scan: not a folder: nowhere\n');
 });
 

@@ -18,14 +18,7 @@
   <sub>One screen of <a href="https://prancingpony.chat">the Prancing Pony</a>, today beside a pull request that proposes a change, built from its own components by <a href=".github/workflows/readme-picture.yml">CI</a>.</sub>
 </p>
 
-```bash
-claude plugin install flowchad --marketplace Fellowship-dev/flowchad   # Claude Code: skills and subagent
-npx skills add Fellowship-dev/flowchad --skill '*'                     # other agents: skills only
-```
-
-**First value, no browser:** `/flowchad:flow-scan` (`/flow-scan` after a `skills` CLI install) reads the repository, with no setup and no browser, and ranks the places where a screen leaves people stuck or misled: failed requests nobody is told about, empty states shown as the truth, stuck buttons.
-
-Not sure yet? Try it on any React app with nothing to install:
+Try it on any React app, with nothing to install:
 
 ```bash
 npx --allow-git=all github:Fellowship-dev/flowchad path/to/your/app
@@ -41,6 +34,15 @@ It needs Node 18 or later, reads the source and runs nothing of yours. Measured,
 2. If “orders” cannot be loaded, the screen says “No orders yet”, as if that were the truth.
    src/orders/List.tsx:18  <OrderList>
 ```
+
+Install it to walk flows in a browser, gate them and compare changes:
+
+```bash
+claude plugin install flowchad --marketplace Fellowship-dev/flowchad   # Claude Code: skills and subagent
+npx skills add Fellowship-dev/flowchad --skill '*'                     # other agents: skills only
+```
+
+**First value, no browser:** `/flowchad:flow-scan` (`/flow-scan` after a `skills` CLI install) reads the repository, with no setup and no browser, and ranks the places where a screen leaves people stuck or misled: failed requests nobody is told about, empty states shown as the truth, stuck buttons.
 
 Installed from inside a running session? Its skills load in the next session; the scan runs now:
 

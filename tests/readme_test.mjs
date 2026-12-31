@@ -1,7 +1,7 @@
 // readme_test.mjs — the README's first screen (everything before the first "## " heading)
 // says, in this order: the tagline and the practice in the words decided for them (D-14),
-// the picture of the Pony before and after a change, the install line every doc uses and
-// the skills CLI line, first value with no browser, and the practice named. The
+// the picture of the Pony before and after a change, the command that needs no install,
+// the install line every doc uses and the skills CLI line, first value with no browser, and the practice named. The
 // README's try-it block is pinned to one exact command; other files are not checked for it.
 // Then each check is shown to fail on a broken copy. No dependencies:
 //   node tests/readme_test.mjs
@@ -24,7 +24,7 @@ export const PRACTICE = '**Flow-Driven Development:** the flow is the spec, the 
 export const PICTURE = 'docs/images/pony-before-after.png';
 export const LIMIT = 300 * 1024;
 // The bash block after TRY_INTRO is this line and nothing else. npm 12 fails without the flag (EALLOWGIT).
-export const TRY_INTRO = 'Not sure yet? Try it on any React app with nothing to install:';
+export const TRY_INTRO = 'Try it on any React app, with nothing to install:';
 export const TRY = 'npx --allow-git=all github:Fellowship-dev/flowchad path/to/your/app';
 const PLUGIN = /claude plugin install [\w-]+ --marketplace [\w./-]+/g;
 
@@ -50,6 +50,7 @@ export function checkReadme(root) {
   const order = [
     ...WORDING,
     ['the picture', alt ? alt[0] : null],
+    ['the try-it command, before anything to install', TRY],
     ['the install line', install],
     ['the skills CLI line', skills],
     ['first value with no browser', '`/flow-scan`'],
@@ -108,6 +109,7 @@ fails('the practice reworded', (d) => edit(d, 'README.md', (s) => s.replace('rea
 fails('the install line changed in the README only', (d) => edit(d, 'README.md', (s) => s.replaceAll('--marketplace Fellowship-dev/flowchad', '--marketplace someone/flowchad')), /differs from the install line|the install line is missing/);
 fails('a doc that drifts from the install line', (d) => edit(d, 'docs/workflows.md', (s) => s.replace('claude plugin install flowchad --marketplace Fellowship-dev/flowchad', 'claude plugin install flowchad-skills --marketplace Fellowship-dev/flowchad')), /docs\/workflows\.md: .* differs/);
 fails('the install line below the first screen', (d) => edit(d, 'README.md', (s) => s.replace(/```bash\nclaude plugin install[^\n]*\n/, '```bash\n').replace('## Getting Started\n', '## Getting Started\n\nclaude plugin install flowchad --marketplace Fellowship-dev/flowchad\n')), /the install line is missing/);
+fails('installing before trying', (d) => edit(d, 'README.md', (s) => { const block = s.match(/```bash\nclaude plugin install[\s\S]*?```\n/)[0]; return s.replace(block, '').replace(TRY_INTRO, () => `${block}\n${TRY_INTRO}`); }), /the install line comes before/);
 fails('no skills CLI line', (d) => edit(d, 'README.md', (s) => s.replace(/npx skills add [^\n]*# other agents[^\n]*\n/, '')), /the skills CLI line is missing/);
 fails('the practice before the tagline', (d) => edit(d, 'README.md', (s) => `${PRACTICE}\n\n${s.replace(PRACTICE, '')}`), /comes before|the practice is missing/);
 const tryIt = (name, block) => fails(`the try-it command ${name}`, (d) => edit(d, 'README.md', (s) => s.replace(`\`\`\`bash\n${TRY}\n\`\`\`\n`, () => block)), /the try-it block must be exactly/);
