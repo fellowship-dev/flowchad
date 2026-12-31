@@ -57,6 +57,11 @@ body[data-size="360x640"] .phone { max-width: 360px; aspect-ratio: 360 / 640; }
 .card h3 .id { font: 600 14px ui-monospace, Menlo, monospace; color: var(--proposed); margin-right: 4px; }
 .option figcaption { margin: 8px 0; font-size: 14px; }
 .option .choose { width: 100%; }
+/* On a phone the options of a decision stand in one row: the next one shows at the edge, and a swipe brings it. */
+@media (max-width: 640px) {
+  .options { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
+  .option { flex: 0 0 80%; scroll-snap-align: start; }
+}
 .basis { font-size: 14px; }
 .answer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
 .answer output { font: 600 14px ui-monospace, Menlo, monospace; }

@@ -161,6 +161,7 @@ export class Scan {
       if (this.tried.has(id)) { this.asks.all++; if (led.has(id)) this.asks.led++; } else if (off) this.asks.off++; else { this.asks.all++; this.doubt(UNLED, n, ask.writes); }
       return true;
     }); }
+    this.asks.own = [...this.m.remote].filter((id) => led.has(id) && !counted.has(id)).length; // followed from a screen, and in none of the numbers above
     for (const n of this.m.dropped) this.doubt('a part of a file too large to work through', n);
   }
 
