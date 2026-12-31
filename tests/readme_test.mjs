@@ -2,7 +2,7 @@
 // says, in this order: the tagline and the practice in the words decided for them (D-14),
 // the picture of the Pony before and after a change, the command that needs no install,
 // the install line every doc uses and the skills CLI line, first value with no browser, and the practice named. The
-// README's try-it block is pinned to one exact command; other files are not checked for it.
+// README's counts of the rules are those of the rule files. The README's try-it block is pinned to one exact command; other files are not checked for it.
 // Then each check is shown to fail on a broken copy. No dependencies:
 //   node tests/readme_test.mjs
 import assert from 'node:assert/strict';
@@ -79,6 +79,25 @@ export function checkReadme(root) {
   return errors;
 }
 
+// The numbers the README gives for the rule set, counted in the rule files.
+const RULES = path.join(ROOT, '.flowchad/skills/flow-walk/rules');
+export function countRules(dir) {
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md') && !['README.md', 'CHANGELOG.md'].includes(f));
+  const rules = files.flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split(/^### (?=[A-Z0-9]+-\d)/m).slice(1))
+    .filter((r) => !/^- \*\*Retired:\*\*/m.test(r))
+    .map((r) => ({ id: r.match(/^\S+/)[0], basis: (r.match(/^- \*\*Basis:\*\*.*$/gm) ?? []).join('\n') }));
+  const cited = rules.filter((r) => /https?:/.test(r.basis));
+  return { rules: rules.length, groups: files.length, cited: cited.length, both: cited.filter((r) => /FN-\d/.test(r.basis)).length,
+    field: rules.filter((r) => !cited.includes(r)).map((r) => r.id).sort() };
+}
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
+export function checkCounts(readme, c) {
+  const text = readme.replace(/\s+/g, ' ');
+  return [`: ${c.rules} today, in ${WORDS[c.groups] ?? c.groups} groups (`, `Today ${c.cited} rules rest on a cited source (${c.both} of them also on field notes) and ${c.field.length} on field notes alone (`]
+    .filter((want) => !text.includes(want)).map((want) => `README.md: the rule files say "${want}"`)
+    .concat(c.field.filter((id) => !(text.match(/on field notes alone \(([^)]*)\)/)?.[1] ?? '').includes(id)).map((id) => `README.md: ${id} rests on field notes alone and is not named`));
+}
+
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
 
@@ -123,6 +142,19 @@ tryIt('split with a backslash', fenced(TRY.replace(' github:', ' \\\n  github:')
 fails('the picture missing', (d) => fs.rmSync(path.join(d, PICTURE)), /pony-before-after\.png: missing/);
 fails('alt text that says nothing', (d) => edit(d, 'README.md', (s) => s.replace(/(src="docs\/images\/pony-before-after\.png"[^>]*\salt=")[^"]*"/, '$1Screenshot"')), /alt text/);
 fails('a picture too large', (d) => { fs.mkdirSync(path.join(d, 'docs/images'), { recursive: true }); fs.writeFileSync(path.join(d, PICTURE), Buffer.concat([fs.readFileSync(path.join(ROOT, PICTURE)), Buffer.alloc(LIMIT)])); }, /over 300 KB/);
+
+const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+test('the counts of the rules are those of the rule files', () => assert.deepEqual(checkCounts(readme, countRules(RULES)), []));
+test('fails: a rule and a group added without the README; a retired rule does not count', () => {
+  const dir = path.join(tmp, 'rules');
+  fs.cpSync(RULES, dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'new.md'), '### NEW-01 · One more\n\n- **Basis:** field — FN-0001, FN-0002.\n');
+  const was = countRules(RULES), now = countRules(dir);
+  assert.deepEqual([now.rules, now.groups, now.field.includes('NEW-01')], [was.rules + 1, was.groups + 1, true]);
+  assert.equal(checkCounts(readme, now).length, 3);
+  fs.writeFileSync(path.join(dir, 'new.md'), '### NEW-01 · One more\n\n- **Basis:** field — FN-0001, FN-0002.\n- **Retired:** 9.0.0 — not needed.\n');
+  assert.equal(countRules(dir).rules, was.rules);
+});
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
