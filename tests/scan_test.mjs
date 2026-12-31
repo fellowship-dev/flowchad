@@ -1588,9 +1588,12 @@ test('a first-time reader is told what no screens, the order and a rule number m
   const both = () => { const said = run('--html', 'out.html').stdout; return [said, fs.readFileSync(path.join(dir, 'out.html'), 'utf8')]; };
   const bad = "import { useEffect, useState } from 'react';\nexport function Rows() { const [rows, setRows] = useState([]); useEffect(() => { fetch('/api/rows').then((r) => r.json()).then(setRows).catch(() => {}); }, []); return rows.length ? rows.map((r) => <p key={r}>{r}</p>) : <p>No rows yet</p>; }";
   app(bad, { react: '19' });
-  for (const text of both()) { assert.match(text, /0 screens(?: \([^)]*\))?\. A screen here is a page address \(a route\) found in the source\. None was found, so each fault names its component/); assert.match(text, /The most harmful first\. The score is the harm, more when it cannot be undone\./); assert.doesNotMatch(text, /none named|or when many screens/); assert.match(text, /Rule \d+: [a-z]/); }
+  for (const text of both()) { assert.match(text, /0 screens(?: \([^)]*\))?\. A screen here is a page address \(a route\) found in the source\. None was found, so a fault says where it is in the code/); assert.match(text, /The highest score first: the harm to a person, 1 to 5, times 3 when what they are doing cannot be undone\./); assert.doesNotMatch(text, /none named|when many screens/); assert.match(text, /Rule \d+: [a-z]/); }
   app({ 'src/Rows.tsx': bad, 'src/App.tsx': "import { Routes, Route } from 'react-router-dom'; import { Rows } from './Rows';\nexport const App = () => <Routes><Route path=\"/rows\" element={<Rows />} /></Routes>;" }, { react: '19', 'react-router-dom': '7' });
-  for (const text of both()) { assert.match(text, /Screens: \/rows/); assert.match(text, /or when many screens reach it\./); assert.doesNotMatch(text, /None was found|No screen was traced/); }
+  for (const text of both()) { assert.match(text, /Screens: \/rows/); assert.match(text, /, and up to twice as much when many screens reach it\./); assert.doesNotMatch(text, /None was found|No screen was traced/); }
+  fs.rmSync(path.join(dir, 'src'), { recursive: true }); // a layout is no screen, and still leads to paths
+  app({ 'app/sales/layout.tsx': "'use client';\nimport { Rows } from '../../lib/Rows';\nexport default function L({ children }) { return <main><Rows />{children}</main>; }", 'app/stock/layout.tsx': "'use client';\nimport { Rows } from '../../lib/Rows';\nexport default function L({ children }) { return <main><Rows />{children}</main>; }", 'lib/Rows.tsx': `'use client';\n${bad}` }, { react: '19', next: '16' });
+  for (const text of both()) { assert.match(text, /0 screens/); assert.match(text, /Screens: \/sales, \/stock/); assert.match(text, /, and up to twice as much when many screens reach it\./); assert.doesNotMatch(text, /None was found/); }
 });
 
 test('with no terminal it says on the side that it works: when it starts and every 15 seconds or so', ({ app, dir, run }) => {

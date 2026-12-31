@@ -37,7 +37,7 @@ export function checkReadme(root) {
   const errors = [];
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   const cut = readme.search(/^## /m);
-  const first = cut < 0 ? readme : readme.slice(0, cut);
+  const first = (cut < 0 ? readme : readme.slice(0, cut)).replace(/<!--[\s\S]*?-->/g, ''); // what a reader sees
   const plugin = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin/plugin.json'), 'utf8'));
   const { install, skills } = installLines(plugin);
 
@@ -110,6 +110,7 @@ fails('the install line changed in the README only', (d) => edit(d, 'README.md',
 fails('a doc that drifts from the install line', (d) => edit(d, 'docs/workflows.md', (s) => s.replace('claude plugin install flowchad --marketplace Fellowship-dev/flowchad', 'claude plugin install flowchad-skills --marketplace Fellowship-dev/flowchad')), /docs\/workflows\.md: .* differs/);
 fails('the install line below the first screen', (d) => edit(d, 'README.md', (s) => s.replace(/```bash\nclaude plugin install[^\n]*\n/, '```bash\n').replace('## Getting Started\n', '## Getting Started\n\nclaude plugin install flowchad --marketplace Fellowship-dev/flowchad\n')), /the install line is missing/);
 fails('installing before trying', (d) => edit(d, 'README.md', (s) => { const block = s.match(/```bash\nclaude plugin install[\s\S]*?```\n/)[0]; return s.replace(block, '').replace(TRY_INTRO, () => `${block}\n${TRY_INTRO}`); }), /the install line comes before/);
+fails('installing before trying, with the command hidden above', (d) => edit(d, 'README.md', (s) => { const block = s.match(/```bash\nclaude plugin install[\s\S]*?```\n/)[0]; return `<!-- ${TRY} -->\n${s.replace(block, '').replace(TRY_INTRO, () => `${block}\n${TRY_INTRO}`)}`; }), /the install line comes before/);
 fails('no skills CLI line', (d) => edit(d, 'README.md', (s) => s.replace(/npx skills add [^\n]*# other agents[^\n]*\n/, '')), /the skills CLI line is missing/);
 fails('the practice before the tagline', (d) => edit(d, 'README.md', (s) => `${PRACTICE}\n\n${s.replace(PRACTICE, '')}`), /comes before|the practice is missing/);
 const tryIt = (name, block) => fails(`the try-it command ${name}`, (d) => edit(d, 'README.md', (s) => s.replace(`\`\`\`bash\n${TRY}\n\`\`\`\n`, () => block)), /the try-it block must be exactly/);

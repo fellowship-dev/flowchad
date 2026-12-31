@@ -107,12 +107,14 @@ function trouble(read, s) {
 
 const some = (list, max = 3) => `${list.slice(0, max).join(', ')}${list.length > max ? ` and ${list.length - max} more` : ''}`;
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
-const NO_SCREENS = ' A screen here is a page address (a route) found in the source. None was found, so each fault names its component and not the screen it is on, and how many screens it touches does not count in the order.';
-// What the number and the order mean, once, above the first fault.
-export const orderLine = (r) => (r.findings.length ? `The most harmful first. The score is the harm, more when it cannot be undone${r.read.screens ? ' or when many screens reach it' : ''}.` : '');
+const NO_SCREENS = ' A screen here is a page address (a route) found in the source. None was found, so a fault says where it is in the code and not on which screen, and how many screens it touches does not count in the order.';
+// A layout is no screen of its own and still leads to paths, so a fault can name some where no screen was counted.
+const named = (r) => r.read.screens > 0 || [...r.findings, ...r.aside].some((f) => f.screens.length);
+// What the number and the order mean, once, above the first fault: rank() in words.
+export const orderLine = (r) => (r.findings.length ? `The highest score first: the harm to a person, 1 to 5, times ${FINAL_TIMES} when what they are doing cannot be undone${named(r) ? ', and up to twice as much when many screens reach it' : ''}.` : '');
 export function readLines(r) {
   const { read: x } = r; const out = [];
-  out.push(`Read ${many(x.files, 'file')}: ${many(x.components, 'component')}, ${many(x.handlers, 'handler')}, ${many(x.screens, 'screen')}${x.libraries.length ? ` (${x.libraries.join(', ')})` : ''}.${x.screens ? '' : NO_SCREENS}`);
+  out.push(`Read ${many(x.files, 'file')}: ${many(x.components, 'component')}, ${many(x.handlers, 'handler')}, ${many(x.screens, 'screen')}${x.libraries.length ? ` (${x.libraries.join(', ')})` : ''}.${named(r) ? '' : NO_SCREENS}`);
   out.push(`Followed ${x.followed} of the ${many(x.asks, 'place that asks', 'places that ask')} a server.${x.offScreen ? ` Not counted: ${x.offScreen} in code for a server or in scripts, where no screen led.` : ''}${x.asks > 7 && x.followed * 2 < x.asks ? ' That is less than half: a short list here says little about this app.' : ''}`);
   out.push(x.outside.length ? `Not followed: ${many(x.outside.length, 'call')} through packages or clients it does not know, as far as it can tell them apart (${some(x.outside.map((c) => `${c.call} at ${c.at}`), 5)}).` : 'Calls through packages or clients it does not know are not followed; it recognised none here.');
   if (x.stopped) out.push(`Stopped after ${many(x.stopped.minutes, 'minute')}, the time it was given (--minutes)${x.stopped.took > x.stopped.minutes * 1.05 && x.stopped.minutes >= 1 ? `, and ${x.stopped.took} in all` : ''}. ${x.stopped.unreached ? `${many(x.stopped.unreached, 'file or folder', 'files or folders')} not opened. ` : ''}Of ${many(x.components, 'component')}, the most used first, it saw what ${x.stopped.shown} show and what happens when a person uses ${x.stopped.pressed}. The rest is not judged.${x.stopped.cut.length ? ` Given up on the way: ${x.stopped.cut.join(', ')}.` : ''}`);
@@ -146,7 +148,7 @@ function report(r, top, doubts) {
   all.slice(0, top).forEach(({ first: f, more }, i) => {
     out.push(`${i + 1}. ${f.says}`, ...(usedAt(f) ? [`   ${usedAt(f)}`] : []), `   ${f.file}:${f.line}${f.component ? `  <${f.component}>` : ''}`);
     for (const l of f.code.slice(0, 3)) out.push(`   ${String(l.n).padStart(5)} | ${l.s}`);
-    out.push(`   ${f.screens.length ? `Screens: ${f.screens.slice(0, 4).join(', ')}${f.screens.length > 4 ? ` and ${f.screens.length - 4} more` : ''}. ` : r.read.screens ? 'No screen was traced to it. ' : ''}How sure: ${f.sure}. Score ${f.score}. Rule ${f.rule}: ${f.title.toLowerCase()}.`, `   ${f.why}${f.note ? ` ${f.note[0].toUpperCase()}${f.note.slice(1)}.` : ''}`);
+    out.push(`   ${f.screens.length ? `Screens: ${f.screens.slice(0, 4).join(', ')}${f.screens.length > 4 ? ` and ${f.screens.length - 4} more` : ''}. ` : named(r) ? 'No screen was traced to it. ' : ''}How sure: ${f.sure}. Score ${f.score}. Rule ${f.rule}: ${f.title.toLowerCase()}.`, `   ${f.why}${f.note ? ` ${f.note[0].toUpperCase()}${f.note.slice(1)}.` : ''}`);
     if (more.length) out.push(`   The same ${more.length === 1 ? 'in 1 more place' : `in ${more.length} more places`}:`, ...more.slice(0, SAME).map((x) => `     ${short(x)}: ${place(x)}`), ...(more.length > SAME ? [`     and ${more.length - SAME} more: use --json or --html.`] : []));
     out.push('');
   });
