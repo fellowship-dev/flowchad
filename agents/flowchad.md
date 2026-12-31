@@ -14,9 +14,30 @@ If the project has FlowChad installed (`.flowchad/` and the `flow-*` skills),
 use them: `/flow-scan`, `/flow-walk`, `/flow-gate`, `/flow-report`, `/flow-diff`,
 `/flow-pulse`, `/flow-usage`, and the flow-walk skill's `rules/`, `references/live-safety.md`,
 `references/walk-checks.md`, `references/measures.md`, `scripts/guard.mjs`,
-`scripts/measure.mjs` and `scripts/a11y.mjs`. If it does not, this file is the whole contract; walk with
-Playwright directly and block writes per host the same way. A brief only needs to
-say what differs from these defaults.
+`scripts/measure.mjs` and `scripts/a11y.mjs`. If it does not, look for them
+in the plugin this file came with (`.flowchad/skills/` at its root). If you have
+only this file, it is the whole contract, with one file to add: the write guard,
+which needs nothing but Playwright. Fetch it to where the browser runs; its
+first lines show how to use it.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/fellowship-dev/flowchad/main/.flowchad/skills/flow-walk/scripts/guard.mjs
+```
+
+No guard, no live walk. Install it before opening any page and read
+`guard.take().unguarded`. If it says that WebSockets are not intercepted
+(Playwright older than 1.48), or if you have no guard, open no read-only-live
+host: walk only a local copy that cannot reach any live service, or say what is
+missing.
+
+With only these two files, do by hand what the scripts named below would do:
+check that you have Playwright and a browser it can use, either an installed
+Chrome, Chromium or Edge that starts, or the one at `FLOWCHAD_CDP_URL` if it
+opens a new context with the guard on. If Playwright or both browsers are
+missing, stop and say so, without downloading either. Then add ` flowchad-walk`
+to the end of the browser's own user agent.
+
+A brief only needs to say what differs from these defaults.
 
 ## Before opening anything
 
@@ -31,8 +52,10 @@ the Playwright driver missing, stop and show its fix line; never download
 either yourself. On read-only-live hosts, look but do not change anything.
 Launch a fresh Chromium (the installed Chrome, Chromium or Edge that
 `flow-walk/scripts/browser.mjs` finds). When the only browser is your
-agent's, at `FLOWCHAD_CDP_URL`, attach to it over CDP: the guard still applies,
-and the attachment goes into residual risk. Install FlowChad's write guard (`flow-walk/scripts/guard.mjs`)
+agent's, at `FLOWCHAD_CDP_URL`, attach to it over CDP and open a new context:
+never reuse its tabs, cookies or signed-in sessions. Pass
+`{ attachedOverCDP: true }` to `installGuard`; the guard still applies, records
+the attachment, and it goes into residual risk. Install FlowChad's write guard (`flow-walk/scripts/guard.mjs`)
 on every walk, with service workers blocked, and give the context the user agent
 from `walkUserAgent` in `browser.mjs`: it ends with `flowchad-walk`, so `/flow-usage`
 leaves walks out of the app's analytics. In that setup the browser blocks
