@@ -1588,12 +1588,21 @@ test('a first-time reader is told what no screens, the order and a rule number m
   const both = () => { const said = run('--html', 'out.html').stdout; return [said, fs.readFileSync(path.join(dir, 'out.html'), 'utf8')]; };
   const bad = "import { useEffect, useState } from 'react';\nexport function Rows() { const [rows, setRows] = useState([]); useEffect(() => { fetch('/api/rows').then((r) => r.json()).then(setRows).catch(() => {}); }, []); return rows.length ? rows.map((r) => <p key={r}>{r}</p>) : <p>No rows yet</p>; }";
   app(bad, { react: '19' });
-  for (const text of both()) { assert.match(text, /0 screens(?: \([^)]*\))?\. A screen here is a page address \(a route\) found in the source\. None was found, so a fault says where it is in the code/); assert.match(text, /The highest score first: the harm to a person, 1 to 5, times 3 when what they are doing cannot be undone\./); assert.doesNotMatch(text, /none named|when many screens/); assert.match(text, /Rule \d+: [a-z]/); }
+  for (const text of both()) { assert.match(text, /0 screens(?: \([^)]*\))?\. A screen here is a page address \(a route\) found in the source\. None was found, so a fault says where it is in the code/); assert.match(text, /The highest score first: the harm to a person, 1 to 5, times 3 when what they are doing cannot be undone\./); assert.doesNotMatch(text, /none named|doubles/); assert.match(text, /Rule \d+: [a-z]/); }
   app({ 'src/Rows.tsx': bad, 'src/App.tsx': "import { Routes, Route } from 'react-router-dom'; import { Rows } from './Rows';\nexport const App = () => <Routes><Route path=\"/rows\" element={<Rows />} /></Routes>;" }, { react: '19', 'react-router-dom': '7' });
-  for (const text of both()) { assert.match(text, /Screens: \/rows/); assert.match(text, /, and up to twice as much when many screens reach it\./); assert.doesNotMatch(text, /None was found|No screen was traced/); }
+  for (const text of both()) { assert.match(text, /Screens: \/rows/); assert.match(text, /, plus a quarter each time the number of screens it is on doubles, up to twice as much\./); assert.doesNotMatch(text, /None was found|No screen was traced/); }
   fs.rmSync(path.join(dir, 'src'), { recursive: true }); // a layout is no screen, and still leads to paths
   app({ 'app/sales/layout.tsx': "'use client';\nimport { Rows } from '../../lib/Rows';\nexport default function L({ children }) { return <main><Rows />{children}</main>; }", 'app/stock/layout.tsx': "'use client';\nimport { Rows } from '../../lib/Rows';\nexport default function L({ children }) { return <main><Rows />{children}</main>; }", 'lib/Rows.tsx': `'use client';\n${bad}` }, { react: '19', next: '16' });
-  for (const text of both()) { assert.match(text, /0 screens(?: \([^)]*\))?\. That counts page addresses \(routes\)\. A fault below can also name a path traced another way, such as through a layout\./); assert.match(text, /Screens: \/sales, \/stock/); assert.match(text, /, and up to twice as much when many screens reach it\./); assert.doesNotMatch(text, /None was found/); }
+  for (const text of both()) { assert.match(text, /0 screens(?: \([^)]*\))?\. That counts page addresses \(routes\)\. A fault below can also name a path traced another way, such as through a layout\./); assert.match(text, /Screens: \/sales, \/stock/); assert.match(text, /, plus a quarter each time the number of screens it is on doubles, up to twice as much\./); assert.doesNotMatch(text, /None was found/); }
+});
+
+test("calls to the app's own server functions are said beside the count of places that ask a server", ({ app, dir, run }) => {
+  const page = (body) => `'use client';\nimport { drop, save } from '../lib/actions';\nexport default function Page() { return <main>${body}</main>; }`;
+  const files = { 'lib/actions.ts': "'use server';\nexport async function drop(id) { await db.drop(id); }\nexport async function save(id) { await db.save(id); }\nexport async function unused() { await db.x(); }" };
+  app({ ...files, 'app/page.tsx': page('<button onClick={async () => { await drop(1); }}>Drop</button><button onClick={async () => { await drop(2); }}>Drop two</button><button onClick={async () => { await save(1); }}>Save</button>') }, { react: '19', next: '16' });
+  assert.match(run().stdout, /a server\. Also followed: calls to 2 server functions of its own \(“use server”\), which are not in that count\./);
+  fs.rmSync(path.join(dir, 'app'), { recursive: true }); app({ 'src/App.tsx': "export const A = () => <button onClick={async () => { await fetch('/api/x', { method: 'POST' }); }}>Go</button>;" }, { react: '19' });
+  assert.doesNotMatch(run().stdout, /server function/);
 });
 
 test('with no terminal it says on the side that it works: when it starts and every 15 seconds or so', ({ app, dir, run }) => {

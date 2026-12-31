@@ -70,6 +70,11 @@ for (const viewport of WIDTHS) {
     assert.equal(await page.getByRole('button', { name: '360 × 640' }).getAttribute('aria-pressed'), 'true');
     await page.getByRole('button', { name: '390 × 844' }).click(); assert.equal(await src(), big);
   });
+  await test(`${viewport.width}: the options of a decision start at one height, and the next one shows`, async () => {
+    const boxes = await page.locator('#decisions .card[data-card]').first().locator('.option').evaluateAll((all) => all.map((o) => { const b = o.getBoundingClientRect(); return { top: Math.round(b.top), left: b.left }; }));
+    assert.ok(boxes.length > 1); assert.equal(boxes[1].top, boxes[0].top); assert.ok(boxes[1].left < viewport.width - 24, `the second starts at ${boxes[1].left} px`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page itself does not scroll sideways');
+  });
   await test(`${viewport.width}: a card answers in one line to copy`, async () => {
     const card = page.locator('#card-dm-1'); const copy = card.locator('.answer .copy');
     assert.equal(await card.locator('output').textContent(), 'Choose an option'); assert.ok(await copy.isDisabled());

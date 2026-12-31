@@ -50,7 +50,7 @@ export function scan(root, minutes = MINUTES, say = undefined) {
   const ui = [...repo.deps].filter((d) => /^(?:react|preact|@preact\/signals(?:-react)?|@tanstack\/react-query|swr|next|react-router(?:-dom)?|@tanstack\/react-router)$/.test(d)).sort();
   const read = {
     files: repo.modules.size, left: [...repo.left].map(([why, list]) => ({ why, count: list.reduce((n, x) => n + x.count, 0), where: list.map((x) => x.file) })), unfollowed: repo.unfollowed, unread: repo.unread, other: { ...repo.other }, libraries: ui,
-    components: s.components, handlers: s.seen.handlers, screens: new Set(s.found.leaves.flatMap((r) => r.path)).size, asks: s.asks.all, followed: s.asks.led, offScreen: s.asks.off, outside: s.outside, links: s.linked,
+    components: s.components, handlers: s.seen.handlers, screens: new Set(s.found.leaves.flatMap((r) => r.path)).size, asks: s.asks.all, followed: s.asks.led, offScreen: s.asks.off, ownServer: s.m.ownServer.size, outside: s.outside, links: s.linked,
     stopped: s.went.over || repo.unreached ? { minutes, took: Math.round((Date.now() - start) / 6000) / 10, shown: s.went.looked, pressed: s.went.pressed, unreached: repo.unreached, cut: [...s.went.cut] } : null,
   };
   const all = [...s.findings.values()].map((f) => ({
@@ -112,11 +112,11 @@ const OTHER_PATHS = ' That counts page addresses (routes). A fault below can als
 // A layout is no screen of its own and still leads to paths, so a fault can name some where no screen was counted.
 const named = (r) => r.read.screens > 0 || [...r.findings, ...r.aside].some((f) => f.screens.length);
 // What the number and the order mean, once, above the first fault: rank() in words.
-export const orderLine = (r) => (r.findings.length ? `The highest score first: the harm to a person, 1 to 5, times ${FINAL_TIMES} when what they are doing cannot be undone${named(r) ? ', and up to twice as much when many screens reach it' : ''}.` : '');
+export const orderLine = (r) => (r.findings.length ? `The highest score first: the harm to a person, 1 to 5, times ${FINAL_TIMES} when what they are doing cannot be undone${named(r) ? ', plus a quarter each time the number of screens it is on doubles, up to twice as much' : ''}.` : '');
 export function readLines(r) {
   const { read: x } = r; const out = [];
   out.push(`Read ${many(x.files, 'file')}: ${many(x.components, 'component')}, ${many(x.handlers, 'handler')}, ${many(x.screens, 'screen')}${x.libraries.length ? ` (${x.libraries.join(', ')})` : ''}.${x.screens ? '' : named(r) ? OTHER_PATHS : NO_SCREENS}`);
-  out.push(`Followed ${x.followed} of the ${many(x.asks, 'place that asks', 'places that ask')} a server.${x.offScreen ? ` Not counted: ${x.offScreen} in code for a server or in scripts, where no screen led.` : ''}${x.asks > 7 && x.followed * 2 < x.asks ? ' That is less than half: a short list here says little about this app.' : ''}`);
+  out.push(`Followed ${x.followed} of the ${many(x.asks, 'place that asks', 'places that ask')} a server.${x.ownServer ? ` Also followed: calls to ${many(x.ownServer, 'server function')} of its own (“use server”), which are not in that count.` : ''}${x.offScreen ? ` Not counted: ${x.offScreen} in code for a server or in scripts, where no screen led.` : ''}${x.asks > 7 && x.followed * 2 < x.asks ? ' That is less than half: a short list here says little about this app.' : ''}`);
   out.push(x.outside.length ? `Not followed: ${many(x.outside.length, 'call')} through packages or clients it does not know, as far as it can tell them apart (${some(x.outside.map((c) => `${c.call} at ${c.at}`), 5)}).` : 'Calls through packages or clients it does not know are not followed; it recognised none here.');
   if (x.stopped) out.push(`Stopped after ${many(x.stopped.minutes, 'minute')}, the time it was given (--minutes)${x.stopped.took > x.stopped.minutes * 1.05 && x.stopped.minutes >= 1 ? `, and ${x.stopped.took} in all` : ''}. ${x.stopped.unreached ? `${many(x.stopped.unreached, 'file or folder', 'files or folders')} not opened. ` : ''}Of ${many(x.components, 'component')}, the most used first, it saw what ${x.stopped.shown} show and what happens when a person uses ${x.stopped.pressed}. The rest is not judged.${x.stopped.cut.length ? ` Given up on the way: ${x.stopped.cut.join(', ')}.` : ''}`);
   if (x.left.length) out.push(`Left out ${many(x.left.reduce((n, l) => n + l.count, 0), 'file')}: ${x.left.map((l) => `${l.count} ${l.why} (${some(l.where)})`).join('; ')}.`);
