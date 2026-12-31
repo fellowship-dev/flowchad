@@ -2,7 +2,7 @@
 // says, in this order: the tagline and the practice in the words decided for them (D-14),
 // the picture of the Pony before and after a change, the command that needs no install,
 // the install line every doc uses and the skills CLI line, first value with no browser, and the practice named. The
-// README's try-it block is pinned to one exact command; other files are not checked for it.
+// README's counts of the rules are those of the rule files. The README's try-it block is pinned to one exact command; other files are not checked for it.
 // Then each check is shown to fail on a broken copy. No dependencies:
 //   node tests/readme_test.mjs
 import assert from 'node:assert/strict';
@@ -79,6 +79,31 @@ export function checkReadme(root) {
   return errors;
 }
 
+// The numbers the README gives for the rule set, counted in the rule files.
+const RULES = path.join(ROOT, '.flowchad/skills/flow-walk/rules');
+export function countRules(dir) {
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md') && !['README.md', 'CHANGELOG.md'].includes(f));
+  const rules = files.flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split(/^### (?=[A-Z0-9]+-\d)/m).slice(1).map((r) => [f, r]))
+    .filter(([, r]) => !/^- \*\*Retired:\*\*/m.test(r))
+    .map(([file, r]) => ({ file, id: r.match(/^\S+/)[0], basis: (r.match(/^- \*\*Basis:\*\*.*$/gm) ?? []).join('\n') }));
+  const cited = rules.filter((r) => /https?:/.test(r.basis));
+  return { rules: rules.length, groups: new Set(rules.map((r) => r.file)).size, cited: cited.length, both: cited.filter((r) => /FN-\d/.test(r.basis)).length,
+    field: rules.filter((r) => !cited.includes(r)).map((r) => r.id).sort() };
+}
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
+// Reads the two sentences of the rules section, as a reader sees them, and compares every number and id.
+export function checkCounts(readme, c) {
+  const text = readme.replace(/<!--[\s\S]*?-->/g, '').split(/^## /m).find((part) => part.startsWith('Opinionated Rules'))?.replace(/\s+/g, ' ') ?? '';
+  const one = (name, re) => { const all = [...text.matchAll(re)]; return all.length === 1 ? all[0].slice(1) : `${name}: found ${all.length} times`; };
+  const ids = (list) => list.split(/[,\s]+/).filter(Boolean).sort().join(' ');
+  const errors = [];
+  const same = (name, got, want) => { if (typeof got === 'string' || got.join('|') !== want.join('|')) errors.push(`README.md: ${name} should be ${want.join(', ')}, got ${typeof got === 'string' ? got : got.join(', ')}`); };
+  same('rules and groups', one('the count', /: (\d+) today, in (\w+) groups \(/g), [String(c.rules), WORDS[c.groups] ?? String(c.groups)]);
+  const basis = one('the basis', /Today (\d+) rules rest on a cited source \((\d+) of them also on field notes\) and (\d+) on field notes alone \(([^)]*)\)/g);
+  same('cited, both, field alone and their ids', typeof basis === 'string' ? basis : [...basis.slice(0, 3), ids(basis[3])], [String(c.cited), String(c.both), String(c.field.length), c.field.join(' ')]);
+  return errors;
+}
+
 let failures = 0;
 const test = (name, fn) => { try { fn(); console.log(`ok   ${name}`); } catch (e) { failures++; console.log(`FAIL ${name}\n     ${e.message}`); } };
 
@@ -123,6 +148,28 @@ tryIt('split with a backslash', fenced(TRY.replace(' github:', ' \\\n  github:')
 fails('the picture missing', (d) => fs.rmSync(path.join(d, PICTURE)), /pony-before-after\.png: missing/);
 fails('alt text that says nothing', (d) => edit(d, 'README.md', (s) => s.replace(/(src="docs\/images\/pony-before-after\.png"[^>]*\salt=")[^"]*"/, '$1Screenshot"')), /alt text/);
 fails('a picture too large', (d) => { fs.mkdirSync(path.join(d, 'docs/images'), { recursive: true }); fs.writeFileSync(path.join(d, PICTURE), Buffer.concat([fs.readFileSync(path.join(ROOT, PICTURE)), Buffer.alloc(LIMIT)])); }, /over 300 KB/);
+
+const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+test('the counts of the rules are those of the rule files', () => assert.deepEqual(checkCounts(readme, countRules(RULES)), []));
+test('fails: a rule and a group added without the README; retired, neither counts', () => {
+  const dir = path.join(tmp, 'rules');
+  fs.cpSync(RULES, dir, { recursive: true });
+  const added = '### NEW-01 · One more\n\n- **Basis:** field — FN-0001, FN-0002.\n';
+  fs.writeFileSync(path.join(dir, 'new.md'), added);
+  const was = countRules(RULES), now = countRules(dir);
+  assert.deepEqual([now.rules, now.groups, now.field.includes('NEW-01')], [was.rules + 1, was.groups + 1, true]);
+  assert.equal(checkCounts(readme, now).length, 2);
+  fs.writeFileSync(path.join(dir, 'new.md'), `${added}- **Retired:** 9.0.0 — not needed.\n`);
+  assert.deepEqual(countRules(dir), was);
+});
+const wrong = (name, from, to) => test(`fails: ${name}`, () => {
+  const broken = readme.replace(from, to);
+  assert.notEqual(broken, readme);
+  assert.equal(checkCounts(broken, countRules(RULES)).length, 1);
+});
+wrong('a wrong count, with the right one in a comment', /: (\d+) today,\s+in (\w+) groups \(/, (m) => `: 45 today, in ten groups (<!-- ${m} -->`);
+wrong('a wrong id that begins like the right one', 'PATH-04,', 'PATH-040,');
+wrong('an id too many', 'PATH-04,', 'PATH-04, PATH-05,');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

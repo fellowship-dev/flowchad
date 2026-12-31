@@ -206,17 +206,17 @@ Installed as a plugin, the commands start with its name: `/flowchad:flow-walk`, 
 
 FlowChad has a point of view: the best flow is the shortest honest path to the
 first thing a person came for. Every walk is judged against a small set of
-rules in [`flow-walk/rules/`](.flowchad/skills/flow-walk/rules/): 44 today,
-in ten groups (path to value, the primary action and the fold, decisions,
+rules in [`flow-walk/rules/`](.flowchad/skills/flow-walk/rules/): 46 today,
+in eleven groups (path to value, the primary action and the fold, decisions,
 noise, wording, navigation, waiting, errors, docs cold start, agent
-experience). Each rule is one sentence a reviewer can pass or fail on one
+experience, accessibility). Each rule is one sentence a reviewer can pass or fail on one
 screen, says how to check it during a walk, has a severity, and names its
 basis: a public source with a link, opened and checked on a stated date
 (Nielsen Norman Group, GOV.UK, WCAG 2.2, Diátaxis, MeasuringU, Brysbaert,
 Laws of UX, the llms.txt proposal, Biilmann, clig.dev, the MCP specification),
 or failures seen in at least two independent flows. Each field note has an
 id (`FN-0001`); the observation behind it is recorded privately by the
-maintainer and is not published. Today 41 rules rest on a cited source (12 of
+maintainer and is not published. Today 43 rules rest on a cited source (12 of
 them also on field notes) and 3 on field notes alone (PATH-04, PATH-06,
 NAV-04), labelled as such.
 
