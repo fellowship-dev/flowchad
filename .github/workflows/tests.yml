@@ -176,6 +176,15 @@ jobs:
           done
 
   browser:
+    # Side by side: the first two take four to five minutes each and need nothing from the others.
+    strategy:
+      fail-fast: false
+      matrix:
+        tests:
+          - one_file_page_test
+          - sides_page_test
+          - guard_test measure_test state_test compare_page_test clock_test photograph_name_test mockup_atlas_page_test a11y_test gallery_test chart_diff_page_test
+    name: browser (${{ strategy.job-index }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -193,18 +202,12 @@ jobs:
           mkdir -p "$PLAYWRIGHT_DIR" && cd "$PLAYWRIGHT_DIR"
           npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 @playwright/test@1 mermaid@11
           npx playwright install --with-deps chromium
-      # The runner's own Google Chrome too, launched the way a walk launches it.
-      - run: node tests/guard_test.mjs
+      - name: ${{ matrix.tests }}
         env:
+          TESTS: ${{ matrix.tests }}
+          # guard_test: the runner's own Google Chrome too, launched the way a walk launches it.
           GUARD_TEST_SYSTEM_BROWSER: '1'
-      - run: node tests/measure_test.mjs
-      - run: node tests/state_test.mjs
-      - run: node tests/compare_page_test.mjs
-      - run: node tests/clock_test.mjs
-      - run: node tests/sides_page_test.mjs
-      - run: node tests/photograph_name_test.mjs
-      - run: node tests/one_file_page_test.mjs
-      - run: node tests/mockup_atlas_page_test.mjs
-      - run: node tests/a11y_test.mjs
-      - run: node tests/gallery_test.mjs
-      - run: node tests/chart_diff_page_test.mjs
+        run: |
+          failed=
+          for test in $TESTS; do echo "== $test"; node "tests/$test.mjs" || failed="$failed $test"; done
+          if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
