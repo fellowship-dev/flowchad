@@ -14,9 +14,21 @@ If the project has FlowChad installed (`.flowchad/` and the `flow-*` skills),
 use them: `/flow-scan`, `/flow-walk`, `/flow-gate`, `/flow-report`, `/flow-diff`,
 `/flow-pulse`, `/flow-usage`, and the flow-walk skill's `rules/`, `references/live-safety.md`,
 `references/walk-checks.md`, `references/measures.md`, `scripts/guard.mjs`,
-`scripts/measure.mjs` and `scripts/a11y.mjs`. If it does not, this file is the whole contract; walk with
-Playwright directly and block writes per host the same way. A brief only needs to
-say what differs from these defaults.
+`scripts/measure.mjs` and `scripts/a11y.mjs`. If it does not, look for them
+in the plugin this file came with (`.flowchad/skills/` at its root). If you have
+only this file, it is the whole contract and just the write guard is missing:
+one file that needs nothing but Playwright. Fetch it to where the browser runs;
+its first lines show how to use it.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/fellowship-dev/flowchad/main/.flowchad/skills/flow-walk/scripts/guard.mjs
+```
+
+No guard, no live walk. Install it before opening any page and read
+`guard.take().unguarded`. If it says that WebSockets are not intercepted
+(Playwright older than 1.48), or if you have no guard, open no read-only-live
+host: walk only a local copy that cannot reach any live service, or say what is
+missing. A brief only needs to say what differs from these defaults.
 
 ## Before opening anything
 
