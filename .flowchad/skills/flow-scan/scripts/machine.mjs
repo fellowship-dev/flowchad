@@ -239,7 +239,7 @@ export class Machine {
     this.until = Infinity;
     this.provided = false; // every provider has been drawn once, so what they give is settled
     this.lent = new Lent(this); // what is called after a failure and other code sets
-    this.remote = new Map(); // where the app's own server functions (`use server`) are called, and which
+    this.remote = new Set(); // where the app's own server functions (`use server`) are called
     this.outside = new Set(); this.inner = false; // calls into code that is not here, by place; not those of a query, whose failure is followed
   }
 
@@ -955,7 +955,7 @@ export class Machine {
     if (f.bound) { self = f.bound; }
     const name = f.name || '';
     if (TOAST.test(name) || TOAST.test(called(node).split('.').pop())) { this.note('tell', { name, args, node }); return sym(`toast@${spot(node)}`, { t: true }); }
-    if (f.remote) { if (node?.mod) this.remote.set(spot(node), f.node); this.stack.push(node); try { return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true, ...this.answers(f, node) }); } finally { this.stack.pop(); } }
+    if (f.remote) { if (node?.mod) this.remote.add(spot(node)); this.stack.push(node); try { return this.request({ node, what: name, data: arr(args), write: !/^(?:get|list|fetch|load|find|read|search)/i.test(name), err: true, ...this.answers(f, node) }); } finally { this.stack.pop(); } }
     if (f.cls) return this.instance(f, args, node);
     const n = f.node; const busy = this.active.get(n) || 0;
     if (busy > 1 || this.depth > 40 || n.generator) return n.async ? ok(sym(`${name}()@${spot(n)}`)) : sym(`${name}()@${spot(n)}`);
