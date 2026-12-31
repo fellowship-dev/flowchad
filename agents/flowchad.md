@@ -31,9 +31,11 @@ host: walk only a local copy that cannot reach any live service, or say what is
 missing.
 
 With only these two files, do by hand what the scripts named below would do:
-check that Playwright and an installed Chrome, Chromium or Edge start, and if
-one is missing stop and say which, without downloading a browser or Playwright;
-then add ` flowchad-walk` to the end of the browser's own user agent.
+check that you have Playwright and a browser it can use, either an installed
+Chrome, Chromium or Edge that starts, or the one at `FLOWCHAD_CDP_URL` if it
+opens a new context with the guard on. If Playwright or both browsers are
+missing, stop and say so, without downloading either. Then add ` flowchad-walk`
+to the end of the browser's own user agent.
 
 A brief only needs to say what differs from these defaults.
 
