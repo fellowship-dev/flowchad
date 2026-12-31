@@ -1593,7 +1593,7 @@ test('a first-time reader is told what no screens, the order and a rule number m
   for (const text of both()) { assert.match(text, /Screens: \/rows/); assert.match(text, /, and up to twice as much when many screens reach it\./); assert.doesNotMatch(text, /None was found|No screen was traced/); }
   fs.rmSync(path.join(dir, 'src'), { recursive: true }); // a layout is no screen, and still leads to paths
   app({ 'app/sales/layout.tsx': "'use client';\nimport { Rows } from '../../lib/Rows';\nexport default function L({ children }) { return <main><Rows />{children}</main>; }", 'app/stock/layout.tsx': "'use client';\nimport { Rows } from '../../lib/Rows';\nexport default function L({ children }) { return <main><Rows />{children}</main>; }", 'lib/Rows.tsx': `'use client';\n${bad}` }, { react: '19', next: '16' });
-  for (const text of both()) { assert.match(text, /0 screens/); assert.match(text, /Screens: \/sales, \/stock/); assert.match(text, /, and up to twice as much when many screens reach it\./); assert.doesNotMatch(text, /None was found/); }
+  for (const text of both()) { assert.match(text, /0 screens(?: \([^)]*\))?\. That counts page addresses \(routes\)\. A fault below can also name a path traced another way, such as through a layout\./); assert.match(text, /Screens: \/sales, \/stock/); assert.match(text, /, and up to twice as much when many screens reach it\./); assert.doesNotMatch(text, /None was found/); }
 });
 
 test('with no terminal it says on the side that it works: when it starts and every 15 seconds or so', ({ app, dir, run }) => {
