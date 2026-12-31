@@ -1603,6 +1603,10 @@ test("calls to the app's own server functions are said beside the count of place
   assert.match(run().stdout, /a server\. Also followed: calls to 2 server functions of its own \(“use server”\), which are not in that count\./);
   fs.rmSync(path.join(dir, 'app'), { recursive: true }); app({ 'src/App.tsx': "export const A = () => <button onClick={async () => { await fetch('/api/x', { method: 'POST' }); }}>Go</button>;" }, { react: '19' });
   assert.doesNotMatch(run().stdout, /server function/);
+  app({ ...files, 'src/App.tsx': "export const A = () => <button onClick={async () => { await fetch('/ping'); }}>Go</button>;", 'src/alone.ts': "import { save } from '../lib/actions';\nconst ran = save(1);" }, { react: '19' });
+  assert.doesNotMatch(run().stdout, /server function/, 'called when a file loads, and no screen leads to that file');
+  app({ 'lib/actions.ts': "'use server';\nexport async function post(path) { await db.save(path); }", 'src/alone.ts': '', 'src/App.tsx': "import * as actions from '../lib/actions';\nexport const A = () => <button onClick={async () => { await actions.post('/records'); }}>Go</button>;" }, { react: '19' });
+  assert.match(run().stdout, /Followed 1 of the 1 place/); assert.doesNotMatch(run().stdout, /server function/, 'it is in the count already');
 });
 
 test('with no terminal it says on the side that it works: when it starts and every 15 seconds or so', ({ app, dir, run }) => {
